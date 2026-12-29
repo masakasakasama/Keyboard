@@ -68,6 +68,7 @@ class ScreenTest {
         tap("space"); println("変換: $text"); assertEquals("今日は", text); shot("3_converted")
         tap("enter"); assertEquals("今日は", text); shot("4_next")
         tap("back"); assertEquals("今日", text)
+        fun flickUp(id: String) = tap(id, dy = -90f)
         // 確定の取り消しと、空白キーの滑らせ
         val d1 = s.resources.displayMetrics.density
         fun slide(dx: Float) { lay(); val (x, y) = kb.center("space"); ev(MotionEvent.ACTION_DOWN, x, y); ev(MotionEvent.ACTION_MOVE, x + dx * d1, y); idle(); ev(MotionEvent.ACTION_UP, x + dx * d1, y); idle() }
@@ -76,12 +77,12 @@ class ScreenTest {
         slide(-17f); assertEquals("きょうは", text); assertEquals(3, s.field.selectionEnd); s.field.setSelection(1); slide(17f); assertEquals(2, s.field.selectionEnd)
         // 打っている途中の文字の中でも動く。書き込み中に古い位置を返す入力欄（Claude アプリなど）でもずれない
         for (old in listOf(false, true)) { s.oldAnswers = old
-            open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("さ"); tap("left"); assertEquals("左へ1つ $old", 4, s.field.selectionEnd); tap("left"); assertEquals(3, s.field.selectionEnd); tap("right"); assertEquals(4, s.field.selectionEnd)
-            slide(-17f); assertEquals(3, s.field.selectionEnd); tap("た"); assertEquals("朝。あたかさ", text); assertEquals(4, s.field.selectionEnd); tap("back"); assertEquals("朝。あかさ", text); assertEquals(3, s.field.selectionEnd); tap("right"); tap("right"); assertEquals(5, s.field.selectionEnd); tap("enter"); assertEquals("朝。あかさ", text) }
+            open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("さ"); slide(-17f); assertEquals("左へ1つ $old", 4, s.field.selectionEnd); slide(-17f); assertEquals(3, s.field.selectionEnd); tap("slideR"); assertEquals(4, s.field.selectionEnd)
+            slide(-17f); assertEquals(3, s.field.selectionEnd); tap("た"); assertEquals("朝。あたかさ", text); assertEquals(4, s.field.selectionEnd); tap("back"); assertEquals("朝。あかさ", text); assertEquals(3, s.field.selectionEnd); tap("slideR"); tap("slideR"); assertEquals(5, s.field.selectionEnd); tap("enter"); assertEquals("朝。あかさ", text) }
         s.oldAnswers = false
         open(plain); shot("1b_settings"); assertEquals("設定", all(root).first { it.tag == "settings" }.contentDescription); tap("emoji"); (all(root).first { it is EmojiPanel } as EmojiPanel).let { assertEquals(View.VISIBLE, it.visibility); it.close() }
         // 打っている途中に戻って文字を入れる（◀キーと、文字の中のタップ）
-        open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("left"); tap("さ"); assertEquals("朝。あさか", text); assertEquals(4, s.field.selectionEnd)
+        open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); slide(-17f); tap("さ"); assertEquals("朝。あさか", text); assertEquals(4, s.field.selectionEnd)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); s.field.setSelection(3); s.onUpdateSelection(4, 4, 3, 3, 2, 5); idle(); tap("た"); assertEquals("朝。あたさか", text); tap("enter"); assertEquals("朝。あたさか", text)
         // 隙間・端を押しても必ず何かが反応する
         for (x in 0..1235 step 7) for (y in 0 until kb.height step 7) kb.hit(x.toFloat(), y.toFloat())
@@ -96,15 +97,19 @@ class ScreenTest {
         hold("e", 130f, "5c"); println("長押し: $text"); assertTrue(text, text.endsWith("è")); tap("back")
         hold("h", 0f, "5d"); assertTrue(text, text.endsWith("("))
         tap("shift"); tap("shift"); tap("a"); tap("b"); assertTrue(text, text.endsWith("AB")); tap("shift"); tap("c"); assertTrue(text, text.endsWith("ABc")); shot("5e")
-        tap("sym"); shot("6_symbol"); tap("1"); tap("more"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
+        tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("more"); shot("6_symbol2"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
         // 絵文字
         tap("emoji"); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)
         // 横幅をせばめる
         Prefs(s).wide = 70; kb.place(); shot("18_narrow"); Prefs(s).wide = 100; kb.place()
         tap("abc"); tap("abc")
         // 日本語から開いた記号は全角。数字の後の「：」だけは時刻なので半角
-        tap("sym"); shot("6_symbol_ja"); tap("？"); assertTrue(text, text.endsWith("？")); tap("："); assertTrue(text, text.endsWith("：")); tap("1"); tap("："); assertTrue(text, text.endsWith("1:")); tap("more"); shot("6_symbol2_ja"); tap("『"); assertTrue(text, text.endsWith("『")); tap("abc")
-        Prefs(s).qwertyJa = true; open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
+        flickUp("abc"); assertEquals(Layout.NUMBER, kb.layout); shot("6_number"); tap("7", dy = 90f); tap("1"); tap("2"); assertTrue(text, text.endsWith("12")); tap("7", dx = -90f); assertTrue(text, text.endsWith("「")); tap("1"); tap("7", dx = 90f); assertTrue(text, text.endsWith("1:")); tap("0", dy = 90f); assertTrue(text, text.endsWith("0")); tap("abc"); assertEquals(Layout.KANA, kb.layout)
+        // ↺：最後の1字を逆順に。^_^：顔文字
+        open(plain); shot("1c_idle"); tap("あ", dy = -90f); tap("rev"); assertEquals("い", text); tap("rev"); assertEquals("あ", text); tap("enter"); tap("rev"); assertEquals("あ", text); assertTrue("取り消せた", all(root).none { it.tag == "undo" }); tap("enter")
+        open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
+        Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
+        open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
         Prefs(s).qwertyJa = false
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
         val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)

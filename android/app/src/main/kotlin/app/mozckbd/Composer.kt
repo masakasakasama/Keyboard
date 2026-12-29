@@ -88,6 +88,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     fun pick(i: Int) {
         val c = cands.getOrNull(i) ?: return
+        if (!active && cands === FACES) { ed.commit(c); reset(); return }
         val tail = if (converting || post.isNotEmpty()) "" else pre.takeLast(Romaji.tail(pre))
         if (!active) context = context.ifEmpty { ed.before(60) }
         val o = Mozc.eval("pick", c)
@@ -155,10 +156,24 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         refresh()
     }
 
+    /** 打っていないときの ^_^ キー：顔文字を候補に出す */
+    fun faces() { reset(); cands = FACES; onChange() }
+
+    /** ↺：最後の1字を逆順に戻す（う→い→あ）。変換中なら、かなに戻す。打っていなければ false */
+    fun reverse(): Boolean {
+        if (!active) return false
+        if (converting) { typed?.let { comp = it }; refresh(); return true }
+        val c = pre.lastOrNull() ?: return true; val g = ROWS.firstOrNull { c in it } ?: return true
+        pre = pre.dropLast(1) + g[(g.indexOf(c) + g.length - 1) % g.length]; raw = ""
+        refresh(); return true
+    }
+
     /** 記号や数字をそのまま入れる。打っている途中なら先に確定する */
     fun direct(s: String) { submit(); ed.commit(s); reset() }
 
     companion object {
+        private val ROWS = "あいうえおぁぃぅぇぉ かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてとっ だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも やゆよゃゅょ らりるれろ わをんー".split(' ')
+        private val FACES = listOf("(^^)", "(^o^)", "(*^^*)", "^_^", "(>_<)", "(T_T)", "(;_;)", "(´・ω・｀)", "(｀・ω・´)", "(*´ω｀*)", "m(_ _)m", "＼(^o^)／", "( ・∇・)", "(・∀・)", "(￣▽￣)", "(-_-)", "(°_°)", "Σ(ﾟДﾟ)", "(^_^;)", "(´；ω；｀)", "(╹◡╹)", "( ˘ω˘ )", "٩( 'ω' )و", "¯\\_(ツ)_/¯", "┐(´д｀)┌", "(๑>◡<๑)", "orz", "(笑)", "(泣)")
         private val CYCLE = "かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ あぁ いぃ うぅゔ えぇ おぉ やゃ ゆゅ よょ わゎ".split(' ')
     }
 }
