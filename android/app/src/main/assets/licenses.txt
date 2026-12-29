@@ -230,7 +230,7 @@ Public Domain Dataです。使用・変更・配布に関しては一切の制�
 Copyright (C) The XZ for Java authors and contributors   ライセンス: 0BSD
 https://tukaani.org/xz/java.html
 
-■ 日本語ウェブコーパス2010 形態素N-gram（予測の言い回し・次の語・キーの当たり判定の表の元データ）
+■ 日本語ウェブコーパス2010 形態素N-gram（予測の言い回し・次の語・キーの当たり判定・打ち間違いの推測の表の元データ）
 https://www.s-yata.jp/corpus/nwc2010/ngrams/
 配布元の記載「利用条件: 特にありません．二次配布も自由です．」（2026-12-29 確認）。集計・加工して利用
 
@@ -278,6 +278,11 @@ https://creativecommons.org/licenses/by-sa/4.0/
 - Schema-Guided Dialogue  Google LLC  https://github.com/google-research-datasets/dstc8-schema-guided-dialogue  CC BY-SA 4.0
 - Universal Dependencies English-EWT  https://github.com/UniversalDependencies/UD_English-EWT  CC BY-SA 4.0
 - Taskmaster（上に記載）  CC BY 4.0
+
+■ 最近の言葉の辞書（変換用の辞書の一部）
+日本語版ウィキペディア（2026年12月1日時点）の見出し語・読み・転送を集計・加工して作りました。この部分は CC BY-SA 4.0 で提供します。
+ウィキペディアの執筆者  https://ja.wikipedia.org/  https://creativecommons.org/licenses/by-sa/4.0/
+言葉の選び方と並びには、Wikimedia の閲覧数（CC0）を使いました。
 
 ■ Zinna-IME（Mozc を Android に組み込む方法の参考）
 https://github.com/soichi11208/Zinna-IME

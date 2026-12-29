@@ -7,7 +7,7 @@ import java.io.File
 /** 変換エンジン Mozc への窓口。1つのスレッド（画面のスレッド）からだけ呼ぶ。 */
 object Mozc {
     class Seg(val key: String, val value: String, val focus: Boolean)
-    class Out(val preedit: List<Seg>, val cands: List<String>, val result: String?)
+    class Out(val preedit: List<Seg>, val cands: List<String>, val result: String?, val fixed: String? = null)
 
     @Volatile var ready = false
         private set
@@ -34,6 +34,7 @@ object Mozc {
             o.getJSONArray("preedit").map { val a = it as JSONArray; Seg(a.getString(0), a.getString(1), a.optString(2) == "1") },
             o.getJSONArray("cands").map { it as String },
             if (o.has("result")) o.getString("result") else null,
+            if (o.has("fixed")) o.getString("fixed") else null,
         )
     }
 

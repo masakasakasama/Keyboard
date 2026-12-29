@@ -9,6 +9,8 @@
 #include "base/util.h"
 #include "data_manager/data_manager.h"
 #include "engine/engine.h"
+#include "engine/modules.h"
+#include "kbd/kana_fix.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -56,6 +58,7 @@ std::vector<std::string> Chars(const std::string& s) {
 
 struct Bridge::Impl {
   std::unique_ptr<mozc::SessionHandler> handler;
+  KanaFix* fix = nullptr;  // 持ち主は handler の中の Modules
   uint64_t id = 0;
   bool context_set = false;  // preceding_text を渡すか
   std::string context;
@@ -132,6 +135,13 @@ struct Bridge::Impl {
     config.set_use_kana_modifier_insensitive_conversion(true);
     config.set_use_typing_correction(true);
     config.set_incognito_mode(incognito);
+    config.clear_character_form_rules();  // 英字と数字は半角を先に出す
+    for (const char* g : {"A", "0"}) {
+      auto* r = config.add_character_form_rules();
+      r->set_group(g);
+      r->set_preedit_character_form(mozc::config::Config::FULL_WIDTH);
+      r->set_conversion_character_form(mozc::config::Config::HALF_WIDTH);
+    }
     Input s;
     s.set_type(Input::SET_CONFIG);
     *s.mutable_config() = config;
@@ -168,6 +178,19 @@ struct Bridge::Impl {
       s += Q(c.value());
     }
     s += "]";
+    // 1番目が打ち間違いの直し案なら、その読み
+    if (o.all_candidate_words().candidates_size()) {
+      const auto& c = o.all_candidate_words().candidates(0);
+      bool fixed = false;
+      for (const int a : c.attributes()) fixed |= a == mozc::commands::TYPING_CORRECTION;
+      if (fixed) {  // 続きまで予測したものは除く
+        std::string typed; float id = 0;
+        for (const auto& g : o.preedit().segment()) typed += g.key();
+        fixed = false;
+        for (const auto& h : fix->Fix(typed, &id)) fixed |= h.s == c.key();
+      }
+      if (fixed) s += ",\"fixed\":" + Q(c.key());
+    }
     if (o.has_result()) s += ",\"result\":" + Q(o.result().value());
     return s + "}";
   }
@@ -181,7 +204,11 @@ Bridge::Bridge(const std::string& data_file, const std::string& profile_dir)
     fprintf(stderr, "cannot load %s\n", data_file.c_str());
     abort();
   }
-  auto engine = mozc::Engine::CreateEngine(*std::move(dm));
+  auto fix = std::make_unique<KanaFix>();
+  impl_->fix = fix.get();
+  auto modules = mozc::engine::ModulesPresetBuilder().PresetSupplementalModel(std::move(fix)).Build(*std::move(dm));
+  if (!modules.ok()) abort();
+  auto engine = mozc::Engine::CreateEngine(*std::move(modules));
   if (!engine.ok()) abort();
   impl_->handler =
       std::make_unique<mozc::SessionHandler>(*std::move(engine));
@@ -207,6 +234,24 @@ std::string Bridge::Eval(const std::string& line) {
     m.context_set = true;
     m.context = arg;
     return "{}";
+  }
+  if (f[0] == "fixdata") {  // かなの打ち間違いを直すための表を読む
+    return m.fix->LoadTable(arg) ? "{}" : "{\"error\":\"load\"}";
+  }
+  if (f[0] == "fix") {  // 打ち間違いの直し案を出すか（ローマ字入力では出さない）
+    m.fix->on = arg == "1";
+    return "{}";
+  }
+  if (f[0] == "fixp") {  // 調整用
+    auto& p = m.fix->p;
+    if (f.size() > 6) { p.scale = atof(f[1].c_str()); p.gate = atof(f[2].c_str()); p.side = atof(f[3].c_str()); p.flick = atof(f[4].c_str()); p.miss = p.swap = atof(f[5].c_str()); p.drop = p.miss + 1; p.mod = atof(f[6].c_str()); m.fix->Tune(); }
+    return "{}";
+  }
+  if (f[0] == "fixtest") {  // 直し案だけを見る
+    float id = 0; std::string s = "[";
+    for (const auto& h : m.fix->Fix(arg, &id)) { char b[64]; snprintf(b, sizeof b, ",%.1f,%.1f,%.1f],", h.lm, h.ch, id); s += "[" + Q(h.s) + b; }
+    if (s.size() > 1) s.pop_back();
+    return s + "]";
   }
   if (f[0] == "nocontext") {
     m.context_set = false;

@@ -50,6 +50,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
+            Mozc.eval("fixdata", Engine.unpack(this, "kana", "kana.lm.xz").path)
             English.init(this)
             main.post { wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }

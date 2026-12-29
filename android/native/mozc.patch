@@ -32,7 +32,7 @@ index 9d1991e..d0281ef 100644
          "//dictionary:dictionary_token",
          "//engine:modules",
 diff --git a/src/prediction/dictionary_predictor.cc b/src/prediction/dictionary_predictor.cc
-index e23efb1..a418ac1 100644
+index e23efb1..570ad6f 100644
 --- a/src/prediction/dictionary_predictor.cc
 +++ b/src/prediction/dictionary_predictor.cc
 @@ -32,6 +32,7 @@
@@ -43,7 +43,43 @@ index e23efb1..a418ac1 100644
  #include <cstddef>
  #include <cstdint>
  #include <iterator>
-@@ -965,7 +966,8 @@ void DictionaryPredictor::SetPredictionCostForMixedConversion(
+@@ -179,7 +180,9 @@ void MaybeFixRealtimeTopCost(const ConversionRequest& request,
+ 
+     // Update the minimum cost for REALTIME candidates that have the same key
+     // length as request_key.
++    // 打ち間違いの直し案は、打ったままの変換とは費用で正直に比べる
+     if (result.attributes & PredictionType::REALTIME &&
++        !(result.attributes & Attribute::TYPING_CORRECTION) &&
+         result.cost < realtime_cost_min &&
+         result.key.size() == request.key().size()) {
+       realtime_cost_min = result.cost;
+@@ -232,7 +235,24 @@ std::vector<Result> DictionaryPredictor::Predict(
+   MaybeRescoreResults(request, absl::MakeSpan(results));
+ 
+   // `results` are no longer used.
+-  return RerankAndFilterResults(request, std::move(results));
++  std::vector<Result> final_results =
++      RerankAndFilterResults(request, std::move(results));
++  // 打ち間違いの直し案の並び:
++  //  - 打ったままの変換は、必ず2番目までに残す
++  //  - 1番目に出すのは、読みの自然さの差が十分に大きいときだけ
++  auto corrected = [](const Result& r) {
++    return r.typing_correction_score != 0.0f ||
++           (r.attributes & Attribute::PARTIALLY_KEY_CONSUMED);
++  };
++  auto literal = absl::c_find_if_not(final_results, corrected);
++  if (literal != final_results.begin() && literal != final_results.end() &&
++      final_results.front().typing_correction_score != 0.0f) {
++    static const float kTop = [] { const char* e = std::getenv("FIX_TOP"); return e ? std::atof(e) : 2.5; }();
++    const bool sure = final_results.front().typing_correction_score >= kTop;
++    std::rotate(final_results.begin() + (sure ? 1 : 0), literal,
++                std::next(literal));
++  }
++  return final_results;
+ }
+ 
+ void DictionaryPredictor::RewriteResultsForPrediction(
+@@ -965,7 +985,8 @@ void DictionaryPredictor::SetPredictionCostForMixedConversion(
            candidate_key_len - candidate_lookup_key_len;
        // -500 * log(prob)
        // See also: mozc/converter/candidate_filter.cc

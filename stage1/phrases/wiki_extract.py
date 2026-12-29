@@ -4,14 +4,14 @@
 import sys, re, html
 out = open(sys.argv[1], 'w', encoding='utf8'); n = 0
 LEAD = re.compile(r"'''(.{1,80}?)'''[^（(\n]{0,12}[（(](.{2,120})")
-KANA = re.compile(r'[ぁ-ゖー・\s]{2,40}')
-HEAD = re.compile(r"^(\{\{(読み仮名|読み仮名_ruby不使用|ruby|Ruby)\|)", re.I)
+KANA = re.compile(r'[ぁ-ゖァ-ヺー・\s]{2,40}')
 T = re.compile(r"\{\{\s*(?:読み仮名(?:_ruby不使用)?|読み仮名 ruby不使用)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*[|}]")
 def clean(s): return re.sub(r"'''?|<[^>]+>|\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r'\1', html.unescape(s)).strip()
 title = ns = red = None; got = False; buf = 0
 for b in sys.stdin.buffer:
     l = b.decode('utf8', 'ignore')
-    if l.startswith('    <title>'): title = html.unescape(l[11:-9]); ns = red = None; got = False; buf = 0
+    if l.startswith('    <title>'): title = html.unescape(l[11:-9]); ns = red = pid = None; got = False; buf = 0
+    elif l.startswith('    <id>') and not pid: pid = l[8:-6]
     elif l.startswith('    <ns>'): ns = l[8:-6]
     elif l.startswith('    <redirect title="'):
         red = html.unescape(re.match(r'    <redirect title="(.*)" />', l)[1])
@@ -27,6 +27,6 @@ for b in sys.stdin.buffer:
             if m and clean(m[1]).replace(' ', '').replace('　', '') == name.replace(' ', ''): r = clean(m[2])
             elif not m: continue
         got = True; k = KANA.match(r or '')
-        k = re.sub(r'[・\s]', '', k[0]) if k and (r[k.end():k.end() + 1] in '' or not re.match('[一-鿿ァ-ヺ]', r[k.end()])) else ''
-        out.write(f'P\t{title}\t{k}\n'); n += bool(k)
+        k = ''.join(chr(ord(c) - 96) if 'ァ' <= c <= 'ヶ' else c for c in re.sub(r'[・\s]', '', k[0])) if k and (k.end() == len(r) or r[k.end()] in '、，,）)｜|/／;；［[〈<\'"「') else ''
+        out.write(f'P\t{title}\t{k}\t{pid}\n'); n += bool(k)
 print('読み付き', n)

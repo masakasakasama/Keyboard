@@ -23,6 +23,14 @@ fun main(a: Array<String>) {
     type("きょうはいいてんき"); check("予測が出る", c.cands.take(5), "今日はいい天気" in c.cands.take(5))
     c.convert(); check("変換", e.comp, e.comp == "今日はいい天気"); c.submit(); check("確定", e.text, e.text.toString() == "今日はいい天気" && !c.active)
     check("次の語", c.cands.take(5), c.cands.isNotEmpty()); val n = c.cands[0]; c.pick(0); check("次の語を選ぶ", e.text, e.text.toString() == "今日はいい天気$n")
+    if (a.size > 4 && File(a[4]).exists()) {
+        Mozc.eval("fixdata", a[4])
+        clear(); type("よほくへんかん"); check("打ち間違いを直す", c.cands.take(3), "予測変換" in c.cands.take(3)); c.pick(c.cands.indexOf("予測変換")); check("直した言葉で確定", e.text, e.text.toString() == "予測変換" && !c.active)
+        clear(); type("よほくへんかん"); check("直した言葉が1番目", c.cands.take(3), c.cands[0] == "予測変換"); c.convert(); check("変換キーでも直る", e.comp, e.comp == "予測変換"); c.backspace(); check("消すキーで打ったままに戻る", e.comp, e.comp == "よほくへんかん"); c.convert(); c.submit(); check("変換キーで直して確定", e.text, e.text.toString() == "予測変換" && !c.active)
+        clear(); type("よほくへんかん"); c.submit(); check("確定キーは打ったまま", e.text, e.text.toString() == "よほくへんかん"); Mozc.eval("clear")
+        clear(); type("よそくへんかん"); check("正しければそのまま", c.cands.take(3), c.cands[0] == "予測変換")
+        clear(); c.romaji = true; type("yohokuhenkann"); check("ローマ字では直さない", c.cands.take(3), "予測変換" !in c.cands); c.romaji = false
+    }
     clear(); type("いたりありょこう"); val i = c.cands.indexOf("イタリア旅行"); check("候補", i, i >= 0); c.pick(i); check("候補で確定", e.text to c.cands.take(4), e.text.toString() == "イタリア旅行" && c.cands.isNotEmpty())
     clear(); type("か"); c.modify(); check("濁点", e.comp, e.comp == "が"); type("は"); c.modify(); c.modify(); check("半濁点", e.comp, e.comp == "がぱ")
     c.backspace(); c.backspace(); check("全部消す", e.comp, e.comp == "" && !c.active && c.cands.isEmpty())

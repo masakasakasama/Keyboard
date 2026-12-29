@@ -9,11 +9,11 @@ if [ ! -d "$W/.git" ]; then
   git -C "$W" apply "$HERE/mozc.patch"
 fi
 cd "$W/src"
-gzip -dc "$ROOT/stage1/phrases/phrases.txt.gz" "$ROOT/stage1/phrases/loan.txt.gz" > data/dictionary_oss/dictionary_phrases.txt
+gzip -dc "$ROOT/stage1/phrases/phrases.txt.gz" "$ROOT/stage1/phrases/loan.txt.gz" "$ROOT/stage1/phrases/wiki.txt.gz" > data/dictionary_oss/dictionary_phrases.txt
 git show HEAD:src/data/zero_query/zero_query.def > data/zero_query/zero_query.def
 gzip -dc "$ROOT/stage1/phrases/next.def.gz" >> data/zero_query/zero_query.def
 { git show HEAD:src/data/dictionary_oss/collocation.txt; xz -dc "$ROOT/stage1/phrases/colloc.txt.xz"; } > data/dictionary_oss/collocation.txt
-mkdir -p kbd; cp "$HERE"/kbd_*.cc "$HERE"/kbd_bridge.h "$HERE"/BUILD.bazel "$ROOT"/stage1/english/en_engine.* kbd/
+mkdir -p kbd; cp "$HERE"/kbd_*.cc "$HERE"/kbd_bridge.h "$HERE"/kana_fix.* "$HERE"/BUILD.bazel "$ROOT"/stage1/english/en_engine.* kbd/
 if [ "${2:-}" = host ]; then  # パソコン上の試験用
   mkdir -p kbd/jdk "$ROOT/android/build-host"; cp "$JAVA_HOME"/include/jni.h "$JAVA_HOME"/include/linux/jni_md.h kbd/jdk/
   sed -i 's|srcs = \["kbd_jni.cc"\],|srcs = ["kbd_jni.cc"] + glob(["jdk/*.h"]),|' kbd/BUILD.bazel

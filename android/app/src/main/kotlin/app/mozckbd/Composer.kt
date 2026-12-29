@@ -21,6 +21,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var cands: List<String> = emptyList(); private set
     var romaji = false
     private var context = ""
+    private var fixed: String? = null  // 1番目の候補が打ち間違いの直し案なら、その読み
+    private var typed: String? = null  // 直した読みで変換している間、打ったままの文字を取っておく
     val active get() = comp.isNotEmpty()
 
     fun reset() {
@@ -37,10 +39,10 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     private fun refresh() {
-        converting = false
+        converting = false; fixed = null; typed = null
         val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
-        else { Mozc.eval("context", context); cands = Mozc.eval("type", kana)?.cands ?: emptyList() }
+        else { Mozc.eval("fix", if (romaji) "0" else "1"); Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
         onChange()
     }
@@ -79,7 +81,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         if (!active) return false
         if (!converting) {
             comp = Romaji.finish(pre) + post
-            Mozc.eval("context", context); Mozc.eval("type", comp)
+            typed = fixed?.let { comp }  // 消すキーで、打ったままの文字に戻れるようにする
+            Mozc.eval("context", context); Mozc.eval("type", fixed ?: comp)
         }
         val o = Mozc.eval("space") ?: return true
         converting = true
@@ -99,7 +102,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 打っている途中の文字の中でカーソルを動かす。変換中なら、かなに戻す */
     fun moveCaret(to: Int) {
         if (!active) return
-        if (converting) { refresh(); return }
+        if (converting) { typed?.let { comp = it }; refresh(); return }
         val all = Romaji.finish(pre) + post; val p = to.coerceIn(0, all.length)
         if (p == pre.length && all == comp) return
         pre = all.take(p); post = all.drop(p); refresh()
@@ -120,7 +123,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     fun backspace(): Boolean {
         if (!active) { if (cands.isNotEmpty()) reset(); return false }
-        if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1) }
+        if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1) } else typed?.let { comp = it }
         refresh()
         if (!active) onChange()
         return true
