@@ -1,0 +1,153 @@
+package app.mozckbd
+
+import android.content.Context
+import org.json.JSONObject
+
+/** 英語の候補を出すエンジン（stage1/english/en_engine.cc）への窓口 */
+object English {
+    class Out(val known: Boolean, val auto: String, val cands: List<String>)
+    @Volatile var ready = false
+        private set
+
+    @JvmStatic private external fun nativeInit(lm: ByteArray): Boolean
+    @JvmStatic private external fun nativeEval(line: ByteArray): ByteArray
+
+    fun init(c: Context) { if (!ready) load(c.assets.open("en.lm").use { it.readBytes() }) }
+    @Synchronized fun load(lm: ByteArray) { if (!ready) ready = nativeInit(lm) }
+
+    private fun eval(vararg a: String) = JSONObject(String(nativeEval(a.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }.toByteArray()), Charsets.UTF_8))
+    private fun words(o: JSONObject, k: String) = o.getJSONArray(k).let { a -> List(a.length()) { a.getJSONArray(it).getString(0) } }
+
+    fun word(before: String, literal: String, pos: List<Pair<Float, Float>>): Out? {
+        if (!ready) return null
+        val o = eval("tap", before, literal, pos.joinToString(" ") { "%.3f %.3f".format(java.util.Locale.ROOT, it.first, it.second) })
+        return Out(o.getBoolean("known"), o.getString("auto"), words(o, "cands"))
+    }
+    fun next(before: String): List<String> = if (ready) words(eval("next", before), "next") else emptyList()
+}
+
+/** 英語を打っている間の状態。打った語は必ず候補の先頭に残し、いつでも元に戻せるようにする。 */
+class EnglishComposer(private val ed: Editor, private val prefs: Store, private val onChange: () -> Unit, private val onCommit: () -> Unit) {
+    /** 覚えた語の保存先 */
+    interface Store { var enWords: String; val enFix: Boolean }
+
+    var plain = false      // 候補も修正もしない欄
+    var learn = true
+    private var word = ""
+    private val pos = ArrayList<Pair<Float, Float>>()
+    private var before = ""
+    private var cands: List<String> = emptyList()
+    private var auto = ""
+    private var fixed: Pair<String, String>? = null   // 直前に自動で直した語（元, 直した後）
+    private var autoSpace = false                     // 候補を選んだときに足した空白
+    private var spaced = false                        // 直前の操作が空白
+    val active get() = word.isNotEmpty()
+
+    /** 候補欄に出す字。打ったままの語は “ ” で囲む */
+    val labels: List<String> get() = cands.mapIndexed { i, s -> if (active && i == 0) "“$s”" else s }
+    /** 空白を押すと入る候補の番号 */
+    val strong: Int get() = if (active) (if (auto.isEmpty()) 0 else cands.indexOf(auto)) else -1
+
+    fun reset() { word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; onChange() }
+    /** 利用者がカーソルを動かした */
+    fun moved() { if (cands.isNotEmpty() || fixed != null || autoSpace) reset() }
+
+    fun input(s: String, x: Float, y: Float) {
+        val letter = s.length == 1 && (s[0] in 'a'..'z' || s[0] in 'A'..'Z')
+        if (plain) { ed.commit(s); return }
+        spaced = false
+        if (letter || (s == "'" && active)) {
+            if (!active) {
+                before = ed.before(80)
+                // 語の途中に書き足すときは、語全体が分からないので候補を出さない
+                if (before.lastOrNull()?.isLetterOrDigit() == true) { fixed = null; autoSpace = false; cands = emptyList(); ed.commit(s); onChange(); return }
+            }
+            fixed = null; autoSpace = false
+            word += s; pos += x to y
+            refresh()
+        } else {
+            val punct = s in PUNCT
+            if (active) commitWord(if (punct) auto else "", s)
+            else {
+                if (punct && autoSpace && ed.before(1) == " ") ed.delete(1)
+                ed.commit(s); fixed = null; cands = emptyList()
+            }
+            autoSpace = false; onChange()
+        }
+    }
+
+    private fun refresh() {
+        ed.compose(word, null)
+        val o = English.word(before, word, pos)
+        val own = users()
+        val low = word.lowercase()
+        val caps = word.length > 1 && word.all { it.isUpperCase() }
+        fun fit(s: String) = if (caps) s.uppercase() else if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
+        auto = if (o == null || !prefs.enFix || caps || own.keys.any { it.lowercase() == low }) "" else o.auto
+        val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
+        cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + mine.map(::fit) + (o?.cands ?: emptyList()).map(::fit)).distinct().take(8)
+        onChange()
+    }
+
+    private fun commitWord(fix: String, tail: String) {
+        val w = word; val out = fix.ifEmpty { w }
+        word = ""; pos.clear(); auto = ""; cands = emptyList()
+        ed.commit(out + tail)
+        fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
+        if (out == w) remember(w, 1)
+        onCommit()
+    }
+
+    fun space() {
+        if (active) { commitWord(auto, " "); spaced = true }
+        else {
+            val b = if (plain) "" else ed.before(3)
+            if (spaced && b.length >= 2 && b.endsWith(" ") && b[b.length - 2].isLetterOrDigit()) { ed.delete(1); ed.commit(". "); spaced = false }  // 空白2回でピリオド
+            else { if (!autoSpace) ed.commit(" "); spaced = !autoSpace }
+            fixed = null
+        }
+        autoSpace = false
+        cands = if (plain) emptyList() else English.next(ed.before(80))
+        onChange()
+    }
+
+    fun pick(i: Int) {
+        val w = cands.getOrNull(i) ?: return
+        val own = active && i == 0
+        if (!active && !autoSpace && ed.before(1).lastOrNull()?.isLetterOrDigit() == true) ed.commit(" ")
+        word = ""; pos.clear(); auto = ""; fixed = null
+        ed.commit("$w "); onCommit()
+        if (own) remember(w, 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
+        autoSpace = true; spaced = false; cands = English.next(ed.before(80)); onChange()
+    }
+
+    /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */
+    fun backspace(): Boolean {
+        spaced = false; autoSpace = false
+        if (active) {
+            word = word.dropLast(1); pos.removeAt(pos.size - 1)
+            if (active) refresh() else { cands = emptyList(); auto = ""; ed.compose("", null); onChange() }
+            return true
+        }
+        val f = fixed; fixed = null
+        if (f != null && ed.before(f.second.length) == f.second) {
+            ed.delete(f.second.length); ed.commit(f.first + f.second.last()); remember(f.first, 2); cands = emptyList(); onChange(); return true
+        }
+        if (cands.isNotEmpty()) { cands = emptyList(); onChange() }
+        return false
+    }
+
+    /** 直さずに、打ったまま確定する */
+    fun finish() { if (active) commitWord("", ""); cands = emptyList(); fixed = null; autoSpace = false; spaced = false; onChange() }
+
+    // ---- 辞書にない語を覚える（2回使うか、わざわざ選んだら本物とみなす） ----
+    private fun all() = prefs.enWords.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap(LinkedHashMap())
+    private fun users() = all().filterValues { it >= 2 }
+    private fun remember(w: String, n: Int) {
+        if (!learn || plain || w.length < 2 || English.word("", w, w.map { -1f to -1f })?.known != false) return
+        val m = all(); val c = (m.remove(w) ?: 0) + n; m[w] = c
+        prefs.enWords = m.entries.toList().takeLast(2000).joinToString("\n") { "${it.key}\t${it.value}" }
+    }
+
+    companion object { private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
+}

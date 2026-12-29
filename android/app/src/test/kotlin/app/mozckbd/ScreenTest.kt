@@ -63,7 +63,16 @@ class ScreenTest {
         // 隙間・端を押しても必ず何かが反応する
         for (x in 0..1235 step 7) for (y in 0 until kb.height step 7) kb.hit(x.toFloat(), y.toFloat())
         // 英字・ローマ字・記号
-        open(plain); tap("abc"); tap("h"); tap("i"); assertEquals("hi", text.lowercase()); shot("5_english")
+        open(plain); tap("abc"); tap("h"); tap("i"); assertEquals("hi", text.lowercase()); tap("space")
+        val e2 = System.currentTimeMillis() + 60000; while (!English.ready && System.currentTimeMillis() < e2) Thread.sleep(100)
+        assertTrue("英語の準備", English.ready)
+        for (c in "tomor") tap(c.toString()); shot("5_english")
+        for (c in "ow") tap(c.toString()); tap("space"); println("英語: $text"); assertEquals("hi tomorrow ", text.lowercase()); shot("5b_next")
+        // 押している間の拡大表示と、長押し
+        fun hold(id: String, dx: Float, name: String) { lay(); val (x, y) = kb.center(id); ev(MotionEvent.ACTION_DOWN, x, y); shot(name + "_press"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); ev(MotionEvent.ACTION_MOVE, x + dx, y); shot(name + "_hold"); ev(MotionEvent.ACTION_UP, x + dx, y); idle() }
+        hold("e", 130f, "5c"); println("長押し: $text"); assertTrue(text, text.endsWith("è")); tap("back")
+        hold("h", 0f, "5d"); assertTrue(text, text.endsWith("("))
+        tap("shift"); tap("shift"); tap("a"); tap("b"); assertTrue(text, text.endsWith("AB")); tap("shift"); tap("c"); assertTrue(text, text.endsWith("ABc")); shot("5e")
         tap("sym"); shot("6_symbol"); tap("1"); tap("abc"); tap("abc")
         Prefs(s).qwertyJa = true; open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
         Prefs(s).qwertyJa = false
@@ -71,7 +80,7 @@ class ScreenTest {
         Prefs(s).hand = "right"; open(plain); kb.place(); shot("8_right"); Prefs(s).hand = "both"; kb.place()
         // パスワード欄：候補なし・英字・指の学習なし
         kb.saveTouches(); val before = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") }
-        open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); for (c in "abc") tap(c.toString()); assertEquals("abc", text); shot("9_password")
+        open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); for (c in "abc") tap(c.toString()); assertEquals("abc", text); tap("space"); for (c in "teh") tap(c.toString()); tap("space"); assertEquals("abc teh ", text); shot("9_password")
         kb.saveTouches(); assertEquals(before, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") })
         s.onFinishInputView(true)
         // 操作バーの分だけ下を空ける

@@ -23,6 +23,9 @@ class TouchModel {
         return (s.dx * k).coerceIn(-MAX_OFFSET, MAX_OFFSET) to (s.dy * k).coerceIn(-MAX_OFFSET, MAX_OFFSET)
     }
 
+    /** 本人の指のずれ（キー幅・高さに対する割合） */
+    fun shiftOf(id: String) = offset(id)
+
     fun resolve(x: Float, y: Float, keys: List<Target>, prior: ((String) -> Float)?, personal: Boolean): Target {
         // 削除や確定などのキーは、内側を押したらそのまま使う
         keys.firstOrNull { !it.learn && abs(x - it.x) < it.w * .42f && abs(y - it.y) < it.h * .42f }?.let { return it }

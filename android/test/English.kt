@@ -1,0 +1,36 @@
+package app.mozckbd
+// 英語の操作を、本物のエンジンにつないで確かめる: English <lib.so> <en.lm>
+import java.io.File
+class EnEditor : Editor {
+    val text = StringBuilder(); var comp = ""
+    override fun commit(text: String) { this.text.append(text); comp = "" }
+    override fun compose(text: CharSequence, focus: IntRange?) { comp = text.toString() }
+    override fun before(n: Int) = text.takeLast(n).toString()
+    override fun delete(n: Int) { text.setLength(text.length - n) }
+}
+class Mem : EnglishComposer.Store { override var enWords = ""; override var enFix = true }
+object EnglishTest { @JvmStatic fun main(a: Array<String>) {
+    var bad = 0; fun check(n: String, got: Any?, ok: Boolean) { println((if (ok) "OK  " else "NG  ") + n + " → " + got); if (!ok) bad++ }
+    System.load(a[0]); val t0 = System.nanoTime(); English.load(File(a[1]).readBytes()); println("読み込み ${(System.nanoTime() - t0) / 1000000} ms")
+    val e = EnEditor(); val st = Mem(); val c = EnglishComposer(e, st, {}, {})
+    val rows = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
+    fun key(ch: Char) { val l = ch.lowercaseChar(); val r = rows.indexOfFirst { l in it.first }; if (r < 0) c.input(ch.toString(), -1f, -1f) else c.input(ch.toString(), rows[r].second + rows[r].first.indexOf(l) + .5f, (r + .5f) * 1.4f) }
+    fun type(s: String) = s.forEach { if (it == ' ') c.space() else if (it == '<') { if (!c.backspace()) e.delete(1) } else key(it) }
+    fun t(name: String, keys: String, want: String) { e.text.clear(); c.reset(); type(keys); val got = e.text.toString() + e.comp; check("$name [$keys]", got, got == want) }
+    t("打ち間違い", "teh ", "the "); t("綴り間違い", "I will recieve it ", "I will receive it ")
+    t("' を補う", "I dont know ", "I don't know "); t("I", "i think im late ", "I think I'm late ")
+    t("よく使う語は触らない", "well its good games ", "well its good games ")
+    t("名前は残す", "I met Kawamura ", "I met Kawamura "); t("全部大文字", "the NTSB ", "the NTSB ")
+    t("句読点", "hello, teh.", "hello, the."); t("空白2回", "hello  ", "hello. "); t("元に戻す", "teh <", "teh ")
+    check("戻した語を覚える", st.enWords.trim(), "teh" in st.enWords); t("覚えた語は直さない", "teh ", "teh "); st.enWords = ""
+    t("途中で消す", "helo<<llo ", "hello "); t("全部消す", "ab<<", "")
+    e.text.clear(); c.reset(); type("tom"); check("補完", c.labels, c.labels[0] == "“tom”" && c.labels.any { it.startsWith("tomorrow", true) })
+    c.pick(c.labels.indexOfFirst { it.startsWith("tomorrow", true) }); check("補完を選ぶ", e.text, e.text.toString().equals("tomorrow ", true)); type("."); check("空白を詰める", e.text, e.text.endsWith("w."))
+    e.text.clear(); c.reset(); type("thank "); check("次の語", c.labels, "you" in c.labels); c.pick(c.labels.indexOf("you")); check("次の語を選ぶ", e.text, e.text.toString() == "thank you ")
+    e.text.clear(); c.reset(); type("Zinnabar"); c.pick(0); type("zinn"); check("覚えた語の補完", c.labels, c.labels.any { it.equals("Zinnabar", true) })
+    e.text.clear(); c.reset(); c.learn = false; val w0 = st.enWords; type("Qwzzk"); c.pick(0); check("学習しない欄", st.enWords == w0, st.enWords == w0); c.learn = true
+    c.plain = true; t("候補なしの欄", "teh dont", "teh dont"); check("候補なし", c.labels, c.labels.isEmpty()); c.plain = false
+    st.enFix = false; t("自動修正オフ", "teh ", "teh "); st.enFix = true
+    t("語の途中に足す", "hello <s ", "hellos ")
+    println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
+} }

@@ -3,11 +3,14 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
+#include "kbd/en_engine.h"
 #include "kbd/kbd_bridge.h"
 
 namespace {
 std::unique_ptr<kbd::Bridge> g_bridge;
+std::unique_ptr<en::Engine> g_en;
 std::string FromBytes(JNIEnv* env, jbyteArray a) {
   std::string s(env->GetArrayLength(a), '\0');
   env->GetByteArrayRegion(a, 0, s.size(), reinterpret_cast<jbyte*>(s.data()));
@@ -16,6 +19,18 @@ std::string FromBytes(JNIEnv* env, jbyteArray a) {
 }  // namespace
 
 extern "C" {
+JNIEXPORT jboolean JNICALL Java_app_mozckbd_English_nativeInit(JNIEnv* env, jclass, jbyteArray lm) {
+  auto e = std::make_unique<en::Engine>();
+  if (!e->LoadBytes(FromBytes(env, lm))) return false;
+  g_en = std::move(e);
+  return true;
+}
+JNIEXPORT jbyteArray JNICALL Java_app_mozckbd_English_nativeEval(JNIEnv* env, jclass, jbyteArray line) {
+  const std::string r = g_en->Eval(FromBytes(env, line));
+  jbyteArray out = env->NewByteArray(r.size());
+  env->SetByteArrayRegion(out, 0, r.size(), reinterpret_cast<const jbyte*>(r.data()));
+  return out;
+}
 JNIEXPORT void JNICALL Java_app_mozckbd_Mozc_nativeInit(
     JNIEnv* env, jclass, jbyteArray data, jbyteArray profile) {
   g_bridge = std::make_unique<kbd::Bridge>(FromBytes(env, data),

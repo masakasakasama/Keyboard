@@ -18,9 +18,18 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "en_engine",
+    srcs = ["en_engine.cc"],
+    hdrs = ["en_engine.h"],
+)
+
+mozc_cc_library(
     name = "kbd_jni",
     srcs = ["kbd_jni.cc"],
-    deps = [":kbd_bridge"],
+    deps = [
+        ":en_engine",
+        ":kbd_bridge",
+    ],
     alwayslink = 1,
 )
 

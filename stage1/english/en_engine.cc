@@ -248,7 +248,11 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m);
     float mg = (lit >= 0 ? p.margin_known : p.margin_unknown) + (midcap ? p.margin_cap : 0);
     std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
-    if (a == low && !upper) mg = std::min(mg, 1.0f);  // dont → don't など、' を補うだけ
+    if (a == low) {  // ' を補うだけ。dont → don't は直すが、its・well・games のようにそれ自体よく使う語は触らない
+      const bool rare = lit < 0 || (uni_[lit] - uni_[w]) * kUnit > p.apos;
+      mg = rare ? 0.5f : 99.f;
+      if (upper && low[0] != 'i' && midcap) mg += p.margin_cap;
+    }
     if (m == 1) mg = 99;
     if (own - c.score > mg) r.autocorrect = c.word;
     break;
@@ -274,11 +278,17 @@ std::string Engine::Eval(const std::string& line) {
     return s + "]";
   };
   if (f[0] == "set" && f.size() > 2) {
-    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}};
+    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}};
     if (!m.count(f[1])) return "{\"error\":\"param\"}";
     *m[f[1]] = strtof(f[2].c_str(), nullptr); return "{}";
   }
   if (f[0] == "next") return "{\"next\":" + list(Next(f.size() > 1 ? f[1] : "", 5)) + "}";
+  if (f[0] == "tap" && f.size() > 3) {  // tap 前の文章 打った字 位置の列（x y をキー幅の単位で。位置のない字は -1 -1）
+    std::vector<Touch> t; std::stringstream ss(f[3]);
+    for (char c : f[2]) { float x = -1, y = -1; ss >> x >> y; t.push_back({x, y, c}); }
+    Result r = Suggest(f[1], t, 8);
+    return "{\"known\":" + std::string(r.literal_known ? "true" : "false") + ",\"auto\":" + q(r.autocorrect) + ",\"cands\":" + list(r.cands) + "}";
+  }
   if ((f[0] == "word" || f[0] == "touch") && f.size() > 2) {
     std::vector<Touch> t;
     if (f[0] == "word") t = Centers(f[2]);

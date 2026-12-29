@@ -27,19 +27,20 @@ struct Result {
 };
 
 struct Params {
-  float sigma = 0.32f;    // 指のばらつき（キー幅に対する割合）
-  float sub_cap = 7.0f;   // 離れたキーとの打ち間違い（つづり間違い）
-  float skip = 5.5f;      // 1字抜け
-  float extra = 5.5f;     // 1字余分
-  float swap = 5.0f;      // 隣り合う2字の入れ替え
+  float sigma = 0.35f;    // 指のばらつき（キー幅に対する割合）
+  float sub_cap = 8.0f;   // 離れたキーとの打ち間違い（つづり間違い）
+  float skip = 6.0f;      // 1字抜け
+  float extra = 6.0f;     // 1字余分
+  float swap = 5.5f;      // 隣り合う2字の入れ替え
   float first = 2.0f;     // 1文字目を直すときの追加
   float ahead = 0.25f;    // 補完で先に足す1字あたり
   float lm = 1.0f;        // 言葉の点数の重み
-  float oov = 15.0f;      // 辞書にない語とみなす点数
+  float oov = 16.0f;      // 辞書にない語とみなす点数
   float oov_len = 0.4f;   // その1字あたり
   float margin_known = 5.0f;    // 辞書にある語を直すのに必要な差
   float margin_unknown = 1.5f;  // 辞書にない語を直すのに必要な差
   float margin_cap = 6.0f;      // 文中の大文字始まり（名前など）への追加
+  float apos = 1.5f;       // ' を補うのに必要な、出やすさの差
 };
 
 class Engine {

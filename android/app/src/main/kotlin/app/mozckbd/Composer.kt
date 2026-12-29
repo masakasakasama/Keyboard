@@ -5,6 +5,7 @@ interface Editor {
     fun commit(text: String)
     fun compose(text: CharSequence, focus: IntRange?)
     fun before(n: Int): String
+    fun delete(n: Int) {}
 }
 
 /** 打っている途中の文字・変換中の状態・候補を管理する。変換と学習はすべて Mozc に任せる。 */

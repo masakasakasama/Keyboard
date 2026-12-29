@@ -1,6 +1,6 @@
 # 第1段階: 変換精度の測定
 
-日本語は測定済み。英語（english/）は途中版で未測定。第2段階（Android）は未着手。
+日本語は測定済み。英語（english/）は `en_eval.cc` で測定済み（最終評価 320文、`results/en_final.txt`。指のばらつきは計算で作った模擬）。第2段階（Android）は `../android/`。
 
 - `mozc/` Mozc の橋渡し。`mozc/src/kbd/` に置き `bz build //kbd:mozc_kbd`。ブラウザ版は `build_wasm.py` と `kbd_wasm.cc`（`bz` 等のパスはこの環境のもの）
 - `old_engine/` 前回版を無改造で PC 上で動かす（`build.sh`）

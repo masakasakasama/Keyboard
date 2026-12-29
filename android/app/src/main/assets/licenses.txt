@@ -266,6 +266,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Copyright Google LLC  https://github.com/google-research-datasets/Taskmaster
 CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
 
+■ 英語の単語データ（assets/en.lm）
+次のデータを集計・加工して作りました。en.lm は CC BY-SA 4.0 で提供します。
+https://creativecommons.org/licenses/by-sa/4.0/
+- wordfreq（語の頻度）Robyn Speer ほか  https://github.com/rspeer/wordfreq  データ CC BY-SA 4.0
+- WikiText-103  Stephen Merity ほか（元の文章は Wikipedia の執筆者）  CC BY-SA 3.0
+- Schema-Guided Dialogue  Google LLC  https://github.com/google-research-datasets/dstc8-schema-guided-dialogue  CC BY-SA 4.0
+- Universal Dependencies English-EWT  https://github.com/UniversalDependencies/UD_English-EWT  CC BY-SA 4.0
+- Taskmaster（上に記載）  CC BY 4.0
+
 ■ Zinna-IME（Mozc を Android に組み込む方法の参考）
 https://github.com/soichi11208/Zinna-IME
 Copyright 2026 zinna-IME soichi1208tenko

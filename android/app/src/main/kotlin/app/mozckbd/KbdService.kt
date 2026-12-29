@@ -22,6 +22,7 @@ import kotlin.concurrent.thread
 open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private lateinit var prefs: Prefs
     private lateinit var comp: Composer
+    private lateinit var en: EnglishComposer
     private var kb: KeyboardView? = null
     private var bar: CandidateBar? = null
     private var secret = false
@@ -33,10 +34,12 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         super.onCreate()
         prefs = Prefs(this)
         comp = Composer(this, ::render) { kb?.confirmTouches() }
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
+            English.init(this)
             main.post { wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
     }
@@ -44,9 +47,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
-        val b = CandidateBar(this, { comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE }); bar = b
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); addView(b.grid, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
-        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette(context).bg)
+        val b = CandidateBar(this, { if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE }); bar = b
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; addView(b.grid, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
+        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
+            setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
             setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
             addView(b, LinearLayout.LayoutParams(-1, (46 * h).toInt())); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
@@ -60,11 +64,14 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         wipeIfAsked()
         val quiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         if (quiet != noLearn) { noLearn = quiet; Mozc.eval("private", if (quiet) "1" else "0") }
-        if (!restarting) comp.reset()
+        if (!restarting) { comp.reset(); en.reset() }
         val k = kb ?: return
         k.secret = quiet; k.startField(); k.requestLayout()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
+        // メールやURL、アプリが候補を断っている欄では、直したり候補を出したりしない
+        en.plain = latin || cls != InputType.TYPE_CLASS_TEXT || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        en.learn = !quiet
         if (!restarting) { english = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         render()
@@ -75,8 +82,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     override fun onFinishInputView(finishing: Boolean) {
         super.onFinishInputView(finishing)
-        if (comp.active) { currentInputConnection?.finishComposingText() }
-        comp.reset(); kb?.saveTouches(); Mozc.eval("sync")
+        if (comp.active || en.active) { currentInputConnection?.finishComposingText() }
+        comp.reset(); en.reset(); kb?.saveTouches(); Mozc.eval("sync")
     }
 
     override fun onEvaluateFullscreenMode() = false
@@ -85,32 +92,51 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
         if (SystemClock.uptimeMillis() - lastEdit < 400) return
+        if (en.active) { if (!(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); en.reset() }; return }
+        if (kb?.layout == Layout.ENGLISH) { en.moved(); return }
         if (comp.active && !(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); comp.reset() }
         else if (!comp.active && comp.cands.isNotEmpty()) comp.reset()
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.layout = l; kb?.shift = 0; if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private fun render() {
         val k = kb ?: return
         k.spaceLabel = if (comp.active) "変換" else "空白"
+        if (k.layout == Layout.ENGLISH) {
+            k.spaceLabel = "space"; k.enterLabel = label(true)
+            bar?.show(if (secret) emptyList() else en.labels, if (en.active) "-" else prefs.hand, secret, en.strong)
+            return
+        }
+        if (k.layout == Layout.SYMBOL) k.enterLabel = label()
         bar?.show(if (secret) emptyList() else comp.cands, if (comp.active) "-" else prefs.hand, secret)
         if (k.layout != Layout.ENGLISH && k.layout != Layout.SYMBOL) k.enterLabel = if (comp.active) "確定" else k.enterLabel.takeIf { it != "確定" } ?: label()
     }
-    private fun label() = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
+    private fun label(e: Boolean = false) = if (e) when (action()) { EditorInfo.IME_ACTION_SEARCH -> "search"; EditorInfo.IME_ACTION_SEND -> "send"; EditorInfo.IME_ACTION_GO -> "go"; EditorInfo.IME_ACTION_NEXT -> "next"; EditorInfo.IME_ACTION_DONE -> "done"; else -> "return" } else when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
 
-    override fun onText(s: String) {
+    override fun onText(s: String, x: Float, y: Float) {
         when (kb?.layout) {
             Layout.KANA, Layout.ROMAJI -> comp.input(s)
-            Layout.ENGLISH -> { commit(s); autoShift() }
+            Layout.ENGLISH -> { en.input(s, x, y); autoShift() }
             else -> comp.direct(s)
         }
     }
 
     override fun onAction(a: String) {
         val ic = currentInputConnection ?: return
+        if (kb?.layout == Layout.ENGLISH) {
+            var done = true
+            when (a) {
+                "back" -> done = en.backspace()
+                "space" -> en.space()
+                "enter" -> { en.finish(); done = false }
+                "left", "right", "sym", "abc", "settings" -> { en.finish(); done = false }
+                else -> done = false
+            }
+            if (done) { autoShift(); return }
+        }
         when (a) {
             "back" -> if (!comp.backspace()) { lastEdit = SystemClock.uptimeMillis(); if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1) else key(KeyEvent.KEYCODE_DEL); if (kb?.layout == Layout.ENGLISH) autoShift() }
             "space" -> if (!comp.convert()) { if (kb?.layout == Layout.ENGLISH || kb?.layout == Layout.SYMBOL) commit(" ") else comp.direct("　"); if (kb?.layout == Layout.ENGLISH) autoShift() }
@@ -127,6 +153,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     // ---- Editor ----
     override fun commit(text: String) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1) }
+    override fun delete(n: Int) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.deleteSurroundingText(n, 0) }
     override fun compose(text: CharSequence, focus: IntRange?) {
         lastEdit = SystemClock.uptimeMillis()
         val s = SpannableString(text)

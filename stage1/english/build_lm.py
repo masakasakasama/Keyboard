@@ -20,6 +20,24 @@ android iphone ipad macos linux ubuntu windows bluetooth wifi usb json yaml html
 toyota honda nissan mazda subaru suzuki mitsubishi lexus tesla hyundai volkswagen mercedes bmw audi porsche volvo ford
 torque chassis steering calibrate calibration lidar radar ecu adas autosar gearbox crankshaft camshaft tailgate dashcam
 tokyo osaka kyoto nagoya yokohama sapporo fukuoka shibuya shinjuku""".split()
+# 頻度表に混じっている、よくある綴り間違い（自作の一覧）。正しい語とみなさない
+MISSPELL = set('''recieve recieved recieving definately seperate seperated seperately occured occuring untill wich beleive believeing acheive acheived
+goverment tommorow tommorrow tomorow neccessary necesary accomodate begining existance experiance freind freinds happend immediatly independant
+knowlege libary occassion posession realy recomend refered relevent succesful successfull suprise suprised thier truely wierd writting adress
+basicly probaly becuase beacuse becasue becuse teh hte taht waht jsut enviroment apparantly arguement embarass foward grammer heigth
+liason maintainance millenium noticable paralel persue preceeding priviledge restaraunt rythm shedule sieze tounge tyrany yeild'''.split())
+# いつも大文字で始める語（自作の一覧）
+ALWAYS = '''monday tuesday wednesday thursday friday saturday sunday january february april june july august september october november december
+english japanese american british french german spanish italian chinese korean indian canadian australian european russian mexican
+japan america england france germany spain italy china korea india canada australia europe russia mexico london paris christmas google facebook'''.split()
+# 名前にも使うが、普通の言葉として打つことが多い語（自作の一覧）
+PLAIN = set('''hello hey die mad holiday holy lord lady sun lake hill hills bay creek fox bond mount mountain street university union cup grand empire institute association
+academy republic santa saint premier corporation avenue supreme studios billboard angel angels gulf frozen arsenal dean cape hearts bureau giants enterprise commonwealth
+phoenix admiral knight regal guardian guardians delta federation springs sonic robin boulevard marvel palm joker doc bang pearl daddy papa mama villa tigers township eagles metro commons
+potter mint thunder marines halo herald mega knives marshal cardinals guild baron isle berry cowboys dame paramount buck bulls reds patriots hedgehog titans hawks panthers
+swan gems hawk prince princess wars tech dick rob bush rolling jewels tomatoes rotten shuttered plaza virgin eve com op gen vol apple congress senate ministry navy
+rose bill mark will may march hope faith grace joy art drew chase hunter carter mason turner baker smith cook parker fisher porter walker shepherd ranger rangers
+pope bible colonel earl duke tribune symphony renaissance parasite outta darling cedar ruby luna gothic parkway meteorological heavyweight legion apollo'''.split())
 UP = {'ecu': 'ECU', 'adas': 'ADAS', 'autosar': 'AUTOSAR', 'lidar': 'LiDAR', 'usb': 'USB', 'json': 'JSON', 'yaml': 'YAML', 'html': 'HTML', 'css': 'CSS', 'github': 'GitHub', 'gitlab': 'GitLab', 'iphone': 'iPhone', 'ipad': 'iPad', 'macos': 'macOS', 'bmw': 'BMW', 'chatgpt': 'ChatGPT', 'openai': 'OpenAI', 'javascript': 'JavaScript', 'typescript': 'TypeScript', 'wifi': 'Wi-Fi', 'pdf': 'PDF', 'url': 'URL', 'api': 'API', 'sql': 'SQL', 'cpu': 'CPU', 'gps': 'GPS', 'ok': 'OK', 'tv': 'TV', 'uk': 'UK', 'usa': 'USA', 'ai': 'AI', 'ceo': 'CEO', 'faq': 'FAQ', 'atm': 'ATM', 'dvd': 'DVD', 'i': 'I'}
 
 def lines(src):
@@ -78,22 +96,25 @@ def main():
                 for x, v in d.items(): D[x] += w * v
             C.update(c)
     vocab = [w for w in wordfreq.top_n_list('en', 130000) if re.fullmatch(r"[a-z]+(?:'[a-z]+)*", w)]
+    vocab = [w for w in vocab if w not in MISSPELL]
     single = set('ai')
     vocab = [w for w in vocab if len(w) > 1 or w in single]
     # 2〜3字の語は、頻度表に略号の断片が多いので上位だけ残す
     vocab = [w for i, w in enumerate(vocab) if len(w) > 3 or i < 6000][:VOCAB_N]
     vocab += [w for w in EXTRA if w not in set(vocab)]
-    casing = {}
-    best = {}
-    for (w, t), v in C.items():
-        best.setdefault(w, Counter())[t] += v
+    # EWT の学習用の文で、固有名詞ではない小文字の語として出たものは、普通の言葉とみなす
+    common = set(PLAIN)
+    for l in open(f'{corp}/UD_English-EWT/en_ewt-ud-train.conllu'):
+        f = l.split('\t')
+        if len(f) > 3 and f[3] != 'PROPN' and f[1].islower(): common.add(f[1])
+    casing, best = {}, {}
+    for (w, t), v in C.items(): best.setdefault(w, Counter())[t] += v
     for w in vocab:
         c = best.get(w)
-        if c:
+        if c and w not in common:
             t, v = c.most_common(1)[0]
-            if t != w and v >= 0.75 * sum(c.values()) and sum(c.values()) >= 5: casing[w] = t
-    for w in EXTRA:
-        if w in 'toyota honda nissan mazda subaru suzuki mitsubishi lexus tesla hyundai volkswagen mercedes audi porsche volvo ford tokyo osaka kyoto nagoya yokohama sapporo fukuoka shibuya shinjuku kubernetes docker slack jira confluence figma notion android linux ubuntu bluetooth python kotlin java'.split(): casing[w] = w.capitalize()
+            if t != w and v >= 0.85 * sum(c.values()) and sum(c.values()) >= 5: casing[w] = t
+    for w in ALWAYS + 'toyota honda nissan mazda subaru suzuki mitsubishi lexus tesla hyundai volkswagen mercedes audi porsche volvo tokyo osaka kyoto nagoya yokohama sapporo fukuoka shibuya shinjuku kubernetes android linux ubuntu bluetooth kotlin'.split(): casing[w] = w.capitalize()
     casing.update(UP)
     for w in ("i'm", "i'll", "i've", "i'd"): casing[w] = 'I' + w[1:]
     vocab.sort(); ID = {w: i for i, w in enumerate(vocab)}; S = len(vocab)

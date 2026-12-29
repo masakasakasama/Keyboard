@@ -14,7 +14,7 @@ jobs:
       - uses: actions/cache@v4
         id: c
         with:
-          key: native-${{ matrix.kind }}-${{ hashFiles('android/native/**', 'stage1/phrases/*.gz') }}
+          key: native-${{ matrix.kind }}-${{ hashFiles('android/native/**', 'stage1/phrases/*.gz', 'stage1/english/en_engine.*') }}
           path: |
             android/app/src/main/jniLibs
             android/app/src/main/assets/mozc.data

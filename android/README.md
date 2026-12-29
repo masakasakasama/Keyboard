@@ -8,7 +8,9 @@
 - `test/Scenario.kt` … パソコン上で本物の Mozc につないで試す。`app/src/test/` … 画面とタッチの試験
 - 組み立ては GitHub Actions（`.github/workflows/android-native.yml`）。APK は下書きのリリースに置く
 
-まだ無いもの: 英語の補完と自動修正。実機での速さ・電池・指のずれは未測定。
+英語の補完・自動修正・次の語は `../stage1/english/en_engine.cc`、入力の流れは `English.kt`。単語データ `en.lm` は `../stage1/english/build_lm.py` で作る。
+
+実機での速さ・電池・指のずれは未測定。
 署名の鍵 `app/debug.keystore` は公開されている試作用。一般公開するときは作り直す。
 
 ## 更新

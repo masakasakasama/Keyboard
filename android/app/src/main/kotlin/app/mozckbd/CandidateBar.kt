@@ -35,7 +35,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (on != null) { isClickable = true; setOnClickListener { on() }; val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)); background = a.getDrawable(0); a.recycle() }
     }
 
-    fun show(list: List<String>, now: String, secret: Boolean) {
+    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1) {
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
         if (list.isEmpty()) {
@@ -45,7 +45,9 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             }, LayoutParams(-2, -1))
             return
         }
-        list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }, LayoutParams(-2, -1)) }
+        list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
+            if (i == strong) { setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
+        }, LayoutParams(-2, -1)) }
         if (open) fillGrid()
     }
 
