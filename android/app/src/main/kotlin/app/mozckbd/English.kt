@@ -35,11 +35,13 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     var noFix = false      // 候補は出すが、自動では直さない欄
     var light = false      // アプリが入力の補助を断っている欄。im → I'm のような ' と I だけは直す
     var learn = true
+    var ahead = 2          // 先読みの強さ（Composer と同じ）
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
     private var before = ""
     private var cands: List<String> = emptyList()
     private var auto = ""
+    private var doubt = false                         // 打ち間違いらしい語。わざわざ選ばないかぎり覚えない
     private var apos = false                          // 今の語は ' か I を補うだけで直る（im・dont・i）
     private var fixed: Pair<String, String>? = null   // 直前に自動で直した語（元, 直した後）
     private var autoSpace = false                     // 候補を選んだときに足した空白
@@ -87,13 +89,14 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val caps = word.length > 1 && word.all { it.isUpperCase() }
         fun fit(s: String) = if (caps) s.uppercase() else if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
         apos = o != null && o.auto.lowercase().let { it.replace("'", "") == low.replace("'", "") && (it != low || it == "i" || it.startsWith("i'")) }
+        doubt = o != null && o.auto.isNotEmpty()
         // ' を補うだけの直しは、わざわざ元に戻した語でないかぎり行う
-        val mineAlready = own.any { it.key.lowercase() == low && (!apos || it.value >= KEEP) }
+        val mineAlready = own.any { it.key.lowercase() == low && (it.value >= KEEP || !apos && (!doubt || it.value >= SURE)) }
         auto = if (o == null || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready) "" else o.auto
         val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
         val seen = o?.cands ?: emptyList()
         val joined = if (o == null || o.known || seen.any { it.lowercase().startsWith(low) }) null else join(low)
-        if (joined != null && auto.isEmpty() && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
+        if (joined != null && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
         val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
         cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + short.map(::fit) + seen.map(::fit)).distinct().take(10)
@@ -118,8 +121,27 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         word = ""; pos.clear(); auto = ""; cands = emptyList()
         ed.commit(out + tail)
         fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
-        if (out == w && !apos) remember(w, 1)
+        if (out == w && !apos && !doubt) remember(w, 1)
         onCommit()
+    }
+
+    /** 次の語と、その続きまでつないだもの */
+    private fun follow(): List<String> {
+        val b = ed.before(80); if (ahead == 0) return emptyList()
+        val w = English.next(b); if (ahead == 1) return w
+        val long = w.take(if (ahead >= 3) 3 else 2).mapNotNull { x ->
+            val y = English.next("$b$x ").firstOrNull { it != x } ?: return@mapNotNull null
+            val z = if (ahead >= 3) English.next("$b$x $y ").firstOrNull { it != y && it != x } else null
+            listOfNotNull(x, y, z).joinToString(" ")
+        }
+        val n = if (ahead >= 3) 2 else 3
+        return (w.take(n) + long + w.drop(n)).distinct()
+    }
+    /** 何も打っていないときに、続きを出す */
+    fun peek() {
+        if (active || plain || ahead < 3 || cands.isNotEmpty()) return
+        val b = ed.before(2); if (b.isNotEmpty() && b.last() != ' ' && b.last() != '\n') return
+        cands = follow(); if (cands.isNotEmpty()) onChange()
     }
 
     fun space() {
@@ -131,7 +153,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             fixed = null
         }
         autoSpace = false
-        cands = if (plain) emptyList() else English.next(ed.before(80))
+        cands = if (plain) emptyList() else follow()
         onChange()
     }
 
@@ -141,8 +163,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (!active && !autoSpace && ed.before(1).lastOrNull()?.isLetterOrDigit() == true) ed.commit(" ")
         word = ""; pos.clear(); auto = ""; fixed = null
         ed.commit("$w "); onCommit()
-        if (own) remember(w, if (apos) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
-        autoSpace = true; spaced = false; cands = English.next(ed.before(80)); onChange()
+        if (own) remember(w, if (apos || doubt) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
+        autoSpace = true; spaced = false; cands = follow(); onChange()
     }
 
     /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */
@@ -155,7 +177,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         }
         val f = fixed; fixed = null
         if (f != null && ed.before(f.second.length) == f.second) {
-            ed.delete(f.second.length); ed.commit(f.first + f.second.last()); remember(f.first, if (f.second.dropLast(1).replace("'", "").equals(f.first, true)) KEEP else 2); cands = emptyList(); onChange(); return true
+            ed.delete(f.second.length); ed.commit(f.first + f.second.last()); remember(f.first, if (f.second.dropLast(1).replace("'", "").equals(f.first, true)) KEEP else SURE); cands = emptyList(); onChange(); return true
         }
         if (cands.isNotEmpty()) { cands = emptyList(); onChange() }
         return false
@@ -177,5 +199,6 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         /** よく使う順の、' の付く形 */
         private val SHORT = ("I'm don't it's I'll that's can't you're I've I'd didn't doesn't let's we're isn't there's they're he's what's she's won't you'll we'll wasn't couldn't haven't wouldn't you've aren't we've here's " +
             "shouldn't it'll they'll who's hasn't you'd weren't he'll she'll we'd they've hadn't they'd where's how's he'd she'd that'll ain't").split(' ')
+        private const val SURE = 4  // 打ち間違いらしい語は、この回数を超えて使っていれば本物とみなす
         private const val KEEP = 100; private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
 }

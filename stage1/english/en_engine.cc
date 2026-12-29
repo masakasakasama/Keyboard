@@ -29,6 +29,13 @@ const Keys& K() { static const Keys k; return k; }
 bool Alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 char Low(char c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 char Up(char c) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
+// つづりを取り違えやすい字の組
+bool Alike(char a, char b) {
+  static const char* kSets[] = {"aeiouy", "csz", "ckq", "dt", "bp", "fpv", "gj", "mn", "vw", "lr"};
+  for (const char* k : kSets) if (strchr(k, a) && strchr(k, b)) return true;
+  return false;
+}
+bool Vowel(char c) { return c && strchr("aeiou", c); }
 std::string Lower(std::string s) { for (char& c : s) c = Low(c); return s; }
 }  // namespace
 
@@ -182,6 +189,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     for (int k = 0; k < 26; ++k) {
       float dx = t[i].x - K().x[k], dy = (t[i].y - K().y[k]) / kRow * 1.0f;
       cost[i][k] = t[i].x < 0 ? p.sub_cap : std::min(p.sub_cap, (dx * dx + dy * dy) / (2 * p.sigma * p.sigma)) ;
+      if (t[i].c != '\'' && Alpha(t[i].c) && Alike(Low(t[i].c), 'a' + k)) cost[i][k] = std::min(cost[i][k], p.alike);
     }
     cost[i][26] = t[i].c == '\'' ? 0 : p.sub_cap;
   }
@@ -190,10 +198,12 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   // 単語の木をたどりながら、打った列との食い違いを動的計画法で測る
   struct Hit { int w; float d; int ahead; };
   std::unordered_map<int, std::pair<float, int>> best;
+  std::unordered_map<int, float> whole;  // 補完ではなく、打ち終えた語とみなしたときの距離
   const float limit = 14.0f + 0.3f * m;
   std::vector<std::vector<float>> rows(40, std::vector<float>(m + 1));
   std::string path;
   auto add = [&](int w, float d, int ahead) {
+    if (!ahead) { auto h = whole.emplace(w, d).first; h->second = std::min(h->second, d); }
     auto it = best.find(w);
     if (it == best.end() || d + ahead * p.ahead < it->second.first + it->second.second * p.ahead) best[w] = {d, ahead};
   };
@@ -211,14 +221,14 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     if (d + 1 >= 40) return;
     for (uint32_t k = 0; k < nd.nchild; ++k) {
       const int ch = nd.child + k; const char c = trie_[ch].c; auto& Q = rows[d + 1];
-      const float sk = c == '\'' ? 0.3f : (d && path.back() == c) ? p.skip - 1.5f : p.skip + (d == 0 ? p.first : 0);
+      const float sk = c == '\'' ? p.quote : (d && path.back() == c) ? p.twin : (Vowel(c) ? p.skip_vowel : p.skip) + (d == 0 ? p.first : 0);
       Q[0] = R[0] + sk; float mn = Q[0];
       for (int j = 1; j <= m; ++j) {
         float cc = C(j - 1, c);
         if (j == 1 && d == 0 && cc > 2.5f) cc += p.first;
         float v = R[j - 1] + cc;
         v = std::min(v, R[j] + sk);
-        float ex = (j > 1 && Low(t[j - 2].c) == Low(t[j - 1].c)) ? p.extra - 1.5f : p.extra;
+        float ex = (j > 1 && Low(t[j - 2].c) == Low(t[j - 1].c)) ? p.twin : p.extra;
         v = std::min(v, Q[j - 1] + ex);
         if (j > 1 && d > 0 && c != '\'') v = std::min(v, rows[d - 1][j - 2] + C(j - 2, c) + C(j - 1, path.back()) + p.swap + (d == 1 ? p.first : 0));
         Q[j] = v; mn = std::min(mn, v);
@@ -250,11 +260,14 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   // 自動修正: 打ったままの語より十分に良いときだけ直す
   const bool upper = r.literal[0] >= 'A' && r.literal[0] <= 'Z';
   const bool midcap = upper && ctx.h1 != n_;
-  if (!camel) for (auto& [c, w] : v) {
-    if (!c.complete) continue;
+  std::vector<std::pair<float, int>> full;
+  for (int w : pool) if (auto h = whole.find(w); h != whole.end()) full.push_back({h->second + p.lm * Lm(ctx, w), w});
+  if (!camel && !full.empty()) do {
+    const auto [score, w] = *std::min_element(full.begin(), full.end());
     if (w == lit) break;
-    float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m + p.lm * Backoff(ctx));
+    float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m + p.oov_long * std::max(0, m - 5) + p.lm * Backoff(ctx));
     float mg = (lit >= 0 ? p.margin_known : p.margin_unknown) + (midcap ? p.margin_cap : 0);
+    if (disp_[w].size() > 1 && disp_[w][1] >= 'A' && disp_[w][1] <= 'Z') mg += 5;  // NATO のような略語には、めったに直さない
     std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
     if (a == low) {  // ' を補うだけ。dont → don't は直すが、its・well・games のようにそれ自体よく使う語は触らない
       const bool rare = lit < 0 || (uni_[lit] - uni_[w]) * kUnit > p.apos;
@@ -262,9 +275,8 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
       if (upper && low[0] != 'i' && midcap) mg += p.margin_cap;
     }
     if (m == 1) mg = 99;
-    if (own - c.score > mg) r.autocorrect = c.word;
-    break;
-  }
+    if (own - score > mg) r.autocorrect = disp_[w].empty() ? words_[w] : disp_[w];
+  } while (false);
   if (lit >= 0 && r.autocorrect.empty() && !disp_[lit].empty() && !camel) r.autocorrect = disp_[lit];
   if (upper && !r.autocorrect.empty()) r.autocorrect[0] = Up(r.autocorrect[0]);
   if (r.autocorrect == r.literal) r.autocorrect.clear();
@@ -286,7 +298,7 @@ std::string Engine::Eval(const std::string& line) {
     return s + "]";
   };
   if (f[0] == "set" && f.size() > 2) {
-    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}};
+    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
     if (!m.count(f[1])) return "{\"error\":\"param\"}";
     *m[f[1]] = strtof(f[2].c_str(), nullptr); return "{}";
   }

@@ -9,6 +9,8 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var smartKeys: Boolean get() = sp.getBoolean("smartKeys", true); set(v) = sp.edit().putBoolean("smartKeys", v).apply()
     /** 次に来やすいキーを押しやすくする強さ。0 なし / 1 小 / 2 中 / 3 大 */
     var keyPower: Int get() = sp.getInt("keyPower", if (smartKeys) 2 else 0); set(v) = sp.edit().putInt("keyPower", v).apply()
+    /** 先読みの強さ。0 なし / 1 小 / 2 中 / 3 大 */
+    var ahead: Int get() = sp.getInt("ahead", 2); set(v) = sp.edit().putInt("ahead", v).apply()
     /** キーボードの横幅（画面の何%か） */
     var wide: Int get() = sp.getInt("wide", 100); set(v) = sp.edit().putInt("wide", v).apply()
     var emojiRecent: List<String> get() = sp.getString("emoji", "")!!.split(' ').filter { it.isNotEmpty() }; set(v) = sp.edit().putString("emoji", v.joinToString(" ")).apply()

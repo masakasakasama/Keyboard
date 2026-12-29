@@ -97,6 +97,24 @@ class ScreenTest {
         hold("e", 130f, "5c"); println("長押し: $text"); assertTrue(text, text.endsWith("è")); tap("back")
         hold("h", 0f, "5d"); assertTrue(text, text.endsWith("("))
         tap("shift"); tap("shift"); tap("a"); tap("b"); assertTrue(text, text.endsWith("AB")); tap("shift"); tap("c"); assertTrue(text, text.endsWith("ABc")); shot("5e")
+        // 先読みの強さ
+        for (p in 0..3) {
+            Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
+            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE && it.isShown }.map { it.text.toString() }
+            if (p == 3) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("ボタンに切り替わる", "シークレット" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
+            tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 3) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
+            if (p >= 2) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
+                s.onStartInputView(s.info, false); idle(); println("開き直し " + words().take(8)) }
+        }
+        Prefs(s).ahead = 2; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        // アプリの送信ボタンで欄が空になったら、打ちかけの語を書き戻さない（欄の作り直しがある場合と、ない場合）
+        for (again in listOf(true, false)) for (en in listOf(true, false)) {
+            open(plain); if ((kb.layout == Layout.ENGLISH) != en) tap("abc")
+            for (c in if (en) listOf("h", "e", "l") else listOf("あ", "か")) tap(c)
+            s.field.setText(""); if (again) s.onStartInputView(s.info, true); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); assertEquals("", text)
+            tap(if (en) "a" else "さ"); assertEquals("送信の後 $again $en", if (en) "a" else "さ", text.lowercase()); tap("enter")
+        }
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("more"); shot("6_symbol2"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
         // 絵文字
         tap("emoji"); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)

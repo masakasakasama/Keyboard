@@ -23,3 +23,5 @@
 使わなかったもの: Topical-Chat（利用した時点で契約 CDLA-Sharing 1.0 への同意とみなされるため、使わず削除した）
 
 英語の単語データ `android/app/src/main/assets/en.lm` は、上の英語のデータを集計・加工したもの。CC BY-SA 4.0 で提供する（アプリのライセンス画面にも記載）。
+- よくあるつづり間違いの一覧: codespell `dictionary.txt`（英語版 Wikipedia 由来、CC BY-SA 3.0）。英語の測定だけに使い、アプリにもリポジトリにも含めない。
+- キーの並びの確認: azooKey（MIT）。配置データを見ただけで、コードは使っていない。

@@ -40,5 +40,11 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     c.light = true; t("補助を断る欄でも ' は補う", "im planning teh dont ", "I'm planning teh don't "); c.light = false
     st.enWords = "im\t5"; t("前に覚えてしまった im も直す", "im here ", "I'm here "); st.enWords = ""
     t("戻した im は残す", "im <", "im "); t("戻した im は残す", "im ", "im "); st.enWords = ""
+    // よくあるつづり間違いと、最後の1字の抜け。直しを切っている間に打った間違いを、覚えた語にしない
+    t("つづり", "exemples recieve definately seperate becuase wierd equivalen ", "examples receive definitely separate because weird equivalent ")
+    st.enFix = false; repeat(3) { t("直さないで打つ", "becuase ", "becuase ") }; st.enFix = true; t("間違いは覚えない", "becuase ", "because "); st.enWords = ""
+    // 先読み
+    for (p in 0..3) { c.ahead = p; e.text.clear(); c.reset(); type("thank "); println("先読み$p " + c.labels); check("先読み$p", c.labels.size, when (p) { 0 -> c.labels.isEmpty(); 1 -> c.labels.none { ' ' in it }; else -> c.labels.any { ' ' in it } }) }
+    e.text.clear(); c.reset(); c.peek(); check("書き始め", c.labels, c.labels.isNotEmpty()); c.ahead = 2
     println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
 } }

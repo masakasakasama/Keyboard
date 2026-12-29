@@ -53,6 +53,13 @@ class SettingsActivity : Activity() {
         sw("自分の指のずれに合わせる", prefs.personal) { prefs.personal = it }
         for ((id, n) in listOf("both" to "両手", "right" to "右手", "left" to "左手")) btn("指のずれの学習を消す（$n）") { ask("$n の指のずれの学習を消しますか？") { prefs.clearTouch(id) } }
 
+        head("先読み（次の言葉の予測）")
+        box.addView(RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL
+            listOf("なし", "小", "中", "大").forEachIndexed { i, n -> addView(RadioButton(context).apply { text = n; id = 200 + i; textSize = 16f; minHeight = (48 * dp).toInt() }, RadioGroup.LayoutParams(0, -2, 1f)) }
+            check(200 + prefs.ahead); setOnCheckedChangeListener { _, id -> prefs.ahead = id - 200 }
+        })
+        note("小：確定した後に、次の1語を出します。\n中：続きの言い回し（例：今日は→朝から雨）も混ぜ、書きかけの文を開いたときにも出します。\n大：言い回しを増やし、打っている途中や、何も書いていないときにも出します。")
+
         head("変換の学習")
         btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.enWords = ""; prefs.wipeMozc = prefs.wipeMozc + 1; if (Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } } }
         note("パスワード欄と、アプリが学習を断っている欄では学習しません。通信する権限が無いので、入力した内容が外に送られることはありません。")

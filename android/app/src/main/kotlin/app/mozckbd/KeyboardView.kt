@@ -28,15 +28,18 @@ class Key(val id: String, val label: String, val col: Float, val row: Int, val w
     val rect = RectF()
 }
 
-class Palette(c: Context) {
+class Palette(c: Context, secret: Boolean = false) {
     val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    val bg = c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100)
-    val key = c.getColor(if (dark) android.R.color.system_neutral1_700 else android.R.color.system_neutral1_0)
-    val func = c.getColor(if (dark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_200)
-    val ink = c.getColor(if (dark) android.R.color.system_neutral1_50 else android.R.color.system_neutral1_900)
-    val sub = c.getColor(if (dark) android.R.color.system_neutral2_300 else android.R.color.system_neutral2_600)
-    val accent = c.getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
-    val onAccent = c.getColor(if (dark) android.R.color.system_accent1_800 else android.R.color.system_accent1_0)
+    /** シークレット中は、全体を紫にする */
+    private val s = if (!secret) null else if (dark) intArrayOf(0xFF1E1433.toInt(), 0xFF43325F.toInt(), 0xFF302249.toInt(), 0xFFF4EEFF.toInt(), 0xFFC7B5EC.toInt(), 0xFFD0B0FF.toInt(), 0xFF2F1557.toInt())
+        else intArrayOf(0xFF4B3575.toInt(), 0xFFF3ECFF.toInt(), 0xFFB9A3E3.toInt(), 0xFF23133F.toInt(), 0xFF5A4488.toInt(), 0xFF7A3FE0.toInt(), 0xFFFFFFFF.toInt())
+    val bg = s?.get(0) ?: c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100)
+    val key = s?.get(1) ?: c.getColor(if (dark) android.R.color.system_neutral1_700 else android.R.color.system_neutral1_0)
+    val func = s?.get(2) ?: c.getColor(if (dark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_200)
+    val ink = s?.get(3) ?: c.getColor(if (dark) android.R.color.system_neutral1_50 else android.R.color.system_neutral1_900)
+    val sub = s?.get(4) ?: c.getColor(if (dark) android.R.color.system_neutral2_300 else android.R.color.system_neutral2_600)
+    val accent = s?.get(5) ?: c.getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+    val onAccent = s?.get(6) ?: c.getColor(if (dark) android.R.color.system_accent1_800 else android.R.color.system_accent1_0)
 }
 
 @SuppressLint("ViewConstructor")
@@ -60,6 +63,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     var quiet = false                                           // 学習だけしない（当たり判定の補正は使う）
     var secret = false                                          // パスワード欄。学習も予測もしない
     private var pal = Palette(c)
+    /** シークレット中の色にする */
+    var tint = false; set(v) { if (field != v) { field = v; pal = Palette(context, v); invalidate() } }
     private val dp = resources.displayMetrics.density
     private var keys = build(layout)
     private val models = HashMap<String, TouchModel>()
@@ -108,7 +113,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
 
     override fun onMeasure(ws: Int, hs: Int) = setMeasuredDimension(MeasureSpec.getSize(ws), (prefs.height * 4 * dp + 8 * dp).toInt())
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = place()
-    override fun onConfigurationChanged(n: Configuration?) { pal = Palette(context); invalidate() }
+    override fun onConfigurationChanged(n: Configuration?) { pal = Palette(context, tint); invalidate() }
 
     /** 片手のときは、その手の側に寄せて幅を狭める */
     fun place() {

@@ -29,7 +29,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private lateinit var comp: Composer
     private lateinit var en: EnglishComposer
     private var kb: KeyboardView? = null
-    private var bar: CandidateBar? = null
+    private var bar: CandidateBar? = null; private var root: LinearLayout? = null
     private var panel: ClipPanel? = null; private var emoji: EmojiPanel? = null
     private lateinit var clips: Clips
     private var pasted = ""                // 「さっきコピーしたもの」を、貼り付けたら出さないようにする
@@ -70,7 +70,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }; panel = cp
         val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
-        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
+        return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
             setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
@@ -86,6 +86,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         fieldQuiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         applyQuiet()
         if (!restarting) { composed(); comp.reset(); en.reset() }
+        else if (shown.isNotEmpty() && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() != shown.take(shownAt)) forget()
         val k = kb ?: return
         panel?.close(); emoji?.close(); clips.catchUp(); clips.scan()
         k.startField(); k.requestLayout()
@@ -94,11 +95,13 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         // URL の欄と、アプリが入力の補助を断っている欄では、候補は出すが勝手には直さない。パスワードとメールの欄では何も出さない
         val uri = cls == InputType.TYPE_CLASS_TEXT && v == InputType.TYPE_TEXT_VARIATION_URI
         en.plain = latin && !uri || cls != InputType.TYPE_CLASS_TEXT
-        en.noFix = uri; en.light = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        en.noFix = uri; 
+        // 補助を断る欄でも、文章を書く欄（複数行・送信のある欄）なら、ふつうに直す。直ったものは ⌫ で戻せる
+        en.light = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 && info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 && action() != EditorInfo.IME_ACTION_SEND
         plainKeys = numeric || latin
         if (!restarting) { english = latin || prefs.english; latinField = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
-        render()
+        render(); peek()
     }
 
     /** 設定画面で頼まれた「学習の消去」を行う。頼まれたことは保存してあるので、後からでも必ず消す */
@@ -123,6 +126,20 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (comp.active && ns == ne && cs >= 0 && ns in cs..ce) { if (ns != ce || comp.caret != comp.comp.length) comp.moveCaret(ns - cs); return }
         if (comp.active && !(ns == ne && ns == ce)) { finishComposing(); comp.reset() }
         else if (!comp.active && (comp.cands.isNotEmpty() || comp.undoable != null)) comp.reset()
+        if (ns == ne) peek()
+    }
+
+    /** 先読み：文の末尾にカーソルがあれば、何も打っていなくても続きを出す */
+    private fun peek() {
+        val i = currentInputEditorInfo ?: return
+        if (secret || plainKeys || i.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return
+        comp.ahead = prefs.ahead; en.ahead = prefs.ahead
+        if (currentInputConnection?.getTextAfterCursor(1, 0)?.isEmpty() != true) return
+        if (kb?.layout == Layout.ENGLISH) { if (action() != EditorInfo.IME_ACTION_SEARCH) en.peek(); return }
+        if (kb?.layout?.sym == true) return
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        comp.peek(if (action() == EditorInfo.IME_ACTION_SEARCH || action() == EditorInfo.IME_ACTION_GO) emptyList()
+            else listOf(if (h in 4..10) "おはようございます" else if (h in 11..17) "こんにちは" else "こんばんは", "お疲れ様です", "ありがとうございます", "了解です", "すみません", "今日は", "明日は", "今から"))
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
@@ -155,7 +172,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     private fun render() {
         val k = kb ?: return
-        bar?.quietOn = prefs.quiet
+        bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
+        comp.ahead = prefs.ahead; en.ahead = prefs.ahead
         bar?.undoable = if (secret || k.layout == Layout.ENGLISH) null else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.converting) "次候補" else if (comp.active) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
@@ -171,6 +189,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun label(e: Boolean = false) = if (e) when (action()) { EditorInfo.IME_ACTION_SEARCH -> "search"; EditorInfo.IME_ACTION_SEND -> "send"; EditorInfo.IME_ACTION_GO -> "go"; EditorInfo.IME_ACTION_NEXT -> "next"; EditorInfo.IME_ACTION_DONE -> "done"; else -> "return" } else when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
 
     override fun onText(s: String, x: Float, y: Float) {
+        forgetIfEmptied()
         when (kb?.layout) {
             Layout.KANA, Layout.ROMAJI -> comp.input(s)
             Layout.ENGLISH -> { en.input(s, x, y); autoShift() }
@@ -181,6 +200,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     override fun onAction(a: String) {
         val ic = currentInputConnection ?: return
+        forgetIfEmptied()
         if (kb?.layout == Layout.ENGLISH) {
             var done = true
             when (a) {
@@ -240,6 +260,14 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
     // 画面に出している、打っている途中の文字と、その中のカーソルの位置
     private var shown = ""; private var shownAt = 0; private var plainShown = true
+    /** 打っている途中のものを、入力欄には何も書かずに忘れる（送信などで、アプリが欄を空にしたとき） */
+    private fun forget() { composed(); comp.reset(); en.reset() }
+    /** 送信などで欄が空になっていたら、前の文字を書き戻さないように忘れる */
+    private fun forgetIfEmptied() {
+        if (shown.isEmpty() || SystemClock.uptimeMillis() - lastEdit < 300) return
+        val ic = currentInputConnection ?: return
+        if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) forget()
+    }
     private fun finishComposing() { currentInputConnection?.finishComposingText(); composed() }
     private fun composed() { shown = ""; shownAt = 0; compFrom = -1 }
     override fun before(n: Int) = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString()?.substringAfterLast('\n') ?: ""

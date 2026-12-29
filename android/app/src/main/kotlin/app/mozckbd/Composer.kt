@@ -20,6 +20,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var converting = false; private set
     var cands: List<String> = emptyList(); private set
     var romaji = false
+    /** 先読みの強さ。0 なし / 1 次の語だけ / 2 続きの言い回しも / 3 打っている途中や、書き始めでも */
+    var ahead = 2
+    private var more: Map<String, String> = emptyMap()  // 打っている途中に出す「1番目の候補＋続き」と、その1番目の候補
     private var context = ""
     private var raw = ""  // ローマ字入力で実際に打った英字。わからなくなったら空
     private var fixed: String? = null  // 1番目の候補が打ち間違いの直し案なら、その読み
@@ -40,7 +43,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     fun reset() {
-        comp = ""; converting = false; cands = emptyList(); context = ""; last = null
+        comp = ""; converting = false; cands = emptyList(); more = emptyMap(); context = ""; last = null
         Mozc.eval("cancel"); Mozc.eval("new")
         onChange()
     }
@@ -60,8 +63,33 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
         else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
+        more = emptyMap()
+        if (ahead >= 3 && post.isEmpty() && kana.length > 1 && kana == pre) cands.firstOrNull()?.let { top ->
+            val a = Mozc.ahead((context + top).takeLast(40), 2)
+            more = (a.first.filter { it.length > 1 }.take(1) + a.second.take(2)).map { top + it }.filter { it !in cands }.associateWith { top }
+            cands = cands.take(3) + more.keys + cands.drop(3)
+        }
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
         onChange()
+    }
+
+    /** 確定した後の候補に、続きの言い回しを混ぜる。上の3つ（大では2つ）は次の語のまま */
+    private fun follow(words: List<String>): List<String> {
+        if (ahead == 0) return emptyList()
+        if (ahead == 1) return words
+        val a = Mozc.ahead(context.ifEmpty { ed.before(60) }.takeLast(40), ahead)
+        val w = ArrayDeque(words.ifEmpty { a.first }); val l = ArrayDeque(a.second.filter { it !in w })
+        val out = ArrayList<String>(); repeat(if (ahead >= 3) 2 else 3) { w.removeFirstOrNull()?.let(out::add) }
+        while (w.isNotEmpty() || l.isNotEmpty()) { l.removeFirstOrNull()?.let(out::add); repeat(if (ahead >= 3) 1 else 2) { w.removeFirstOrNull()?.let(out::add) } }
+        return out
+    }
+
+    /** 何も打っていないときに、カーソルの前の文章から続きを出す。書き始めなら starters */
+    fun peek(starters: List<String> = emptyList()) {
+        if (active || ahead < 2 || cands.isNotEmpty()) return
+        val b = ed.before(60)
+        cands = if (b.isEmpty() || b.last() in "。！？!?\n") (if (ahead >= 3) starters else emptyList()) else { context = b; follow(emptyList()) }
+        if (cands.isNotEmpty()) onChange()
     }
 
     /** Mozc の返事を画面に反映する */
@@ -77,6 +105,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             comp = rest.joinToString("") { it.key } + tail
             if (converting) show(rest) else ed.compose(comp, null)
         }
+        if (!active && o.result != null) cands = follow(cands)
         onChange()
     }
 
@@ -89,10 +118,13 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun pick(i: Int) {
         val c = cands.getOrNull(i) ?: return
         if (!active && cands === FACES) { ed.commit(c); reset(); return }
+        more[c]?.let { top ->  // 1番目の候補を選んだことにして覚え、続きを足す
+            Mozc.eval("pick", top); comp = ""; ed.commit(c); onCommit(); reset(); peek(); onChange(); return
+        }
         val tail = if (converting || post.isNotEmpty()) "" else pre.takeLast(Romaji.tail(pre))
         if (!active) context = context.ifEmpty { ed.before(60) }
         val o = Mozc.eval("pick", c)
-        if (o == null) { val t = c; comp = ""; ed.commit(t); reset() } else take(o, tail)
+        if (o == null) { val t = c; comp = ""; ed.commit(t); reset(); context = ed.before(60); cands = follow(emptyList()); onChange() } else take(o, tail)
     }
 
     /** 変換キー。打っていなければ false */

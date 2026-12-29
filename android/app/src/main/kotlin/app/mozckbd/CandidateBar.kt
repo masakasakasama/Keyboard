@@ -16,7 +16,7 @@ import android.widget.TextView
 /** 候補の横1列と、それを広げた一覧。打っていないときは、左手・両手・右手の切り替えを出す。 */
 @SuppressLint("ViewConstructor")
 class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand: (String) -> Unit, private val expand: (Boolean) -> Unit, private val clip: () -> Unit, private val recent: () -> Unit, private val quiet: () -> Unit, private val settings: () -> Unit, private val undo: () -> Unit) : LinearLayout(c) {
-    private val pal = Palette(c); private val dp = resources.displayMetrics.density
+    private var pal = Palette(c); private val dp = resources.displayMetrics.density
     private val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
     private val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
     private val more = cell("▾", 18f) { open = !open }
@@ -31,46 +31,59 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
-    var quietOn = false; set(v) { if (field != v) { field = v; setBackgroundColor(if (v) pal.func else pal.bg) } }
+    var quietOn = false; set(v) { if (field != v) { field = v; pal = Palette(context, v)
+        setBackgroundColor(pal.bg); grid.setBackgroundColor(pal.bg); more.setTextColor(top); tools.setTextColor(topSub); clipBtn.setColorFilter(topSub) } }
+    /** 候補欄の地の上に書く字の色 */
+    private val top get() = if (quietOn) 0xFFFFFFFF.toInt() else pal.ink
+    private val topSub get() = if (quietOn) 0xFFE0D2FF.toInt() else pal.sub
+    private val topAccent get() = if (quietOn) 0xFFFFD866.toInt() else pal.accent
+    /** 先読みの候補が出ている間も、左手・シークレット・設定のボタンを出せるようにする */
+    private var toolsOpen = false
+    private val tools = cell("⋯", 20f) { toolsOpen = !toolsOpen; last?.invoke() }.apply { tag = "tools"; contentDescription = "ボタンを出す"; setTextColor(pal.sub) }
+    private var last: (() -> Unit)? = null
 
     init {
         addView(clipBtn, LayoutParams((42 * dp).toInt(), -1))
         setBackgroundColor(pal.bg); gravity = Gravity.CENTER_VERTICAL
-        addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((44 * dp).toInt(), -1)); grid.addView(flow)
+        addView(tools, LayoutParams((40 * dp).toInt(), -1)); addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((44 * dp).toInt(), -1)); grid.addView(flow)
     }
 
     private fun cell(s: String, size: Float, on: (() -> Unit)?) = TextView(context).apply {
-        text = s; textSize = size; setTextColor(pal.ink); gravity = Gravity.CENTER; maxLines = 1
+        text = s; textSize = size; setTextColor(top); gravity = Gravity.CENTER; maxLines = 1
         setPadding((13 * dp).toInt(), 0, (13 * dp).toInt(), 0); minWidth = (40 * dp).toInt()
         if (on != null) { isClickable = true; setOnClickListener { on() }; val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)); background = a.getDrawable(0); a.recycle() }
     }
 
-    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1) {
+    fun show(all: List<String>, now: String, secret: Boolean, strong: Int = -1) {
+        if (all.isEmpty() || now == "-") toolsOpen = false
+        last = { show(all, now, secret, strong) }
+        tools.visibility = if (all.isEmpty() || now == "-" || secret) View.GONE else View.VISIBLE; tools.text = if (toolsOpen) "✕" else "⋯"
+        val list = if (toolsOpen) emptyList() else all
         clipBtn.visibility = if (secret || now == "-") View.GONE else View.VISIBLE
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
-        if (now != "-") undoable?.let { y -> row.addView(cell("↩ " + if (y.length > 6) y.take(6) + "…" else y, 14f) { undo() }.apply { setTextColor(pal.accent); tag = "undo"; contentDescription = "確定を取り消す" }, LayoutParams(-2, -1)) }
+        if (now != "-") undoable?.let { y -> row.addView(cell("↩ " + if (y.length > 6) y.take(6) + "…" else y, 14f) { undo() }.apply { setTextColor(topAccent); tag = "undo"; contentDescription = "確定を取り消す" }, LayoutParams(-2, -1)) }
         if (list.isEmpty()) {
             if (open) open = false
-            if (!secret && now != "-") fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(pal.accent) }, LayoutParams(-2, -1)) }
+            if (!secret && now != "-") fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(topAccent) }, LayoutParams(-2, -1)) }
             if (!secret && now != "-") for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) row.addView(cell(n, 13f) { hand(id) }.apply {
-                if (id == now) { setTextColor(pal.accent) } else setTextColor(pal.sub)
+                if (id == now) { setTextColor(topAccent) } else setTextColor(topSub)
             }, LayoutParams(-2, -1))
             if (!secret && now != "-") row.addView(cell(if (quietOn) "シークレット中" else "シークレット", 13f) { quiet() }.apply { tag = "quiet"
-                if (quietOn) { setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD) } else setTextColor(pal.sub)
+                if (quietOn) { setTextColor(topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) } else setTextColor(topSub)
             }, LayoutParams(-2, -1))
-            if (!secret && now != "-") row.addView(cell("⚙", 18f) { settings() }.apply { tag = "settings"; contentDescription = "設定"; setTextColor(pal.sub) }, LayoutParams(-2, -1))
+            if (!secret && now != "-") row.addView(cell("⚙", 18f) { settings() }.apply { tag = "settings"; contentDescription = "設定"; setTextColor(topSub) }, LayoutParams(-2, -1))
             return
         }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
-            if (i == strong) { setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
+            if (i == strong) { setTextColor(topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
         }, LayoutParams(-2, -1)) }
         if (open) fillGrid()
     }
 
     private fun fillGrid() {
         flow.removeAllViews(); grid.scrollTo(0, 0)
-        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { pick(i) }.apply { background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
+        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { pick(i) }.apply { setTextColor(pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
     }
 
     /** 左から詰めて折り返す */

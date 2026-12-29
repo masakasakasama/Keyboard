@@ -1,7 +1,10 @@
 #include "kbd/kbd_bridge.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -11,6 +14,7 @@
 #include "engine/engine.h"
 #include "engine/modules.h"
 #include "kbd/kana_fix.h"
+#include "prediction/zero_query_dict.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -53,6 +57,23 @@ bool HalfMark(const std::string& s) {
   return false;
 }
 
+bool Closed(const std::string& s) {
+  for (const char* x : {"ます", "ました", "です", "でした", "ません", "ください", "下さい"}) if (s.ends_with(x)) return true;
+  return false;
+}
+// 「〜ますが」「〜ですね」の後は話が変わるので、つながない
+bool Paused(const std::string& s) {
+  for (const char* x : {"が", "と", "ね", "よ", "ので", "から", "けど", "のでご了承"}) if (s.ends_with(x) && Closed(s.substr(0, s.size() - std::string(x).size()))) return true;
+  return false;
+}
+// 言い回しとして、きりのよいところで終わっているか
+bool Whole(const std::string& s) {
+  for (const char* x : {"何か", "わかりますか", "このへん", "ご了承", "申し訳", "貴重", "何卒", "案件", "場合", "以上", "一方", "予め", "結果", "必要", "可能", "場所", "地域", "部分", "方法"}) if (s.ends_with(x)) return false;
+  for (const char* x : {"ます", "ました", "です", "でした", "ません", "ましょう", "ますか", "ですか", "かな", "かなぁ", "ですね", "ますね", "ますよ", "ですよ", "ないよ", "たよ", "ください", "下さい", "ない", "たい", "る", "た", "だ", "なさい"}) if (s.ends_with(x)) return true;
+  const size_t n = s.size();
+  return n >= 3 && static_cast<unsigned char>(s[n - 3]) >= 0xE4 && static_cast<unsigned char>(s[n - 3]) <= 0xE9;  // 漢字で終わる
+}
+
 std::vector<std::string> Chars(const std::string& s) {
   std::vector<std::string> v;
   for (size_t i = 0; i < s.size();) {
@@ -68,6 +89,7 @@ std::vector<std::string> Chars(const std::string& s) {
 struct Bridge::Impl {
   std::unique_ptr<mozc::SessionHandler> handler;
   KanaFix* fix = nullptr;  // 持ち主は handler の中の Modules
+  const mozc::ZeroQueryDict* next = nullptr;  // 確定後の「次の語」の表。持ち主は同じ
   uint64_t id = 0;
   bool context_set = false;  // preceding_text を渡すか
   std::string context;
@@ -110,6 +132,55 @@ struct Bridge::Impl {
     if (!text.empty()) in.mutable_command()->set_text(text);
     FillContext(&in);
     return Run(in);
+  }
+  // 文の末尾 min..12 字に合う、いちばん長い語句の続き。used には合った字数が入る
+  std::vector<std::string> Follow(const std::vector<std::string>& t, int min, int* used) {
+    for (int n = std::min<int>(12, t.size()); n >= min; --n) {
+      std::string key;
+      for (size_t i = t.size() - n; i < t.size(); ++i) key += t[i];
+      std::vector<std::string> v;
+      for (const auto& e : next->equal_range(key)) {
+        std::string w(next->value(e)); w = w.substr(0, w.find('|'));
+        if (w.empty() || w == "、" || w == "。" || static_cast<unsigned char>(w[0]) >= 0xF0 || static_cast<unsigned char>(w[0]) == 0xE2 || static_cast<unsigned char>(w[0]) < 0x80) continue;  // 絵文字・記号は除く
+        if (std::find(v.begin(), v.end(), w) == v.end()) v.push_back(w);
+      }
+      if (!v.empty()) { *used = n; return v; }
+    }
+    *used = 0;
+    return {};
+  }
+  // 続きの、そのまた続きまでつないだ言い回し。助詞などで途切れたものは出さない
+  std::vector<std::string> Ahead(const std::string& before, int depth) {
+    struct B { std::string s, first; double score; };
+    std::vector<B> beam = {{"", "", 0}};
+    std::map<std::string, B> out;
+    for (int d = 0; d < depth; ++d) {
+      std::vector<B> nb;
+      for (const auto& b : beam) {
+        int n = 0; const auto all = Chars(before + b.s);
+        const auto c = Follow(all, 2, &n);
+        if (d && (n < 3 || Paused(b.s))) continue;
+        for (size_t r = 0; r < c.size() && r < 5; ++r) {
+          if (d && Closed(b.s) && !(c[r].size() <= 6 && static_cast<unsigned char>(c[r][0]) == 0xE3)) continue;  // 「〜ます」の後は「ね」「か」などだけ
+          B x{b.s + c[r], d ? b.first : c[r], b.score - std::log(r + 1.5) + (d ? -.3 + .15 * std::min(n, 8) : 0)};
+          nb.push_back(x);
+          const auto cs = Chars(x.s);
+          if (!d || cs.size() < 4) continue;
+          if (!Whole(x.s)) continue;
+          auto it = out.find(x.s);
+          if (it == out.end() || it->second.score < x.score) out[x.s] = x;
+        }
+      }
+      std::stable_sort(nb.begin(), nb.end(), [](const B& a, const B& b) { return a.score > b.score; });
+      if (nb.size() > 12) nb.resize(12);
+      beam = std::move(nb);
+    }
+    std::vector<B> v;
+    for (auto& [k, b] : out) v.push_back(b);
+    std::stable_sort(v.begin(), v.end(), [](const B& a, const B& b) { return a.score > b.score; });
+    std::map<std::string, int> per; std::vector<std::string> r;
+    for (const auto& b : v) if (per[b.first]++ < 2 && r.size() < 8) r.push_back(b.s);
+    return r;
   }
   void NewSession() {
     if (id) {
@@ -228,6 +299,7 @@ Bridge::Bridge(const std::string& data_file, const std::string& profile_dir)
   impl_->fix = fix.get();
   auto modules = mozc::engine::ModulesPresetBuilder().PresetSupplementalModel(std::move(fix)).Build(*std::move(dm));
   if (!modules.ok()) abort();
+  impl_->next = &(*modules)->GetZeroQueryDict();
   auto engine = mozc::Engine::CreateEngine(*std::move(modules));
   if (!engine.ok()) abort();
   impl_->handler =
@@ -280,6 +352,11 @@ std::string Bridge::Eval(const std::string& line) {
     for (const auto& h : m.fix->Fix(arg, &id)) { char b[64]; snprintf(b, sizeof b, ",%.1f,%.1f,%.1f],", h.lm, h.ch, id); s += "[" + Q(h.s) + b; }
     if (s.size() > 1) s.pop_back();
     return s + "]";
+  }
+  if (f[0] == "ahead") {  // 先読み: 前の文章, つなぐ数 → {"next":[次の語],"long":[言い回し]}
+    auto list = [](const std::vector<std::string>& v) { std::string s = "["; for (const auto& x : v) { if (s.size() > 1) s += ","; s += Q(x); } return s + "]"; };
+    int n = 0; const int depth = f.size() > 2 ? atoi(f[2].c_str()) : 2;
+    return "{\"next\":" + list(m.Follow(Chars(arg), 2, &n)) + ",\"long\":" + list(depth > 1 ? m.Ahead(arg, depth) : std::vector<std::string>()) + "}";
   }
   if (f[0] == "nocontext") {
     m.context_set = false;
