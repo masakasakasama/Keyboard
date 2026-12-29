@@ -30,7 +30,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var cands: List<String> = emptyList(); private set
     var romaji = false
     /** 先読みの強さ。0 なし / 1 次の語だけ / 2 続きの言い回しも / 3 打っている途中や、書き始めでも */
-    var ahead = 2
+    var ahead = InputLevels.DEFAULT_PREDICTION
     /** 本人がよく書く続き・コピーした文にあった言葉 */
     var own: (String) -> List<String> = { emptyList() }
     var copied: (String) -> List<String> = { emptyList() }
@@ -79,9 +79,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
         more = emptyMap()
         if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
-        if (ahead >= 3 && post.isEmpty() && kana.length > 1 && kana == pre) cands.firstOrNull()?.let { top ->
-            val a = Mozc.ahead((context + top).takeLast(40), 2)
-            more = (a.first.filter { it.length > 1 }.take(1) + a.second.take(2)).map { top + it }.filter { it !in cands }.associateWith { top }
+        if (ahead >= 5 && post.isEmpty() && kana.length > 1 && kana == pre) cands.firstOrNull()?.let { top ->
+            val a = Mozc.ahead((context + top).takeLast(40), InputLevels.composingDepth(ahead))
+            more = (a.first.filter { it.length > 1 }.take(InputLevels.composingShort(ahead)) + a.second.take(InputLevels.composingLong(ahead))).map { top + it }.filter { it !in cands }.associateWith { top }
             cands = cands.take(3) + more.keys + cands.drop(3)
         }
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
@@ -91,16 +91,17 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 確定した後の候補に、続きの言い回しを混ぜる。上の3つ（大では2つ）は次の語のまま */
     private fun follow(words: List<String>): List<String> {
         if (ahead == 0) return emptyList()
-        return (own(ed.before(60)) + general(words)).distinct()
+        val result = (own(ed.before(60)) + general(words)).distinct()
+        return if (ahead == 1) result.take(3) else result
     }
     private fun general(words: List<String>): List<String> {
-        if (ahead == 1) return words
+        if (ahead <= 2) return words
         val b = context.ifEmpty { ed.before(60) }
-        val a = Mozc.ahead(b.takeLast(40), ahead)
+        val a = Mozc.ahead(b.takeLast(40), InputLevels.japaneseDepth(ahead))
         if (words.none { it !in MARKS } && a.first.isEmpty()) return (words + plain(b)).distinct()
         val w = ArrayDeque(words.ifEmpty { a.first }.let { x -> x.filter { it !in MARKS } + x.filter { it in MARKS } }); val l = ArrayDeque(a.second.filter { it !in w })
-        val out = ArrayList<String>(); repeat(if (ahead >= 3) 2 else 3) { w.removeFirstOrNull()?.let(out::add) }
-        while (w.isNotEmpty() || l.isNotEmpty()) { l.removeFirstOrNull()?.let(out::add); repeat(if (ahead >= 3) 1 else 2) { w.removeFirstOrNull()?.let(out::add) } }
+        val out = ArrayList<String>(); repeat(InputLevels.firstShort(ahead)) { w.removeFirstOrNull()?.let(out::add) }
+        while (w.isNotEmpty() || l.isNotEmpty()) { l.removeFirstOrNull()?.let(out::add); repeat(InputLevels.shortStep(ahead)) { w.removeFirstOrNull()?.let(out::add) } }
         return out
     }
 
@@ -114,10 +115,10 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 何も打っていないときに、カーソルの前の文章から続きを出す */
     fun peek() {
-        if (active || ahead < 2 || cands.isNotEmpty()) return
+        if (active || ahead < 3 || cands.isNotEmpty()) return
         val mine = own(ed.before(60))
         val b = ed.before(60)
-        cands = if (b.isEmpty()) (mine + if (ahead >= 3) starters() else emptyList()).distinct() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
+        cands = if (b.isEmpty()) (mine + if (ahead >= 5) starters() else emptyList()).distinct() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
     }
 

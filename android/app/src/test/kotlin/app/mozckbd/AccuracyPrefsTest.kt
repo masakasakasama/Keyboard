@@ -10,6 +10,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AccuracyPrefsTest {
+    @Test fun migratesOldPredictionLevelsAndBoundsNewControls() {
+        val p = Prefs(RuntimeEnvironment.getApplication())
+        p.sp.edit().clear().commit()
+        assertEquals(3, p.keyPower); assertEquals(3, p.ahead); assertEquals(5, p.flickSensitivity)
+        p.sp.edit().putInt("keyPower", 3).putInt("ahead", 3).commit()
+        assertEquals(5, p.keyPower); assertEquals(5, p.ahead)
+        p.keyPower = 10; p.ahead = 9; p.flickSensitivity = 10
+        val reopened = Prefs(RuntimeEnvironment.getApplication())
+        assertEquals(10, reopened.keyPower); assertEquals(9, reopened.ahead); assertEquals(10, reopened.flickSensitivity)
+        p.keyPower = 100; p.ahead = -10; p.flickSensitivity = 0
+        assertEquals(10, p.keyPower); assertEquals(0, p.ahead); assertEquals(1, p.flickSensitivity)
+    }
     @Test fun groupedCountersAndResetDoNotRestoreOldBuffer() {
         val p = Prefs(RuntimeEnvironment.getApplication())
         p.sp.edit().clear().commit()

@@ -60,8 +60,17 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     t("次の語で決まる", "your welcome ", "you're welcome "); t("次の語で決まる", "were going home ", "we're going home "); t("そのまま", "they were happy with your work ", "they were happy with your work ")
     undo("your welcome ", "your welcome "); undo("your welcome ", "your welcome "); t("2回戻した後は直さない", "your welcome ", "your welcome "); st.enWords = "uou\t7\nKawamura\t3\nim\t100"; c.purge(); check("覚え間違いの掃除", st.enWords.replace('\n', ' '), "uou" !in st.enWords && "Kawamura" in st.enWords && "im" !in st.enWords); st.enWords = ""
     // 先読み
-    for (p in 0..3) { c.ahead = p; e.text.clear(); c.reset(); type("thank "); println("先読み$p " + c.labels); check("先読み$p", c.labels.size, when (p) { 0 -> c.labels.isEmpty(); 1 -> c.labels.none { ' ' in it }; else -> c.labels.any { ' ' in it } }) }
-    e.text.clear(); c.reset(); c.peek(); check("書き始め", c.labels, c.labels.isNotEmpty()); c.ahead = 2
+    for (p in listOf(0, 2, 3, 5)) { c.ahead = p; e.text.clear(); c.reset(); type("thank "); println("先読み$p " + c.labels); check("先読み$p", c.labels.size, when (p) { 0 -> c.labels.isEmpty(); 2 -> c.labels.none { ' ' in it }; else -> c.labels.any { ' ' in it } }) }
+    e.text.clear(); c.reset(); c.peek(); check("書き始め", c.labels, c.labels.isNotEmpty()); c.ahead = 3
+    e.text.clear(); c.reset(); c.ahead = 5; type("thank ")
+    val oldMax = c.labels.maxOfOrNull { it.split(' ').size } ?: 0
+    e.text.clear(); c.reset(); c.ahead = 10; type("thank ")
+    val highMax = c.labels.maxOfOrNull { it.split(' ').size } ?: 0
+    check("10では5より長い先読み", c.labels, oldMax <= 3 && highMax > oldMax)
+    e.text.clear(); c.reset(); type("thank")
+    check("入力途中の句予測", c.labels, c.labels.any { it.startsWith("thank ") })
+    check("入力途中の原文が先頭", c.labels, c.labels.first() == "“thank”")
+    c.ahead = 3; c.reset()
     // 日常チャットの口語は勝手に別の語にしない。
     t("口語 cuz", "Yes cuz I'd like to ", "Yes cuz I'd like to ")
     t("口語 tho", "I like it tho ", "I like it tho ")

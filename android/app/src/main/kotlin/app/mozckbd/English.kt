@@ -64,7 +64,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     var learn = true
     var own: (String) -> List<String> = { emptyList() }     // 本人がよく書く続き
     var copied: (String) -> List<String> = { emptyList() }  // コピーした文にあった言葉
-    var ahead = 2          // 先読みの強さ（Composer と同じ）
+    var ahead = InputLevels.DEFAULT_PREDICTION          // 先読みの強さ（Composer と同じ）
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
     private var before = ""
@@ -156,7 +156,15 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (!slang && !editingExisting && joined != null && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
         val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
-        cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + copied(word) + short.map(::fit) + seen.map(::fit)).distinct().take(10)
+        val base = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + copied(word) + short.map(::fit) + seen.map(::fit)).distinct()
+        // 6以上は完成した英単語の先まで候補に出す。候補だけで、勝手に文章を足さない。
+        val phrase = if (ahead >= 6 && o?.known == true && word.length >= 2 && auto.isEmpty() && !editingExisting && !noFix && !light && !caps) {
+            val ctx = "$before$word "
+            English.next(ctx).take(if (ahead >= 8) 2 else 1).map { next ->
+                word + " " + extend(ctx, next, if (ahead >= 9) 3 else 2)
+            }
+        } else emptyList()
+        cands = (base.take(3) + phrase + base.drop(3)).distinct().take(10)
         onChange()
     }
 
@@ -284,21 +292,27 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 次の語と、その続きまでつないだもの */
     private fun follow(): List<String> {
         val b = ed.before(80); if (ahead == 0) return emptyList()
-        return (own(b) + general(b)).distinct()
+        val result = (own(b) + general(b)).distinct()
+        return if (ahead == 1) result.take(3) else result
+    }
+    private fun extend(before: String, first: String, depth: Int): String {
+        val phrase = arrayListOf(first)
+        while (phrase.size < depth) {
+            val context = before + phrase.joinToString(" ") + " "
+            val next = English.next(context).firstOrNull { it !in phrase } ?: break
+            phrase.add(next)
+        }
+        return phrase.joinToString(" ")
     }
     private fun general(b: String): List<String> {
-        val w = English.next(b); if (ahead == 1) return w
-        val long = w.take(if (ahead >= 3) 3 else 2).mapNotNull { x ->
-            val y = English.next("$b$x ").firstOrNull { it != x } ?: return@mapNotNull null
-            val z = if (ahead >= 3) English.next("$b$x $y ").firstOrNull { it != y && it != x } else null
-            listOfNotNull(x, y, z).joinToString(" ")
-        }
-        val n = if (ahead >= 3) 2 else 3
+        val w = English.next(b); if (ahead <= 2) return w
+        val long = w.take(InputLevels.englishBranches(ahead)).mapNotNull { x -> extend(b, x, InputLevels.englishDepth(ahead)).takeIf { it != x } }
+        val n = InputLevels.firstShort(ahead)
         return (w.take(n) + long + w.drop(n)).distinct()
     }
     /** 何も打っていないときに、続きを出す */
     fun peek() {
-        if (active || plain || ahead < 2 || cands.isNotEmpty()) return
+        if (active || plain || ahead < 3 || cands.isNotEmpty()) return
         val b = ed.before(2); if (b.isNotEmpty() && b.last() != ' ' && b.last() !in ".!?\n") return
         cands = follow(); if (cands.isNotEmpty()) onChange()
     }

@@ -7,14 +7,16 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var hand: String get() = sp.getString("hand", "both")!!; set(v) = sp.edit().putString("hand", v).apply()
     var qwertyJa: Boolean get() = sp.getBoolean("qwertyJa", false); set(v) = sp.edit().putBoolean("qwertyJa", v).apply()
     var smartKeys: Boolean get() = sp.getBoolean("smartKeys", true); set(v) = sp.edit().putBoolean("smartKeys", v).apply()
-    /** 次に来やすいキーを押しやすくする強さ。0 なし / 1 小 / 2 中 / 3 大 */
-    var keyPower: Int get() = sp.getInt("keyPower", if (smartKeys) 2 else 0); set(v) = sp.edit().putInt("keyPower", v).apply()
+    /** 次に来やすいキーを押しやすくする強さ。0 なし / 1〜10（5=従来の大） */
+    var keyPower: Int get() = InputLevels.prediction(sp.getInt("keyPowerLevel", InputLevels.legacy(sp.getInt("keyPower", if (smartKeys) 2 else 0)))); set(v) = sp.edit().putInt("keyPowerLevel", InputLevels.prediction(v)).apply()
     /** 自分の言い回しを覚える / コピーした文の言葉を候補に出す */
     var habits: Boolean get() = sp.getBoolean("habits", true); set(v) = sp.edit().putBoolean("habits", v).apply()
     var copyWords: Boolean get() = sp.getBoolean("copyWords", true); set(v) = sp.edit().putBoolean("copyWords", v).apply()
     var purged: Boolean get() = sp.getBoolean("purged2", false); set(v) = sp.edit().putBoolean("purged2", v).apply()
-    /** 先読みの強さ。0 なし / 1 小 / 2 中 / 3 大 */
-    var ahead: Int get() = sp.getInt("ahead", 2); set(v) = sp.edit().putInt("ahead", v).apply()
+    /** 先読みの強さ。0 なし / 1〜10（5=従来の大） */
+    var ahead: Int get() = InputLevels.prediction(sp.getInt("aheadLevel", InputLevels.legacy(sp.getInt("ahead", 2)))); set(v) = sp.edit().putInt("aheadLevel", InputLevels.prediction(v)).apply()
+    /** 1〜10。5は従来と同じ距離。 */
+    var flickSensitivity: Int get() = InputLevels.flick(sp.getInt("flickSensitivity", InputLevels.DEFAULT_FLICK)); set(v) = sp.edit().putInt("flickSensitivity", InputLevels.flick(v)).apply()
     /** かなから数字を開いたとき、横並びにする（最後に使ったほう） */
     var flatNum: Boolean get() = sp.getBoolean("flatNum", false); set(v) = sp.edit().putBoolean("flatNum", v).apply()
     /** キーボードの横幅（画面の何%か） */

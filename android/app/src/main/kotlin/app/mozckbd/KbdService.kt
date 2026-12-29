@@ -91,7 +91,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         else if (shown.isNotEmpty() && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() != shown.take(shownAt)) forget()
         val k = kb ?: return
         panel?.close(); emoji?.close(); clips.catchUp(); clips.scan(); readCopy()
-        k.startField(); k.requestLayout()
+        k.startField(); k.requestLayout(); k.place()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
         // URL の欄と、アプリが入力の補助を断っている欄では、候補は出すが勝手には直さない。パスワードとメールの欄では何も出さない
@@ -256,7 +256,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "mod" -> if (comp.active) comp.modify() else comp.faces()
             "rev" -> if (!comp.reverse()) comp.undo()
             "flat" -> { prefs.flatNum = true; go(Layout.SYMBOL) }
-            "pad" -> { prefs.flatNum = false; go(Layout.NUMBER) }
+            "pad" -> { comp.submit(); prefs.flatNum = false; go(Layout.NUMBER) }
             "sym" -> { comp.submit(); go(if (base() == Layout.KANA && !plainKeys && !prefs.flatNum) Layout.NUMBER else Layout.SYMBOL) }
             "abc" -> { comp.submit(); if (kb?.layout?.sym != true) { english = !english; if (!latinField) prefs.english = english }; go(base()) }
             "emoji" -> openEmoji()
