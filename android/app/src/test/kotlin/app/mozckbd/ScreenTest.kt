@@ -113,6 +113,33 @@ class ScreenTest {
         // 送信した後の2文目も大文字で始まる（文頭の指定が無い欄でも、欄の作り直しが無くても）
         run { val m = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; open(m); if (kb.layout != Layout.ENGLISH) tap("abc"); assertEquals("1文目", 1, kb.shift); tap("h"); tap("i"); tap("space"); assertEquals("Hi ", text); assertEquals(0, kb.shift)
             s.field.setText(""); s.onUpdateSelection(3, 3, 0, 0, -1, -1); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); assertEquals("送信の後", 1, kb.shift); tap("o"); tap("k"); assertEquals("Ok", text); tap("abc") }
+        // 即座に2通目を打っても、前の単語は持ち越さず、文頭は大文字。
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        for (c in "hello") tap(c.toString())
+        s.field.setText("") // ホスト側の送信、選択通知も待たない
+        tap("a"); assertEquals("送信直後", "A", text)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        for (c in "hello") tap(c.toString())
+        tap("space"); tap("back")
+        assertTrue("削除後の候補復元", all(root).any { it is android.widget.TextView && it.text.toString().contains("hello", true) })
+        tap("s"); tap("space"); assertEquals("Hellos ", text)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        s.field.setText("Hello world today"); s.field.setSelection(11)
+        tap("back")
+        assertEquals("Hello worl today", text)
+        val world = all(root).first { it is android.widget.TextView && it.text.toString().equals("world", true) }
+        world.performClick(); idle(); assertEquals("途中の候補で後ろの文章を壊さない", "Hello world today", text)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        for (c in "yes cuz i'd like to ") {
+            if (c == ' ') tap("space") else if (c == '\'') { tap("sym"); tap("'") } else tap(c.toString())
+        }
+        assertEquals("口語を壊さない", "Yes cuz I'd like to ", text)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        for (c in "i will meat you ") {
+            if (c == ' ') tap("space") else tap(c.toString())
+        }
+        assertEquals("後続語から再変換", "I will meet you ", text)
+        assertTrue("修正表示", all(root).any { it is android.widget.TextView && it.text.toString().contains("meat → meet") })
         // アプリの送信ボタンで欄が空になったら、打ちかけの語を書き戻さない（欄の作り直しがある場合と、ない場合）
         for (again in listOf(true, false)) for (en in listOf(true, false)) {
             open(plain); if ((kb.layout == Layout.ENGLISH) != en) tap("abc")

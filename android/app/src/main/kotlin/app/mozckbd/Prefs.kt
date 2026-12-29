@@ -23,6 +23,21 @@ class Prefs(c: Context) : EnglishComposer.Store {
     /** 最後に使っていたのが英語なら true。次に開いたときも同じ言語で始める */
     var english: Boolean get() = sp.getBoolean("english", false); set(v) = sp.edit().putBoolean("english", v).apply()
     var personal: Boolean get() = sp.getBoolean("personal", true); set(v) = sp.edit().putBoolean("personal", v).apply()
+    /** 新しい方向学習、入力統計は明示的にオンにしたときだけ使う。 */
+    var flickAdaptive: Boolean get() = sp.getBoolean("flickAdaptive", false); set(v) { sp.edit().putBoolean("flickAdaptive", v).apply() }
+    var inputStats: Boolean get() = sp.getBoolean("inputStats", false); set(v) { sp.edit().putBoolean("inputStats", v).putInt("statsGen", statsGen + 1).apply() }
+    val statsGen get() = sp.getInt("statsGen", 0)
+    fun counters() = InputCounters(sp.getLong("stats.keys", 0), sp.getLong("stats.deletes", 0), sp.getLong("stats.candidates", 0), sp.getLong("stats.adjusted", 0))
+    fun addCounters(v: InputCounters, generation: Int) {
+        if (!inputStats || generation != statsGen) return
+        val all = counters() + v
+        sp.edit().putLong("stats.keys", all.keys).putLong("stats.deletes", all.deletes)
+            .putLong("stats.candidates", all.candidates).putLong("stats.adjusted", all.adjusted).apply()
+    }
+    fun clearCounters() = sp.edit().remove("stats.keys").remove("stats.deletes").remove("stats.candidates")
+        .remove("stats.adjusted").putInt("statsGen", statsGen + 1).apply()
+    fun flick(hand: String) = sp.getString("flick." + hand, "")!!
+    fun saveFlick(hand: String, data: String) = sp.edit().putString("flick." + hand, data).apply()
     override var enFix: Boolean get() = sp.getBoolean("enFix", true); set(v) = sp.edit().putBoolean("enFix", v).apply()
     override var enWords: String get() = sp.getString("enWords", "")!!; set(v) = sp.edit().putString("enWords", v).apply()
     /** 「残さない」モード。学習もコピーの履歴も残さない。オフにした時点より前のスクショは、後からも拾わない */
@@ -44,6 +59,7 @@ class Prefs(c: Context) : EnglishComposer.Store {
     fun saveTouch(hand: String, kind: String, v: String) = sp.edit().putString("touch.$hand.$kind", v).apply()
     fun clearTouch(hand: String?) = sp.edit().apply {
         sp.all.keys.filter { it.startsWith("touch." + (hand ?: "")) }.forEach { remove(it) }
+        sp.all.keys.filter { it.startsWith("flick." + (hand ?: "")) }.forEach { remove(it) }
         putInt("touchGen", sp.getInt("touchGen", 0) + 1)
     }.apply()
     val touchGen get() = sp.getInt("touchGen", 0)

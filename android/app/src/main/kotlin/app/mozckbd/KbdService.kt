@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.UnderlineSpan
 import android.view.KeyEvent
@@ -61,7 +62,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
-        val b = CandidateBar(this, { if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
+        val b = CandidateBar(this, { k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { k.saveTouches(); k.discardFlicks(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
@@ -102,6 +103,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         plainKeys = numeric || latin
         if (!restarting) { english = latin || prefs.english; latinField = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
+        if (k.layout == Layout.ENGLISH && editorEmpty()) resetEnglishAfterSend()
         render(); peek()
     }
 
@@ -120,8 +122,16 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
         compFrom = cs; soon()
+        if (kb?.layout == Layout.ENGLISH && ns == 0 && ne == 0 && cs < 0 && editorEmpty()) {
+            resetEnglishAfterSend(); peek(); return
+        }
         if (SystemClock.uptimeMillis() - lastEdit < 400) return
-        if (en.active) { if (!(ns == ne && ns == ce)) { finishComposing(); en.reset() }; return }
+        kb?.discardFlicks()
+        if (en.active) {
+            val stillHere = shown.isNotEmpty() && ns == ne && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() == shown.take(shownAt)
+            if (!(ns == ne && ns == ce) && !stillHere) { finishComposing(); en.reset() }
+            return
+        }
         if (kb?.layout == Layout.ENGLISH) { en.moved(); return }
         // 打っている途中の文字の中をタップしたら、そこにカーソルを移して続きを打てるようにする
         if (comp.active && ns == ne && cs >= 0 && ns in cs..ce) { if (ns != ce || comp.caret != comp.comp.length) comp.moveCaret(ns - cs); return }
@@ -136,8 +146,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         return listOf(if (h in 4..10) "おはようございます" else if (h in 11..17) "こんにちは" else "こんばんは", "お疲れ様です", "ありがとうございます", "了解です", "すみません", "今日は", "明日は", "今から")
     }
     private val later = Handler(Looper.getMainLooper())
-    private val settleSoon = Runnable { if (kb?.layout == Layout.ENGLISH) en.settle() }
-    private val peekSoon = Runnable { if (!comp.active && !en.active) { emptied(); if (kb?.layout == Layout.ENGLISH && kb?.shift == 0 && caps()) kb?.shift = 1; readCopy(); peek() } }
+    private val settleSoon = Runnable { if (kb?.layout == Layout.ENGLISH && !forgetIfEmptied()) en.settle() }
+    private val peekSoon = Runnable { if (kb?.layout == Layout.ENGLISH) forgetIfEmptied(); if (!comp.active && !en.active) { emptied(); if (kb?.layout == Layout.ENGLISH && kb?.shift == 0 && caps()) kb?.shift = 1; readCopy(); peek() } }
     /** 送信などで欄が空になったら、そこまでを1つの文として覚える */
     private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
     private fun mine(b: String) = if (prefs.habits && !secret && !plainKeys) habits.next(b) else emptyList()
@@ -194,12 +204,13 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead
+        bar?.correctionNotice = if (!secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.converting) "次候補" else if (comp.active) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
         if (k.layout == Layout.ENGLISH) {
             k.spaceLabel = "space"; k.enterLabel = label(true)
-            bar?.show(if (secret) emptyList() else en.labels, if (en.active) "-" else prefs.hand, secret, en.strong)
+            bar?.show(if (secret) emptyList() else en.labels, if (en.active) "-" else prefs.hand, secret, en.strong, if (en.strong > 0) en.strong else -1)
             return
         }
         if (k.layout.sym) k.enterLabel = label()
@@ -210,10 +221,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     override fun onText(s: String, x: Float, y: Float) {
         soon()
-        forgetIfEmptied()
+        val cleared = forgetIfEmptied()
         when (kb?.layout) {
             Layout.KANA, Layout.ROMAJI -> comp.input(s)
-            Layout.ENGLISH -> { en.input(s, x, y); autoShift(); later.removeCallbacks(settleSoon); later.postDelayed(settleSoon, 350) }
+            Layout.ENGLISH -> { en.input(if (cleared && caps() && s.length == 1 && s[0].isLetter()) s.uppercase() else s, x, y); autoShift(); later.removeCallbacks(settleSoon); later.postDelayed(settleSoon, 350) }
             // 時刻（10:30）のときは半角の : にする
             else -> if (english) en.symbol(s) else comp.direct(if (s == "：" && before(1).lastOrNull()?.let { it in '0'..'9' } == true) ":" else s)
         }
@@ -235,7 +246,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             if (done) { autoShift(); return }
         }
         when (a) {
-            "back" -> if (!comp.backspace()) { lastEdit = SystemClock.uptimeMillis(); if (!ic.getSelectedText(0).isNullOrEmpty()) { habits.forget(); ic.commitText("", 1) } else { habits.cut(1); key(KeyEvent.KEYCODE_DEL) }; if (kb?.layout == Layout.ENGLISH) autoShift() }
+            "back" -> if (!comp.backspace()) { lastEdit = SystemClock.uptimeMillis(); if (!ic.getSelectedText(0).isNullOrEmpty()) { habits.forget(); ic.commitText("", 1) } else {
+                habits.cut(1)
+                if (kb?.layout != Layout.ENGLISH || !ic.deleteSurroundingTextInCodePoints(1, 0)) key(KeyEvent.KEYCODE_DEL)
+            }; if (kb?.layout == Layout.ENGLISH) { en.afterDeletion(); autoShift() } }
             "space" -> if (!comp.convert()) { if (kb?.layout == Layout.ENGLISH || kb?.layout?.sym == true) commit(" ") else comp.direct("　"); if (kb?.layout == Layout.ENGLISH) autoShift() }
             "enter" -> if (!comp.submit()) { val x = action(); habits.learn(); if (x > EditorInfo.IME_ACTION_NONE) ic.performEditorAction(x) else commit("\n"); comp.reset(); if (kb?.layout == Layout.ENGLISH) autoShift() }
             "left", "right" -> if (!comp.move(a)) key(if (a == "left") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -255,7 +269,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             }
         }
     }
-    private fun openSettings() { comp.submit(); en.finish(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    private fun openSettings() { comp.submit(); en.finish(); kb?.saveTouches(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     private fun openEmoji() { comp.submit(); en.finish(); emoji?.let { if (it.visibility == View.VISIBLE) it.close() else { panel?.close(); it.open() } } }
     private fun key(c: Int) = sendDownUpKeyEvents(c)
     private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (caps()) 1 else 0 }
@@ -273,6 +287,45 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun commit(text: String) { if (prefs.habits && !noLearn && !plainKeys && !pasting) habits.add(text, before(30).removeSuffix(shown)); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
     private var pasting = false
     override fun delete(n: Int) { habits.cut(n); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.deleteSurroundingText(n, 0) }
+    override fun reopenBefore(text: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (ic.getTextBeforeCursor(text.length, 0)?.toString() != text || !ic.getSelectedText(0).isNullOrEmpty()) return false
+        val e = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+        if (e.selectionStart != e.selectionEnd) return false
+        val end = e.startOffset + e.selectionEnd
+        if (end < text.length || !ic.setComposingRegion(end - text.length, end)) return false
+        shown = text; shownAt = text.length; compFrom = end - text.length; lastEdit = SystemClock.uptimeMillis()
+        return true
+    }
+    override fun after(n: Int) = currentInputConnection?.getTextAfterCursor(n, 0)?.toString().orEmpty()
+    override fun deleteAfter(expected: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (ic.getTextAfterCursor(expected.length, 0)?.toString() != expected) return false
+        return ic.deleteSurroundingText(0, expected.length)
+    }
+    override fun replaceBefore(expected: String, replacement: String): Boolean {
+        val ic = currentInputConnection ?: return false
+        if (ic.getTextBeforeCursor(expected.length, 0)?.toString() != expected || !ic.getSelectedText(0).isNullOrEmpty()) return false
+        val e = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+        val end = e.selectionEnd
+        if (e.selectionStart != end || end < expected.length || end > (e.text?.length ?: 0) ||
+            e.text?.subSequence(end - expected.length, end)?.toString() != expected) return false
+        ic.beginBatchEdit()
+        try {
+            // 先に削除しない。正確に確認した範囲を、1回の確定で置き換える。
+            if (!ic.setComposingRegion(e.startOffset + end - expected.length, e.startOffset + end)) return false
+            if (!ic.commitText(replacement, 1)) { ic.finishComposingText(); return false }
+            habits.cut(expected.length)
+            if (prefs.habits && !noLearn && !plainKeys && !pasting) habits.add(replacement, before(80).removeSuffix(replacement))
+            lastEdit = SystemClock.uptimeMillis(); composed()
+            return true
+        } finally { ic.endBatchEdit() }
+    }
+    override fun previewCorrection(text: String) {
+        val s = SpannableString(text)
+        if (s.isNotEmpty()) s.setSpan(ForegroundColorSpan(if (Palette(this, prefs.quiet).dark || prefs.quiet) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
+        compose(s, null, -1)
+    }
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) {
         lastEdit = SystemClock.uptimeMillis()
         val s = SpannableString(text)
@@ -297,10 +350,22 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 打っている途中のものを、入力欄には何も書かずに忘れる（送信などで、アプリが欄を空にしたとき） */
     private fun forget() { composed(); comp.reset(); en.reset() }
     /** 送信などで欄が空になっていたら、前の文字を書き戻さないように忘れる */
-    private fun forgetIfEmptied() {
-        if (shown.isEmpty() || SystemClock.uptimeMillis() - lastEdit < 300) return
-        val ic = currentInputConnection ?: return
-        if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) forget()
+    private fun editorEmpty(): Boolean {
+        val ic = currentInputConnection ?: return false
+        return ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true
+    }
+    private fun resetEnglishAfterSend() {
+        later.removeCallbacks(settleSoon); habits.learn(); composed(); en.reset()
+        kb?.let { if (it.layout == Layout.ENGLISH && it.shift != 2) it.shift = if (caps()) 1 else 0 }
+    }
+    private fun forgetIfEmptied(): Boolean {
+        if (kb?.layout == Layout.ENGLISH) {
+            if ((shown.isNotEmpty() || en.hasCommittedState) && editorEmpty()) { resetEnglishAfterSend(); return true }
+            return false
+        }
+        if (shown.isEmpty() || SystemClock.uptimeMillis() - lastEdit < 300) return false
+        if (editorEmpty()) { forget(); return true }
+        return false
     }
     private fun finishComposing() { currentInputConnection?.finishComposingText(); composed() }
     private fun composed() { shown = ""; shownAt = 0; compFrom = -1 }

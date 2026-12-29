@@ -7,6 +7,10 @@ class EnEditor : Editor {
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString() }
     override fun before(n: Int) = text.takeLast(n).toString()
     override fun delete(n: Int) { text.setLength(text.length - n) }
+    override fun reopenBefore(text: String): Boolean {
+        if (!this.text.endsWith(text)) return false
+        delete(text.length); comp = text; return true
+    }
 }
 class Mem : EnglishComposer.Store { override var enWords = ""; override var enFix = true }
 object EnglishTest { @JvmStatic fun main(a: Array<String>) {
@@ -15,7 +19,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     val e = EnEditor(); val st = Mem(); val c = EnglishComposer(e, st, {}, {})
     val rows = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
     fun key(ch: Char) { val l = ch.lowercaseChar(); val r = rows.indexOfFirst { l in it.first }; if (r < 0) c.input(ch.toString(), -1f, -1f) else c.input(ch.toString(), rows[r].second + rows[r].first.indexOf(l) + .5f, (r + .5f) * 1.4f) }
-    fun type(s: String) = s.forEach { if (it == ' ') c.space() else if (it == '<') { if (!c.backspace()) e.delete(1) } else key(it) }
+    fun type(s: String) = s.forEach { if (it == ' ') c.space() else if (it == '<') { if (!c.backspace()) { e.delete(1); c.afterDeletion() } } else key(it) }
     fun t(name: String, keys: String, want: String) { e.text.clear(); c.reset(); type(keys); val got = e.text.toString() + e.comp; check("$name [$keys]", got, got == want) }
     t("打ち間違い", "teh ", "the "); t("綴り間違い", "I will recieve it ", "I will receive it ")
     t("' を補う", "I dont know ", "I don't know "); t("I", "i think im late ", "I think I'm late ")
@@ -58,5 +62,22 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     // 先読み
     for (p in 0..3) { c.ahead = p; e.text.clear(); c.reset(); type("thank "); println("先読み$p " + c.labels); check("先読み$p", c.labels.size, when (p) { 0 -> c.labels.isEmpty(); 1 -> c.labels.none { ' ' in it }; else -> c.labels.any { ' ' in it } }) }
     e.text.clear(); c.reset(); c.peek(); check("書き始め", c.labels, c.labels.isNotEmpty()); c.ahead = 2
+    // 日常チャットの口語は勝手に別の語にしない。
+    t("口語 cuz", "Yes cuz I'd like to ", "Yes cuz I'd like to ")
+    t("口語 tho", "I like it tho ", "I like it tho ")
+    e.text.clear(); c.reset(); c.symbol("'"); type("dont"); c.finish()
+    check("単独の引用符の後でも自動修正", e.text, e.text.toString() == "'don't")
+    e.text.clear(); c.reset(); type("hello <")
+    check("確定済みの語を削除した後も候補がある", c.labels, c.labels.any { it.contains("hello", true) })
+    type("s "); check("再編集した語の確定", e.text, e.text.toString() == "hellos ")
+    e.text.clear(); c.reset(); type("teh"); c.settle(); check("タイポも送信前にプレビュー", e.comp, e.comp == "the")
+    c.finish(); check("プレビュー確定", e.text, e.text.toString() == "the")
+    e.text.clear(); c.reset(); type("I will meat you "); println("右文脈の再評価: " + e.text + " / " + c.correctionNotice)
+    check("右文脈で real-word typo を再評価", e.text, e.text.toString() == "I will meet you ")
+    check("再変換された語を表示", c.correctionNotice, c.correctionNotice == "meat → meet")
+    c.undo(); check("文脈で直した語も戻せる", e.text, e.text.toString() == "I will meat you ")
+    st.enWords = ""
+    t("正しい meat は残す", "I like meat and potatoes ", "I like meat and potatoes ")
+    t("正しい meet は残す", "I will meet you ", "I will meet you ")
     println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
 } }

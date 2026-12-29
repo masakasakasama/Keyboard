@@ -37,6 +37,9 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); gear.setTextColor(topSub) }
     /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
     var undoable: String? = null
+    var correctionNotice: String? = null
+    private var correctionIndex = -1
+    private val correctionColor get() = if (pal.dark || quietOn) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
@@ -68,10 +71,10 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (on != null) { isClickable = true; setOnClickListener { on() }; val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)); background = a.getDrawable(0); a.recycle() }
     }
 
-    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1) {
+    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1, corrected: Int = -1) {
         val typing = now == "-"; if (!typing) side = now
         if (typing || secret) toolsOpen = false
-        last = { show(list, now, secret, strong) }
+        last = { show(list, now, secret, strong, corrected) }; correctionIndex = corrected
         for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
         handBtn.setImageResource(when (side) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
         extra.removeAllViews()
@@ -79,7 +82,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (!secret) {
             if (toolsOpen) for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) put(n, if (id == side) topAccent else topSub) { toolsOpen = false; hand(id) }
             else if (!typing) {
-                undoable?.let { y -> put("↩ " + if (y.length > 6) y.take(6) + "…" else y, topAccent) { undo() }.apply { tag = "undo"; contentDescription = "確定を取り消す" } }
+                undoable?.let { y -> put(correctionNotice?.let { "↩ " + it.take(34) } ?: ("↩ " + if (y.length > 6) y.take(6) + "…" else y), if (correctionNotice != null) correctionColor else topAccent) { undo() }.apply { tag = "undo"; contentDescription = "確定を取り消す" } }
                 fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
             }
         }
@@ -88,14 +91,14 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (list.isEmpty()) { if (open) open = false; return }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
             setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0)
-            if (i == strong) { setTextColor(topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
+            if (i == strong) { setTextColor(if (i == corrected) correctionColor else topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
         }, LayoutParams(-2, -1)) }
         if (open) fillGrid()
     }
 
     private fun fillGrid() {
         flow.removeAllViews(); grid.scrollTo(0, 0)
-        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { pick(i) }.apply { setTextColor(pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
+        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { pick(i) }.apply { setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
     }
 
     /** 左から詰めて折り返す */

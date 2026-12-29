@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 /** 英語の候補を出すエンジン（stage1/english/en_engine.cc）への窓口 */
 object English {
-    class Out(val known: Boolean, val auto: String, val cands: List<String>)
+    data class Choice(val word: String, val distance: Double)
+    class Out(val known: Boolean, val auto: String, val cands: List<String>, val complete: List<Choice>)
     @Volatile var ready = false
         private set
 
@@ -15,20 +16,28 @@ object English {
     fun init(c: Context) { if (!ready) load(Engine.unpack(c, "en", "en.lm.xz").readBytes()) }
     @Synchronized fun load(lm: ByteArray) { if (!ready) ready = nativeInit(lm) }
 
+    // チャットの省略語は書き換えず、言語モデルに渡す直前の文脈だけ標準語にする。
+    private val CHAT_CONTEXT = Regex("(?i)\\b(cuz|coz|tho|thru)\\b")
+    private fun context(s: String) = CHAT_CONTEXT.replace(s) {
+        when (it.value.lowercase()) { "cuz", "coz" -> "because"; "tho" -> "though"; else -> "through" }
+    }
     private fun eval(vararg a: String) = JSONObject(String(nativeEval(a.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }.toByteArray()), Charsets.UTF_8))
     private fun words(o: JSONObject, k: String) = o.getJSONArray(k).let { a -> List(a.length()) { a.getJSONArray(it).getString(0) } }
 
     fun word(before: String, literal: String, pos: List<Pair<Float, Float>>): Out? {
         if (!ready) return null
-        val o = eval("tap", before, literal, pos.joinToString(" ") { "%.3f %.3f".format(java.util.Locale.ROOT, it.first, it.second) })
-        return Out(o.getBoolean("known"), o.getString("auto"), words(o, "cands"))
+        val o = eval("tap", context(before), literal, pos.joinToString(" ") { "%.3f %.3f".format(java.util.Locale.ROOT, it.first, it.second) })
+        val a = o.getJSONArray("cands")
+        val complete = (0 until a.length()).map { a.getJSONArray(it) }.filter { it.optInt(5) == 1 }
+            .map { Choice(it.getString(0), it.getDouble(4)) }
+        return Out(o.getBoolean("known"), o.getString("auto"), words(o, "cands"), complete)
     }
     /** 前の文章の後に、その語が来る出にくさ */
-    fun lm(before: String, w: String) = if (ready) eval("lm", before, w).getDouble("lm") else 0.0
+    fun lm(before: String, w: String) = if (ready) eval("lm", context(before), w).getDouble("lm") else 0.0
     private val ROWS = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
     /** 各キーの真ん中を押したときの位置 */
     fun centers(w: String) = w.lowercase().map { c -> val r = ROWS.indexOfFirst { c in it.first }; if (r < 0) -1f to -1f else ROWS[r].second + ROWS[r].first.indexOf(c) + .5f to (r + .5f) * 1.4f }
-    fun next(before: String): List<String> = if (ready) words(eval("next", before), "next") else emptyList()
+    fun next(before: String): List<String> = if (ready) words(eval("next", context(before)), "next") else emptyList()
 }
 
 /** 英語を打っている間の状態。打った語は必ず候補の先頭に残し、いつでも元に戻せるようにする。 */
@@ -53,16 +62,39 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var fixed: Pair<String, String>? = null   // 直前に自動で直した語（元, 直した後）
     private var autoSpace = false                     // 候補を選んだときに足した空白
     private var spaced = false                        // 直前の操作が空白
+    private var editingExisting = false
+    private var choices: List<English.Choice> = emptyList()
+    private data class Recent(val original: String, val chosen: String, val prefix: String, val choices: List<English.Choice>, var following: String, var count: Int = 0)
+    private var recent: Recent? = null
+    var correctionNotice: String? = null
+        private set
     val active get() = word.isNotEmpty()
+    val hasCommittedState get() = spaced || autoSpace || fixed != null || recent != null
 
     /** 候補欄に出す字。打ったままの語は “ ” で囲む */
     val labels: List<String> get() = cands.mapIndexed { i, s -> if (active && i == 0) "“$s”" else s }
     /** 空白を押すと入る候補の番号 */
     val strong: Int get() = if (active) (if (auto.isEmpty()) 0 else cands.indexOf(auto)) else -1
 
-    fun reset() { word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; onChange() }
+    fun reset() { word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recent = null; correctionNotice = null; back = ""; onChange() }
     /** 利用者がカーソルを動かした */
-    fun moved() { if (cands.isNotEmpty() || fixed != null || autoSpace) reset() }
+    fun moved() { if (cands.isNotEmpty() || fixed != null || autoSpace || recent != null) reset() }
+    private fun reopen(): Boolean {
+        if (plain || active) return false
+        val b = ed.before(80)
+        val prefix = TOKEN_AT_END.find(b)?.value ?: return false
+        if (!ed.reopenBefore(prefix)) return false
+        before = b.dropLast(prefix.length); word = prefix
+        pos.clear(); pos.addAll(English.centers(prefix))
+        editingExisting = true; recent = null; fixed = null; correctionNotice = null
+        refresh(); return true
+    }
+    /** 既に確定した語の末尾を消したときも、残った綴りから候補を作り直す。 */
+    fun afterDeletion() {
+        if (plain || active) return
+        recent = null; correctionNotice = null
+        if (!reopen()) { cands = if (ed.before(1).endsWith(" ")) follow() else emptyList(); onChange() }
+    }
 
     fun input(s: String, x: Float, y: Float) {
         val letter = s.length == 1 && (s[0] in 'a'..'z' || s[0] in 'A'..'Z')
@@ -71,8 +103,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (letter || (s == "'" && active)) {
             if (!active) {
                 before = ed.before(80)
-                // 語の途中に書き足すときは、語全体が分からないので候補を出さない
-                if (before.lastOrNull()?.isLetterOrDigit() == true) { fixed = null; autoSpace = false; cands = emptyList(); ed.commit(s); onChange(); return }
+                // カーソルの前に確定済みの語が残っていれば、再編集として候補を復元する。
+                if ((TOKEN_AT_END.containsMatchIn(before) || before.lastOrNull()?.isDigit() == true) && !reopen()) {
+                    fixed = null; autoSpace = false; cands = emptyList(); recent = null; ed.commit(s); onChange(); return
+                }
             }
             fixed = null; autoSpace = false
             word += s; pos += x to y
@@ -82,7 +116,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             if (active) commitWord(if (punct) auto else "", s)
             else {
                 if (punct && autoSpace && ed.before(1) == " ") ed.delete(1)
-                ed.commit(s); fixed = null; cands = emptyList()
+                ed.commit(s); fixed = null; cands = emptyList(); recent = null
             }
             autoSpace = false; onChange()
         }
@@ -96,14 +130,16 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val caps = word.length > 1 && word.all { it.isUpperCase() }
         fun fit(s: String) = if (caps) s.uppercase() else if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
         apos = o != null && o.auto.lowercase().let { it.replace("'", "") == low.replace("'", "") && (it != low || it == "i" || it.startsWith("i'")) }
-        doubt = o != null && o.auto.isNotEmpty()
+        val slang = low in COLLOQUIAL
+        doubt = o != null && o.auto.isNotEmpty() && !slang
+        choices = o?.complete ?: emptyList()
         // ' を補うだけの直しは、わざわざ元に戻した語でないかぎり行う
         val mineAlready = own.any { it.key.lowercase() == low && (it.value >= KEEP || !apos && !doubt) }
-        auto = if (o == null || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready) "" else o.auto
+        auto = if (o == null || slang || editingExisting || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready) "" else o.auto
         val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
         val seen = o?.cands ?: emptyList()
         val joined = if (o == null || o.known || seen.any { it.lowercase().startsWith(low) }) null else join(low)
-        if (joined != null && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
+        if (!slang && !editingExisting && joined != null && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
         val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
         cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + copied(word) + short.map(::fit) + seen.map(::fit)).distinct().take(10)
@@ -124,12 +160,26 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
 
     private fun commitWord(fix: String, tail: String) {
-        val w = word; val out = fix.ifEmpty { w }
+        val w = word; val out = fix.ifEmpty { w }; val options = choices; val left = before
+        val wasEditing = editingExisting
+        editingExisting = false; choices = emptyList()
         word = ""; pos.clear(); auto = ""; cands = emptyList()
         ed.commit(out + tail)
         fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
-        if (out == w && !apos && !doubt) remember(w, 1)
-        back = ""; lookBack(out, tail)
+        if (out == w && !apos && !doubt && !wasEditing) remember(w, 1)
+        back = ""
+        correctionNotice = if (out != w) "$w → $out" else null
+        val revised = if (!wasEditing) reconsider(out, tail) else false
+        if (!revised && !wasEditing) lookBack(out, tail)
+        if (!revised && !wasEditing && tail == " " && learn && !plain && !noFix && !light &&
+            prefs.enFix && w.lowercase() !in COLLOQUIAL && users().none { it.key.equals(w, true) && it.value >= KEEP } && ' ' !in out) {
+            if (out != w) recent = Recent(w, out, left, options, tail)
+            else if (recent == null && w.length >= 3 && w[0].isLowerCase() && options.any { it.word.equals(w, true) } &&
+                options.any { !it.word.equals(w, true) && it.distance <= 8.0 }) {
+                // 本物の単語同士のタイプミス (meat/meet 等) も強い後続文脈があるときだけ再評価。
+                recent = Recent(w, out, left, options, tail)
+            }
+        }
         onCommit()
     }
 
@@ -143,7 +193,56 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (!(p.equals("your", true) && w == "welcome") && d < (if (p.lowercase() == "its") 3 else 2)) return
         val now = "$p $w$tail"; if (ed.before(now.length) != now) return
         val r = if (p[0].isUpperCase()) q.replaceFirstChar { it.uppercase() } else q
-        ed.delete(now.length); ed.commit("$r $w$tail"); fixed = now.dropLast(tail.length) to "$r $w$tail"; back = p.lowercase()
+        if (!ed.replaceBefore(now, "$r $w$tail")) return
+        fixed = now.dropLast(tail.length) to "$r $w$tail"; back = p.lowercase()
+        correctionNotice = "$p → $r"
+    }
+    /** 直した語を最大2語先まで再評価する。辞書の前後のつながりと、元のタッチ候補を使う。
+     * 画面の末尾が記録どおりのときだけ置き換える。利用者が編集した文章は書き換えない。 */
+    private fun reconsider(w: String, tail: String): Boolean {
+        val r = recent ?: return false
+        if (!prefs.enFix || noFix || light || plain || !learn || w.any { !it.isLetter() && it != '\'' }) { recent = null; return false }
+        r.following += w + tail; r.count++
+        val expected = r.chosen + r.following
+        if (ed.before(expected.length) != expected) { recent = null; return false }
+        val suffix = TOKEN.findAll(r.following).map { it.value }.take(2).toList()
+        fun modelWord(x: String) = COLLOQUIAL[x.lowercase()] ?: x
+        fun costs(candidate: String): Pair<Double, Double>? {
+            val model = modelWord(candidate)
+            val first = English.lm(r.prefix, model)
+            if (first >= 90) return null
+            var context = r.prefix + model + " "; var right = 0.0
+            for (x in suffix) {
+                val token = modelWord(x); val cost = English.lm(context, token)
+                if (cost >= 90) return null
+                right += cost; context += token + " "
+            }
+            return first to right
+        }
+        val base = costs(r.chosen) ?: run { recent = null; return false }
+        val wasCorrected = r.original != r.chosen
+        val chosenDistance = r.choices.firstOrNull { it.word.equals(r.chosen, true) }?.distance
+        val alternatives = listOf(English.Choice(r.original, 0.0)) + r.choices.filter {
+            chosenDistance != null && it.distance <= chosenDistance + (if (wasCorrected) 2.0 else 8.0)
+        }.take(3)
+        val best = alternatives.distinctBy { it.word.lowercase() }.filterNot { it.word.equals(r.chosen, true) }.mapNotNull { c ->
+            val cost = costs(c.word) ?: return@mapNotNull null
+            val extra = if (c.word.equals(r.original, true)) 0.0 else if (wasCorrected) 2.0 else 1.0
+            val touch = if (chosenDistance != null) (c.distance - chosenDistance).coerceIn(-3.0, if (wasCorrected) 3.0 else 8.0) else 0.0
+            val gain = base.first + base.second - cost.first - cost.second - extra - touch
+            if (base.second - cost.second >= (if (wasCorrected) 2.5 else 4.0) && gain >= (if (wasCorrected) 2.5 else 3.0)) c.word to gain else null
+        }.maxByOrNull { it.second }
+        if (best != null) {
+            val replacement = best.first + r.following
+            if (ed.replaceBefore(expected, replacement)) {
+                fixed = expected.dropLast(tail.length) to replacement; back = r.chosen.lowercase()
+                correctionNotice = "${r.chosen} → ${best.first}"
+                recent = null
+                return true
+            }
+        }
+        if (!wasCorrected || r.count >= 2 || tail != " ") recent = null
+        return false
     }
     private var back = ""
     /** 前の版で「覚えた語」に入ってしまった打ち間違いを取り除く */
@@ -170,8 +269,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 何も打っていないときに、続きを出す */
     fun peek() {
         if (active || plain || ahead < 2 || cands.isNotEmpty()) return
-        val b = ed.before(2); if (b.isEmpty() && ahead < 3) { cands = own(b); if (cands.isNotEmpty()) onChange(); return }
-        if (b.isNotEmpty() && b.last() != ' ' && b.last() != '\n') return
+        val b = ed.before(2); if (b.isNotEmpty() && b.last() != ' ' && b.last() !in ".!?\n") return
         cands = follow(); if (cands.isNotEmpty()) onChange()
     }
 
@@ -181,7 +279,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             val b = if (plain) "" else ed.before(3)
             if (spaced && b.length >= 2 && b.endsWith(" ") && b[b.length - 2].isLetterOrDigit()) { ed.delete(1); ed.commit(". "); spaced = false }  // 空白2回でピリオド
             else { if (!autoSpace) ed.commit(" "); spaced = !autoSpace }
-            fixed = null
+            fixed = null; recent = null; correctionNotice = null
         }
         autoSpace = false
         cands = if (plain) emptyList() else follow()
@@ -191,19 +289,28 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     fun pick(i: Int) {
         val w = cands.getOrNull(i) ?: return
         val own = active && i == 0
+        val old = word; val replacing = editingExisting
+        if (replacing) {
+            val suffix = TOKEN_AT_START.find(ed.after(80))?.value.orEmpty()
+            if (suffix.isNotEmpty() && !ed.deleteAfter(suffix)) return
+        }
+        val tail = if (replacing && ed.after(1).isNotEmpty()) "" else " "
         if (!active && !autoSpace && ed.before(1).lastOrNull()?.isLetterOrDigit() == true) ed.commit(" ")
         word = ""; pos.clear(); auto = ""; fixed = null
-        ed.commit("$w "); onCommit()
+        editingExisting = false; choices = emptyList()
+        ed.commit(w + tail); onCommit()
+        correctionNotice = if (old.isNotEmpty() && old != w) "$old → $w" else null
+        if (!replacing) reconsider(w, tail) else recent = null
         if (own) remember(w, if (apos || doubt) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
-        autoSpace = true; spaced = false; cands = follow(); onChange()
+        autoSpace = tail.isNotEmpty(); spaced = false; cands = follow(); onChange()
     }
 
     /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */
     fun backspace(): Boolean {
-        spaced = false; autoSpace = false
+        spaced = false; autoSpace = false; recent = null; correctionNotice = null
         if (active) {
             word = word.dropLast(1); pos.removeAt(pos.size - 1)
-            if (active) refresh() else { cands = emptyList(); auto = ""; ed.compose("", null); onChange() }
+            if (active) refresh() else { cands = emptyList(); auto = ""; editingExisting = false; ed.compose("", null); peek(); onChange() }
             return true
         }
         // 直した直後の ⌫ は、ふつうに1字消すだけ。元の語には、候補の上の ↩ で戻す
@@ -221,18 +328,18 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val tail = f.second.takeLastWhile { !it.isLetterOrDigit() }
         ed.delete(f.second.length); ed.commit(f.first + tail)
         if (back.isNotEmpty() && ' ' in f.first) remember(back, KEEP / 2) else remember(f.first, KEEP / 2)
-        back = ""; cands = emptyList(); onChange()
+        back = ""; recent = null; correctionNotice = null; cands = emptyList(); onChange()
     }
 
     /** 打ち終える（改行・送信・123・絵文字・言語の切り替え）。空白を打ったときと同じように直す */
-    fun finish() { if (active) commitWord(auto, ""); cands = emptyList(); autoSpace = false; spaced = false; onChange() }
+    fun finish() { if (active) commitWord(auto, ""); cands = emptyList(); recent = null; autoSpace = false; spaced = false; onChange() }
     /** 記号の画面で打った字。候補の後に足した空白は詰める */
     fun symbol(s: String) {
         if (s in PUNCT && autoSpace && ed.before(1) == " ") ed.delete(1)
-        ed.commit(s); fixed = null; autoSpace = false; spaced = false; cands = emptyList(); onChange()
+        ed.commit(s); fixed = null; recent = null; correctionNotice = null; autoSpace = false; spaced = false; cands = emptyList(); onChange()
     }
     /** 手が止まったら、' を補うだけの直しは先に画面に出す。アプリの送信ボタンは押される前に分からないため */
-    fun settle() { if (active && apos && auto.isNotEmpty() && !plain) ed.compose(auto, null) }
+    fun settle() { if (active && auto.isNotEmpty() && !plain && !editingExisting && !noFix) ed.previewCorrection(auto) }
 
     // ---- 辞書にない語を覚える（2回使うか、わざわざ選んだら本物とみなす） ----
     private fun all() = prefs.enWords.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap(LinkedHashMap())
@@ -247,6 +354,13 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         /** よく使う順の、' の付く形 */
         private val SHORT = ("I'm don't it's I'll that's can't you're I've I'd didn't doesn't let's we're isn't there's they're he's what's she's won't you'll we'll wasn't couldn't haven't wouldn't you've aren't we've here's " +
             "shouldn't it'll they'll who's hasn't you'd weren't he'll she'll we'd they've hadn't they'd where's how's he'd she'd that'll ain't").split(' ')
+        // 口語・チャットの正しい書き方を一般語の誤入力と決めつけない。評価時だけ標準語に置き換える。
+        private val COLLOQUIAL = mapOf("cuz" to "because", "cos" to "because", "coz" to "because",
+            "tho" to "though", "thru" to "through", "gonna" to "going", "wanna" to "want", "gotta" to "got",
+            "kinda" to "kind", "sorta" to "sort", "y'all" to "you", "lol" to "laugh", "lmk" to "let", "idk" to "know", "tbh" to "honest")
+        private val TOKEN = Regex("[A-Za-z]+(?:'[A-Za-z]+)*")
+        private val TOKEN_AT_END = Regex("[A-Za-z]+(?:'[A-Za-z]*)?$")
+        private val TOKEN_AT_START = Regex("^[A-Za-z']+")
         private val BACK = mapOf("its" to "it's", "were" to "we're", "well" to "we'll", "your" to "you're", "hell" to "he'll", "shell" to "she'll", "id" to "I'd", "ill" to "I'll")
         private val PREV = Regex("(?<![\\w'])(its|were|well|your|hell|shell|id|ill) $", RegexOption.IGNORE_CASE)
         private const val KEEP = 100; private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
