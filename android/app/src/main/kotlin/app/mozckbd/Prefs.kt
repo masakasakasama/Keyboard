@@ -13,6 +13,8 @@ class Prefs(c: Context) {
     /** 設定画面で「消去」を押すと増える。キーボード側が気付いて学習を消す */
     var wipeMozc: Int get() = sp.getInt("wipeMozc", 0); set(v) = sp.edit().putInt("wipeMozc", v).apply()
 
+    var wipeDone: Int get() = sp.getInt("wipeDone", 0); set(v) = sp.edit().putInt("wipeDone", v).apply()
+
     fun touch(hand: String, kind: String) = sp.getString("touch.$hand.$kind", "")!!
     fun saveTouch(hand: String, kind: String, v: String) = sp.edit().putString("touch.$hand.$kind", v).apply()
     fun clearTouch(hand: String?) = sp.edit().apply {

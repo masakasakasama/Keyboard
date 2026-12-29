@@ -50,7 +50,7 @@ class SettingsActivity : Activity() {
         for ((id, n) in listOf("both" to "両手", "right" to "右手", "left" to "左手")) btn("指のずれの学習を消す（$n）") { ask("$n の指のずれの学習を消しますか？") { prefs.clearTouch(id) } }
 
         head("変換の学習")
-        btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.wipeMozc = prefs.wipeMozc + 1; Mozc.eval("clear"); Mozc.eval("sync") } }
+        btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.wipeMozc = prefs.wipeMozc + 1; if (Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } } }
         note("パスワード欄と、アプリが学習を断っている欄では学習しません。通信する権限が無いので、入力した内容が外に送られることはありません。")
 
         head("使っているもの")

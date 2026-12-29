@@ -12,6 +12,7 @@ import android.text.style.BackgroundColorSpan
 import android.text.style.UnderlineSpan
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -25,18 +26,18 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private var bar: CandidateBar? = null
     private var secret = false
     private var lastEdit = 0L
-    private var wiped = 0
     private var english = false          // 記号から戻るときに使う
     private var noLearn = false
 
     override fun onCreate() {
         super.onCreate()
-        prefs = Prefs(this); wiped = prefs.wipeMozc
+        prefs = Prefs(this)
         comp = Composer(this, ::render) { kb?.confirmTouches() }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
-            main.post { Mozc.init(f, File(filesDir, "mozc")); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
+            Mozc.init(f, File(filesDir, "mozc"))
+            main.post { wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
     }
 
@@ -45,7 +46,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val h = resources.displayMetrics.density
         val b = CandidateBar(this, { comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE }); bar = b
         val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); addView(b.grid, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
-        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(b, LinearLayout.LayoutParams(-1, (46 * h).toInt())); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
+        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette(context).bg)
+            // 画面下の操作バーとキーが重ならないようにする
+            setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
+            addView(b, LinearLayout.LayoutParams(-1, (46 * h).toInt())); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -53,7 +57,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val cls = info.inputType and InputType.TYPE_MASK_CLASS; val v = info.inputType and InputType.TYPE_MASK_VARIATION
         secret = (cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
             (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
-        if (wiped != prefs.wipeMozc && Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); wiped = prefs.wipeMozc }
+        wipeIfAsked()
         val quiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         if (quiet != noLearn) { noLearn = quiet; Mozc.eval("private", if (quiet) "1" else "0") }
         if (!restarting) comp.reset()
@@ -65,6 +69,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         render()
     }
+
+    /** 設定画面で頼まれた「学習の消去」を行う。頼まれたことは保存してあるので、後からでも必ず消す */
+    private fun wipeIfAsked() { if (Mozc.ready && prefs.wipeDone != prefs.wipeMozc) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } }
 
     override fun onFinishInputView(finishing: Boolean) {
         super.onFinishInputView(finishing)

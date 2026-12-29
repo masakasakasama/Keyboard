@@ -16,7 +16,7 @@ object Mozc {
     @JvmStatic private external fun nativeInit(data: ByteArray, profile: ByteArray)
     @JvmStatic private external fun nativeEval(line: ByteArray): ByteArray
 
-    fun init(data: File, profile: File) {
+    @Synchronized fun init(data: File, profile: File) {
         if (ready) return
         profile.mkdirs()
         nativeInit(data.path.toByteArray(), profile.path.toByteArray())

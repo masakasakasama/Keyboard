@@ -74,6 +74,10 @@ class ScreenTest {
         open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); for (c in "abc") tap(c.toString()); assertEquals("abc", text); shot("9_password")
         kb.saveTouches(); assertEquals(before, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") })
         s.onFinishInputView(true)
+        // 操作バーの分だけ下を空ける
+        root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(0, 0, 0, 72)).build()); assertEquals(72, root.paddingBottom)
+        // キーボードが動いていない間に頼まれた消去も、次に開いたときに行う
+        Prefs(s).wipeMozc = 5; open(plain); assertEquals(5, Prefs(s).wipeDone)
         // 権限
         val p = s.packageManager.getPackageInfo("app.mozckbd", android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions
         println("権限: ${p?.toList()}"); assertTrue(p == null || p.none { "INTERNET" in it })
