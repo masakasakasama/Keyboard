@@ -60,6 +60,7 @@ struct Bridge::Impl {
   bool context_set = false;  // preceding_text を渡すか
   std::string context;
   int limit = 40;
+  Output last;
 
   Output Run(Input input) {
     Command cmd;
@@ -121,6 +122,7 @@ struct Bridge::Impl {
     Run(req);
     context_set = false;
     context.clear();
+    last.Clear();
   }
   void SetConfig() {
     Input g;
@@ -142,7 +144,12 @@ struct Bridge::Impl {
     b.set_type(Input::CLEAR_USER_PREDICTION);
     Run(b);
   }
-  Output last;
+  // 未確定の入力があるときだけ取り消す。確定直後に REVERT を送ると、Mozc は
+  // 直前の確定の学習と履歴まで取り消すため。
+  void CancelIfComposing() {
+    if (last.preedit().segment_size()) Cmd(SessionCommand::REVERT);
+    last.Clear();
+  }
 
   std::string Json(const Output& o) {
     std::string s = "{\"preedit\":[";
@@ -208,14 +215,14 @@ std::string Bridge::Eval(const std::string& line) {
     return "{}";
   }
   if (f[0] == "type") {  // かなを1字ずつ打つ
-    m.Cmd(SessionCommand::REVERT);
+    m.CancelIfComposing();
     const auto cs = Chars(arg);
     for (size_t i = 0; i < cs.size(); ++i)
       m.last = m.Key(cs[i], i + 1 == cs.size());
     return m.Json(m.last);
   }
   if (f[0] == "steps") {  // 1字打つごとの候補を全部返す
-    m.Cmd(SessionCommand::REVERT);
+    m.CancelIfComposing();
     std::string s = "[";
     for (const auto& c : Chars(arg)) {
       m.last = m.Key(c, true);
@@ -242,7 +249,7 @@ std::string Bridge::Eval(const std::string& line) {
     return m.Json(m.last);
   }
   if (f[0] == "cancel") {
-    m.Cmd(SessionCommand::REVERT);
+    m.CancelIfComposing();
     return "{}";
   }
   if (f[0] == "reverse") {  // Mozc の再変換機能で、確定済みの文を読みに戻す

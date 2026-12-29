@@ -1,0 +1,141 @@
+"""英語の単語データを作る。
+  build_lm.py CORPUS_DIR OUT
+入力: wordfreq（語の頻度, CC BY-SA 4.0）, WikiText-103（CC BY-SA 3.0）,
+      Taskmaster 1-4（CC BY 4.0）, Schema-Guided Dialogue（CC BY-SA 4.0）,
+      UD English-EWT の train のみ（CC BY-SA 4.0）
+出力: 語彙・単語の出やすさ・直前1語/2語とのつながり（整数コスト = -500*ln P）
+"""
+import glob, json, math, re, struct, sys
+from collections import Counter
+from multiprocessing import Pool
+import wordfreq
+corp, out = sys.argv[1], sys.argv[2]
+TOK = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*|[.!?;:,()\"]|\S+")
+VOCAB_N = 80000
+# 一般の頻度表では弱い IT・自動車の語（自作）
+EXTRA = """infotainment powertrain drivetrain firmware middleware frontend backend dashboard webhook refactor refactoring
+debug debugging timeout localhost dropdown tooltip changelog codebase uptime downtime rollback roadmap standup backlog
+onboarding deployment deploy deployed kubernetes docker github gitlab slack jira confluence figma notion chatgpt openai
+android iphone ipad macos linux ubuntu windows bluetooth wifi usb json yaml html css javascript typescript python kotlin java
+toyota honda nissan mazda subaru suzuki mitsubishi lexus tesla hyundai volkswagen mercedes bmw audi porsche volvo ford
+torque chassis steering calibrate calibration lidar radar ecu adas autosar gearbox crankshaft camshaft tailgate dashcam
+tokyo osaka kyoto nagoya yokohama sapporo fukuoka shibuya shinjuku""".split()
+UP = {'ecu': 'ECU', 'adas': 'ADAS', 'autosar': 'AUTOSAR', 'lidar': 'LiDAR', 'usb': 'USB', 'json': 'JSON', 'yaml': 'YAML', 'html': 'HTML', 'css': 'CSS', 'github': 'GitHub', 'gitlab': 'GitLab', 'iphone': 'iPhone', 'ipad': 'iPad', 'macos': 'macOS', 'bmw': 'BMW', 'chatgpt': 'ChatGPT', 'openai': 'OpenAI', 'javascript': 'JavaScript', 'typescript': 'TypeScript', 'wifi': 'Wi-Fi', 'pdf': 'PDF', 'url': 'URL', 'api': 'API', 'sql': 'SQL', 'cpu': 'CPU', 'gps': 'GPS', 'ok': 'OK', 'tv': 'TV', 'uk': 'UK', 'usa': 'USA', 'ai': 'AI', 'ceo': 'CEO', 'faq': 'FAQ', 'atm': 'ATM', 'dvd': 'DVD', 'i': 'I'}
+
+def lines(src):
+    kind, path, a, b = src
+    if kind == 'wiki':
+        with open(path, 'rb') as f:
+            f.seek(a)
+            if a: f.readline()
+            while f.tell() < b:
+                l = f.readline()
+                if not l: break
+                t = l.decode('utf8', 'ignore').replace(' @-@ ', '-').replace(' @,@ ', ',').replace(' @.@ ', '.')
+                yield re.sub(r" (n't|'s|'re|'ve|'ll|'d|'m)\b", r'\1', t.replace('<unk>', '#'))
+    elif kind == 'tm':
+        for c in json.load(open(path)):
+            for u in c['utterances']: yield u.get('text') or ''
+    elif kind == 'sgd':
+        for c in json.load(open(path)):
+            for u in c['turns']: yield u['utterance']
+    elif kind == 'ewt':
+        for l in open(path):
+            if l.startswith('# text = '): yield l[9:]
+
+def count(src):
+    uni, bi, tri, cap = Counter(), Counter(), Counter(), Counter()
+    for l in lines(src):
+        a, b = None, '<s>'
+        for t in TOK.findall(l):
+            if t in '.!?;:\n' : a, b = None, '<s>'; continue
+            if t in ',"()': a = None; b = ','; continue
+            if not t[0].isalpha() or not re.fullmatch(r"[A-Za-z']+", t): a = b = None; continue
+            w = t.lower()
+            if b != '<s>': cap[(w, t)] += 1
+            uni[w] += 1
+            if b and b != ',':
+                bi[(b, w)] += 1
+                if a: tri[(a, b, w)] += 1
+            a, b = (b if b != ',' else None), w
+    m = 1 if src[0] == 'wiki' else 0
+    tri = Counter({k: v for k, v in tri.items() if v > m})
+    return src[0], uni, bi, tri, cap
+
+def main():
+    import os
+    wp = f'{corp}/wikitext-103/train.csv'; n = min(os.path.getsize(wp), 260_000_000); k = 16
+    src = [('wiki', wp, i * n // k, (i + 1) * n // k) for i in range(k)]
+    src += [('tm', p, 0, 0) for p in glob.glob(f'{corp}/Taskmaster/TM-1-2019/*dialogs.json') + glob.glob(f'{corp}/Taskmaster/TM-[234]*/data/*.json')]
+    src += [('sgd', p, 0, 0) for p in glob.glob(f'{corp}/dstc8-schema-guided-dialogue/*/dialogues_*.json')[::3]]
+    src += [('ewt', f'{corp}/UD_English-EWT/en_ewt-ud-train.conllu', 0, 0)]
+    W = {'wiki': 1.0, 'tm': 0.7, 'sgd': 0.7, 'ewt': 6.0}
+    U, B, T, C = Counter(), Counter(), Counter(), Counter()
+    with Pool(4) as p:
+        for s, u, b, t, c in p.imap_unordered(count, src):
+            w = W[s]
+            for D, d in ((U, u), (B, b), (T, t)):
+                for x, v in d.items(): D[x] += w * v
+            C.update(c)
+    vocab = [w for w in wordfreq.top_n_list('en', 130000) if re.fullmatch(r"[a-z]+(?:'[a-z]+)*", w)]
+    single = set('ai')
+    vocab = [w for w in vocab if len(w) > 1 or w in single]
+    # 2〜3字の語は、頻度表に略号の断片が多いので上位だけ残す
+    vocab = [w for i, w in enumerate(vocab) if len(w) > 3 or i < 6000][:VOCAB_N]
+    vocab += [w for w in EXTRA if w not in set(vocab)]
+    casing = {}
+    best = {}
+    for (w, t), v in C.items():
+        best.setdefault(w, Counter())[t] += v
+    for w in vocab:
+        c = best.get(w)
+        if c:
+            t, v = c.most_common(1)[0]
+            if t != w and v >= 0.75 * sum(c.values()) and sum(c.values()) >= 5: casing[w] = t
+    for w in EXTRA:
+        if w in 'toyota honda nissan mazda subaru suzuki mitsubishi lexus tesla hyundai volkswagen mercedes audi porsche volvo ford tokyo osaka kyoto nagoya yokohama sapporo fukuoka shibuya shinjuku kubernetes docker slack jira confluence figma notion android linux ubuntu bluetooth python kotlin java'.split(): casing[w] = w.capitalize()
+    casing.update(UP)
+    for w in ("i'm", "i'll", "i've", "i'd"): casing[w] = 'I' + w[1:]
+    vocab.sort(); ID = {w: i for i, w in enumerate(vocab)}; S = len(vocab)
+    ID['<s>'] = S
+    tot = sum(U[w] for w in vocab)
+    # 単語の出やすさ = 頻度表とコーパスの平均
+    p = [0.7 * max(wordfreq.word_frequency(w, 'en'), 2e-8) + 0.3 * U[w] / tot for w in vocab]
+    z = sum(p); cost = lambda x: min(65535, max(0, round(-500 * math.log(x))))
+    uc = [cost(x / z) for x in p]
+    # 絶対値割引（D=0.6）。引いた分は一つ短い履歴に回す
+    def table(counts, mn, ctxlen):
+        g = {}
+        for key, v in counts.items():
+            if v < mn or any(x not in ID for x in key): continue
+            g.setdefault(tuple(ID[x] for x in key[:-1]), []).append((ID[key[-1]], v))
+        rows = []
+        for h in sorted(g):
+            r = sorted(g[h]); n_ = sum(v for _, v in r)
+            # 履歴の全出現数を分母にする（刈り取った分は backoff に回る）
+            rows.append((h, r, n_))
+        return rows
+    h1, h2 = Counter(), Counter()
+    for (a, b), v in B.items(): h1[a] += v
+    for (a, b, c), v in T.items(): h2[(a, b)] += v
+    D = 0.6
+    with open(out, 'wb') as f:
+        f.write(b'ENLM2\0\0\0')
+        bi, tri = table(B, 2, 1), table(T, 3, 2)
+        f.write(struct.pack('<IIIII', S, len(bi), sum(len(r) for _, r, _ in bi), len(tri), sum(len(r) for _, r, _ in tri)))
+        blob = b''.join(w.encode() + b'\0' + casing.get(w, '').encode() + b'\0' for w in vocab)
+        f.write(struct.pack('<I', len(blob))); f.write(blob)
+        f.write(struct.pack(f'<{S}H', *uc))
+        inv = {i: w for w, i in ID.items()}
+        for rows, H in ((bi, lambda h: h1[inv[h[0]]]), (tri, lambda h: h2[(inv[h[0]], inv[h[1]])])):
+            pos = 0; heads = b''; ids = []; cs = []
+            for h, r, _ in rows:
+                n_ = max(H(h), sum(v for _, v in r)); kept = 0
+                for w, v in r:
+                    q = max(v - D, 1e-3) / n_; kept += q; ids.append(w); cs.append(cost(q))
+                bo = cost(max(1 - kept, 1e-3))
+                heads += struct.pack('<IIIHH', h[0], h[1] if len(h) > 1 else 0, pos, len(r), bo) if len(r) < 65536 else 1 / 0
+                pos += len(r)
+            f.write(heads); f.write(struct.pack(f'<{len(ids)}I', *ids)); f.write(struct.pack(f'<{len(cs)}H', *cs))
+    print('vocab', S, 'bigram', sum(len(r) for _, r, _ in bi), 'trigram', sum(len(r) for _, r, _ in tri), 'cased', len(casing), 'bytes', os.path.getsize(out))
+if __name__ == '__main__': main()
