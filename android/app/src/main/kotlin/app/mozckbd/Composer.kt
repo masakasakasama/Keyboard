@@ -78,7 +78,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         if (ahead == 0) return emptyList()
         if (ahead == 1) return words
         val a = Mozc.ahead(context.ifEmpty { ed.before(60) }.takeLast(40), ahead)
-        val w = ArrayDeque(words.ifEmpty { a.first }); val l = ArrayDeque(a.second.filter { it !in w })
+        val w = ArrayDeque(words.ifEmpty { a.first }.let { x -> x.filter { it !in MARKS } + x.filter { it in MARKS } }); val l = ArrayDeque(a.second.filter { it !in w })
         val out = ArrayList<String>(); repeat(if (ahead >= 3) 2 else 3) { w.removeFirstOrNull()?.let(out::add) }
         while (w.isNotEmpty() || l.isNotEmpty()) { l.removeFirstOrNull()?.let(out::add); repeat(if (ahead >= 3) 1 else 2) { w.removeFirstOrNull()?.let(out::add) } }
         return out
@@ -204,6 +204,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun direct(s: String) { submit(); ed.commit(s); reset() }
 
     companion object {
+        private val MARKS = setOf("、", "。", "！", "？")  // 専用のキーがあるので、言葉を先に出す
         private val ROWS = "あいうえおぁぃぅぇぉ かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてとっ だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも やゆよゃゅょ らりるれろ わをんー".split(' ')
         private val FACES = listOf("(^^)", "(^o^)", "(*^^*)", "^_^", "(>_<)", "(T_T)", "(;_;)", "(´・ω・｀)", "(｀・ω・´)", "(*´ω｀*)", "m(_ _)m", "＼(^o^)／", "( ・∇・)", "(・∀・)", "(￣▽￣)", "(-_-)", "(°_°)", "Σ(ﾟДﾟ)", "(^_^;)", "(´；ω；｀)", "(╹◡╹)", "( ˘ω˘ )", "٩( 'ω' )و", "¯\\_(ツ)_/¯", "┐(´д｀)┌", "(๑>◡<๑)", "orz", "(笑)", "(泣)")
         private val CYCLE = "かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ あぁ いぃ うぅゔ えぇ おぉ やゃ ゆゅ よょ わゎ".split(' ')

@@ -59,10 +59,10 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         last = { show(all, now, secret, strong) }
         tools.visibility = if (all.isEmpty() || now == "-" || secret) View.GONE else View.VISIBLE; tools.text = if (toolsOpen) "✕" else "⋯"
         val list = if (toolsOpen) emptyList() else all
-        clipBtn.visibility = if (secret || now == "-") View.GONE else View.VISIBLE
+        clipBtn.visibility = if (secret || now == "-" || list.isNotEmpty()) View.GONE else View.VISIBLE
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
-        if (now != "-") undoable?.let { y -> row.addView(cell("↩ " + if (y.length > 6) y.take(6) + "…" else y, 14f) { undo() }.apply { setTextColor(topAccent); tag = "undo"; contentDescription = "確定を取り消す" }, LayoutParams(-2, -1)) }
+        if (now != "-") undoable?.let { y -> row.addView(cell(if (list.isNotEmpty()) "↩" else "↩ " + if (y.length > 6) y.take(6) + "…" else y, if (list.isNotEmpty()) 18f else 14f) { undo() }.apply { setTextColor(topAccent); tag = "undo"; contentDescription = "確定を取り消す" }, LayoutParams(-2, -1)) }
         if (list.isEmpty()) {
             if (open) open = false
             if (!secret && now != "-") fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(topAccent) }, LayoutParams(-2, -1)) }
@@ -76,6 +76,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             return
         }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
+            setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0)
             if (i == strong) { setTextColor(topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
         }, LayoutParams(-2, -1)) }
         if (open) fillGrid()

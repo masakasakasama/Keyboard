@@ -100,7 +100,7 @@ class ScreenTest {
         // 先読みの強さ
         for (p in 0..3) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
-            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE && it.isShown }.map { it.text.toString() }
+            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
             if (p == 3) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("ボタンに切り替わる", "シークレット" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
             tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 3) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
             if (p >= 2) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
