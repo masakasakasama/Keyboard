@@ -82,31 +82,33 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private val presses = LinkedHashMap<Int, Press>()
 
     // ---- 配列 ----
+    /** 言語の切り替え。どの配列でも、いちばん下の左端に置く。記号の画面では、同じ場所が「文字に戻る」になる */
+    private fun lang(label: String, w: Float = 1.25f) = f("abc", label, 0f, 3, w)
     private fun build(l: Layout): List<Key> = when (l) {
         // 左列 → 123（テンキー） ABC 絵文字、右列 ⌫ 空白 改行2段
-        Layout.KANA -> left("abc", "ABC").map { if (it.id == "rev") f("pad", "123", 0f, 1) else it } + listOf(
+        Layout.KANA -> left("ABC").map { if (it.id == "rev") f("pad", "123", 0f, 1) else it } + listOf(
             k("あ", 1f, 0, "あいうえお"), k("か", 2f, 0, "かきくけこ"), k("さ", 3f, 0, "さしすせそ"),
             k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"),
             k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"),
             Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。？！", 3f, 3, chars = listOf("、", "。", "？", "！", "…"))) + right()
         // ☆123：電卓の並びの数字。記号はフリックで出す
-        Layout.NUMBER -> left("abc", "あいう").map { if (it.id == "rev") f("flat", "横並び", 0f, 1) else it } + listOf(
+        Layout.NUMBER -> left("あいう").map { if (it.id == "rev") f("flat", "横並び", 0f, 1) else it } + listOf(
             n("1☆♪→", 1f, 0), n("2¥$€", 2f, 0), n("3%°#", 3f, 0), n("4○＊・", 1f, 1), n("5+×÷", 2f, 1), n("6<=>", 3f, 1),
             n("7「」：", 1f, 2), n("8〒々〆", 2f, 2), n("9^|\\", 3f, 2), n("()[]", 1f, 3, "()[]"), n("0〜…", 2f, 3), n(".,-/", 3f, 3, ".,-/")) + right()
         Layout.ROMAJI -> (row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, 0f) + Key("-", "ー", 9f, 1, chars = listOf("-")) + f("left", "◀", 0f, 2, 1.5f, true) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            f("sym", "123", 0f, 3, 1.25f) + f("emoji", "😀", 1.25f, 3, 1.25f) + f("abc", "ABC", 2.5f, 3, 1.25f) + Key(",", "、", 3.75f, 3, chars = listOf("、")) + f("space", "空白", 4.75f, 3, 2f) + Key(".", "。", 6.75f, 3, chars = listOf("。")) + f("enter", "↵", 7.75f, 3, 2.25f))
+            lang("ABC") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + Key(",", "、", 3.75f, 3, chars = listOf("、")) + f("space", "空白", 4.75f, 3, 2f) + Key(".", "。", 6.75f, 3, chars = listOf("。")) + f("enter", "↵", 7.75f, 3, 2.25f))
             .map { Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) }
         Layout.ENGLISH -> row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, .5f) + f("shift", "⇧", 0f, 2, 1.5f) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            f("sym", "123", 0f, 3, 1.25f) + f("emoji", "😀", 1.25f, 3, 1.25f) + f("abc", "あ", 2.5f, 3, 1.25f) + f("space", "space", 3.75f, 3, 4f) + f("enter", "↵", 7.75f, 3, 2.25f)
+            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + f("space", "space", 3.75f, 3, 4f) + f("enter", "↵", 7.75f, 3, 2.25f)
         // 123 と #+=。日本語（ローマ字）から開いたときは、？ ！ などを全角にする（半角の ? は出さない）
         Layout.SYMBOL -> when {
             page == 0 -> row("1234567890", 0, 0f) + row(if (jaSymbols) "-/：@（）「」¥&" else "-/:;()¥&@\"", 1, 0f)
             else -> row(if (jaSymbols) "［］｛｝#%^*+=" else "[]{}#%^*+=", 0, 0f) + row(if (jaSymbols) "_；｜～＜＞『』【】" else "_\\|~<>$€£•", 1, 0f)
         } + (if (jaSymbols) "。、？！・" else ".,?!'").mapIndexed { i, c -> Key(c.toString(), c.toString(), 1.5f + i * 1.4f, 2, 1.4f, listOf(c.toString()), alts = ALTS[c]?.map { it.toString() } ?: emptyList()) } +
             f("more", if (page == 0) "#+=" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            f("abc", if (jaSymbols) "あいう" else "ABC", 0f, 3, 1.25f) + f("emoji", "😀", 1.25f, 3, 1.25f) + (if (padSwitch) listOf(f("pad", "電卓型", 2.5f, 3, 1.5f), f("space", "空白", 4f, 3, 3.75f)) else listOf(f("space", "空白", 2.5f, 3, 5.25f))) + f("enter", "↵", 7.75f, 3, 2.25f)
+            lang(if (jaSymbols) "あいう" else "ABC") + f("emoji", "😀", 1.25f, 3, 1.25f) + (if (padSwitch) listOf(f("pad", "電卓型", 2.5f, 3, 1.5f), f("space", "空白", 4f, 3, 3.75f)) else listOf(f("space", "空白", 2.5f, 3, 5.25f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
-    private fun left(act: String, label: String) = listOf(f("slideR", "→", 0f, 0, repeat = true), f("rev", "↺", 0f, 1), f(act, label, 0f, 2), f("emoji", "😀", 0f, 3))
+    private fun left(label: String) = listOf(f("slideR", "→", 0f, 0, repeat = true), f("rev", "↺", 0f, 1), f("emoji", "😀", 0f, 2), lang(label, 1f))
     private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("space", "空白", 4f, 1), Key("enter", "↵", 4f, 2, act = "enter", h = 2f))
     /** 数字のキー。s は [中央, 左, 上, 右]。無い向きは中央の字 */
     private fun n(s: String, col: Float, r: Int, label: String = s.take(1)) = Key(s.take(1), label, col, r, chars = List(5) { (s.getOrNull(it) ?: s[0]).toString() })
@@ -152,10 +154,11 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             if (k.alts.isNotEmpty() && k.act == null && p == null && layout == Layout.ENGLISH) {  // 長押しで出る字を小さく示す
                 val c = text.color; text.color = pal.sub; text.textSize = 10.5f * dp; cv.drawText(k.alts[0], r.right - 7 * dp, r.top + 11.5f * dp, text); text.color = c
             }
-            val subs = if (layout == Layout.NUMBER && k.act == null && k.label.length == 1 && p == null) k.chars.drop(1).filter { it != k.chars[0] }.joinToString("") else if (layout == Layout.KANA && k.id == "abc" && p == null) "☆123" else ""
+            val subs = if (layout == Layout.NUMBER && k.act == null && k.label.length == 1 && p == null) k.chars.drop(1).filter { it != k.chars[0] }.joinToString("") else ""
             if (subs.isNotEmpty()) {  // フリックで出るものを小さく示す
                 val c = text.color; text.color = pal.sub; text.textSize = 11f * dp; cv.drawText(subs, r.centerX(), if (k.act != null) r.top + 14 * dp else r.bottom - 7 * dp, text); text.color = c; if (k.act == null) r.offset(0f, -5 * dp) else r.offset(0f, 5 * dp)
             }
+            if (k.id == "abc" && !layout.sym && p == null) { globe(cv, r.centerX(), r.top + 13 * dp); r.offset(0f, 8 * dp) }
             val big = k.act == null && s.length == 1
             text.textSize = (if (big) (if (p != null) 27f else 23f) else if (s.length == 1) 20f else 14f) * dp
             val tw = text.measureText(s); if (tw > r.width() - 4 * dp) text.textSize *= (r.width() - 4 * dp) / tw  // せまくしても、はみ出さない
@@ -163,6 +166,12 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         }
         if (!layout.pad) for (p in presses.values) if (p.key.act == null) drawPopup(cv, p)
     }
+    /** 言語の切り替えの印（地球） */
+    private fun globe(cv: Canvas, x: Float, y: Float) {
+        val r = 5.5f * dp; line.color = pal.sub; line.strokeWidth = 1.1f * dp
+        cv.drawCircle(x, y, r, line); cv.drawOval(x - r * .45f, y - r, x + r * .45f, y + r, line); cv.drawLine(x - r, y, x + r, y, line)
+    }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private fun cell(p: Press) = p.key.rect.width().coerceAtLeast(30 * dp)
     private fun altLeft(p: Press) = (p.key.rect.centerX() - cell(p) / 2).coerceIn(4 * dp, (width - 4 * dp - cell(p) * p.key.alts.size).coerceAtLeast(4 * dp))
     /** 押したキーの拡大表示と、長押しで出る記号・アクセント文字 */

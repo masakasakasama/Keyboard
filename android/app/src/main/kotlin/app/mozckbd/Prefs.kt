@@ -13,6 +13,8 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var habits: Boolean get() = sp.getBoolean("habits", true); set(v) = sp.edit().putBoolean("habits", v).apply()
     var copyWords: Boolean get() = sp.getBoolean("copyWords", true); set(v) = sp.edit().putBoolean("copyWords", v).apply()
     var purged: Boolean get() = sp.getBoolean("purged2", false); set(v) = sp.edit().putBoolean("purged2", v).apply()
+    /** 確定キーで、漢字に変換してから確定する */
+    var enterKanji: Boolean get() = sp.getBoolean("enterKanji", true); set(v) = sp.edit().putBoolean("enterKanji", v).apply()
     /** 先読みの強さ。0 なし / 1〜10（5=従来の大） */
     var ahead: Int get() = InputLevels.prediction(sp.getInt("aheadLevel", InputLevels.legacy(sp.getInt("ahead", 2)))); set(v) = sp.edit().putInt("aheadLevel", InputLevels.prediction(v)).apply()
     /** 1〜10。5は従来と同じ距離。 */

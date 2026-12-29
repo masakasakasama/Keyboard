@@ -69,7 +69,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }; panel = cp
         val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h + if (v === ep) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
@@ -203,7 +203,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun render() {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
-        comp.ahead = prefs.ahead; en.ahead = prefs.ahead
+        comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.smart = prefs.enterKanji && !secret && !plainKeys
         bar?.correctionNotice = if (!secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
@@ -214,7 +214,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             return
         }
         if (k.layout.sym) k.enterLabel = label()
-        bar?.show(if (secret) emptyList() else comp.cands, if (comp.active) "-" else prefs.hand, secret)
+        bar?.show(if (secret) emptyList() else comp.labels, if (comp.active) "-" else prefs.hand, secret)
         if (k.layout != Layout.ENGLISH && !k.layout.sym) k.enterLabel = if (comp.active) "確定" else k.enterLabel.takeIf { it != "確定" } ?: label()
     }
     private fun label(e: Boolean = false) = if (e) when (action()) { EditorInfo.IME_ACTION_SEARCH -> "search"; EditorInfo.IME_ACTION_SEND -> "send"; EditorInfo.IME_ACTION_GO -> "go"; EditorInfo.IME_ACTION_NEXT -> "next"; EditorInfo.IME_ACTION_DONE -> "done"; else -> "return" } else when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
@@ -251,7 +251,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 if (kb?.layout != Layout.ENGLISH || !ic.deleteSurroundingTextInCodePoints(1, 0)) key(KeyEvent.KEYCODE_DEL)
             }; if (kb?.layout == Layout.ENGLISH) { en.afterDeletion(); autoShift() } }
             "space" -> if (!comp.convert()) { if (kb?.layout == Layout.ENGLISH || kb?.layout?.sym == true) commit(" ") else comp.direct("　"); if (kb?.layout == Layout.ENGLISH) autoShift() }
-            "enter" -> if (!comp.submit()) { val x = action(); habits.learn(); if (x > EditorInfo.IME_ACTION_NONE) ic.performEditorAction(x) else commit("\n"); comp.reset(); if (kb?.layout == Layout.ENGLISH) autoShift() }
+            "enter" -> if (!comp.confirm()) { val x = action(); habits.learn(); if (x > EditorInfo.IME_ACTION_NONE) ic.performEditorAction(x) else commit("\n"); comp.reset(); if (kb?.layout == Layout.ENGLISH) autoShift() }
             "left", "right" -> if (!comp.move(a)) key(if (a == "left") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
             "mod" -> if (comp.active) comp.modify() else comp.faces()
             "rev" -> if (!comp.reverse()) comp.undo()
@@ -269,7 +269,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             }
         }
     }
-    private fun openSettings() { comp.submit(); en.finish(); kb?.saveTouches(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    private fun openSettings() { comp.submit(); en.finish(); kb?.saveTouches(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
     private fun openEmoji() { comp.submit(); en.finish(); emoji?.let { if (it.visibility == View.VISIBLE) it.close() else { panel?.close(); it.open() } } }
     private fun key(c: Int) = sendDownUpKeyEvents(c)
     private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (caps()) 1 else 0 }
@@ -284,7 +284,13 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     // ---- Editor ----
-    override fun commit(text: String) { if (prefs.habits && !noLearn && !plainKeys && !pasting) habits.add(text, before(30).removeSuffix(shown)); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
+    override fun commit(text: String) { if (prefs.habits && !noLearn && !plainKeys && !pasting) habits.add(text, before(30).removeSuffix(shown.take(shownAt))); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
+    override fun commitPart(text: String, rest: String) {
+        val ic = currentInputConnection ?: return
+        // 書き込んだ直後は古い位置を返すアプリがあるので、先に調べておく
+        val from = if (compFrom >= 0) compFrom else ic.getExtractedText(ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd - shownAt } ?: -1
+        ic.beginBatchEdit(); commit(text); if (from >= 0) compFrom = from + text.length; compose(rest, null, 0); ic.endBatchEdit()
+    }
     private var pasting = false
     override fun delete(n: Int) { habits.cut(n); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.deleteSurroundingText(n, 0) }
     override fun reopenBefore(text: String): Boolean {

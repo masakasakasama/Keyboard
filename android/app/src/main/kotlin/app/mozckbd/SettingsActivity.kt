@@ -3,13 +3,16 @@ package app.mozckbd
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
@@ -18,92 +21,215 @@ import android.widget.Toast
 
 class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
-    private lateinit var box: LinearLayout
+    private lateinit var box: LinearLayout            // 今、部品を足している場所
+    private lateinit var body: LinearLayout
+    private lateinit var pal: Palette
     private val dp get() = resources.displayMetrics.density
+    private val page get() = intent.getStringExtra("page") ?: "home"
+    private val manager by lazy { getSystemService(InputMethodManager::class.java) }
+    private fun enabled() = manager.enabledInputMethodList.any { it.packageName == packageName }
 
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); prefs = Prefs(this)
-        val pad = (20 * dp).toInt()
-        box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad * 2) }
-        setContentView(ScrollView(this).apply { addView(box); fitsSystemWindows = true })
-        title = getString(R.string.app_name)
-
-        box.isFocusableInTouchMode = true
-        box.requestFocus()
-        val manager = getSystemService(InputMethodManager::class.java)
-        val enabled = manager.enabledInputMethodList.any { it.packageName == packageName }
-        if (!enabled) {
-            head("使い始める")
-            btn("キーボードを有効にする") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-            btn("このキーボードに切り替える") { manager.showInputMethodPicker() }
-        }
-
-        head("入力の調整")
-        levelBar("flickSensitivity", "フリック感度", 1, prefs.flickSensitivity, { "$it / 10" },
-            "低い", "5・従来", "高い", "短い動きで反応させたいときは上げる。") { prefs.flickSensitivity = it }
-        levelBar("keyPower", "キー予測", 0, prefs.keyPower, { if (it == 0) "オフ" else "$it / 10" },
-            "オフ", "5・旧 大", "強い", "次に来やすいキーを押しやすくする。") { prefs.keyPower = it }
-        levelBar("ahead", "先読み", 0, prefs.ahead, { if (it == 0) "オフ" else "$it / 10" },
-            "オフ", "5・旧 大", "強い", "高いほど長い言い回しや入力途中の予測を増やす。") { prefs.ahead = it }
-        note("旧設定の小＝2、中＝3、大＝5。6〜10はこれまでより強くなります。")
-        box.addView(EditText(this).apply { hint = "ここで設定を試せます"; id = R.id.trial; minLines = 2 })
-
-        head("キーボードの表示")
-        slider("height", "キーの高さ", 44, 70, prefs.height, { "${it} dp" }, "低い", "", "高い") { prefs.height = it }
-        slider("wide", "横幅", 60, 100, prefs.wide, { "${it}%" }, "狭い", "", "広い") { prefs.wide = it }
-        sw("ローマ字入力（QWERTY）", prefs.qwertyJa) { prefs.qwertyJa = it }
-        sw("キーの振動", prefs.haptic) { prefs.haptic = it }
-        note("高さ・横幅・配列はキーボードを開き直すと反映されます。")
-
-        head("自動補正と個人学習")
-        sw("英語のスペル・タイポ補正", prefs.enFix) { prefs.enFix = it }
-        sw("英語の文脈による再補正", prefs.contextFix) { prefs.contextFix = it }
-        note("後続の最大2語で見直し、変更箇所は赤色で表示。↩で元に戻せます。")
-        sw("タッチ位置の個人学習", prefs.personal) { prefs.personal = it }
-        sw("フリック方向の個人学習", prefs.flickAdaptive) { prefs.flickAdaptive = it }
-        note("キーボードの表示位置（左右・両手）ごとに学習します。実際に使っている手の自動識別はしません。")
-        sw("補正の強さを自動調整", prefs.autoTune) { prefs.autoTune = it; refreshCounters() }
-        note("補正24件ごとに取消・削除を評価し、強さを調整。")
-        sw("よく使う言い回しを覚える", prefs.habits) { prefs.habits = it }
-        sw("コピーした言葉を候補に出す", prefs.copyWords) { prefs.copyWords = it }
-        note("学習は端末内だけ。パスワード・シークレット・学習禁止の欄は対象外です。")
-
-        head("入力精度の計測")
-        sw("入力の計測を記録", prefs.inputStats) { prefs.inputStats = it; refreshCounters() }
-        note("入力内容や入力先は記録しません。削除率は誤入力率ではなく、訂正の参考値です。")
-        counterView = TextView(this).apply { textSize = 15f; box.addView(this) }
-        refreshCounters()
-        btn("計測を更新") { refreshCounters() }
-        note("指定文テストで入力結果の文字誤り率（CER）を測ります。文章は保存しません。")
-        btn("日本語の入力精度を測定") { practice("ja", "今日は天気がいいので、駅まで歩いて行きます。") }
-        btn("英語の入力精度を測定") { practice("en", "Yes cuz I'd like to meet you tomorrow morning.") }
-
-        head("学習・計測のリセット")
-        btn("自動調整を初期状態に戻す") { ask("補正の強さを初期状態に戻しますか？") { prefs.resetTuning(); refreshCounters() } }
-        for ((id, n) in listOf("both" to "両手", "right" to "右手", "left" to "左手")) btn("指のずれの学習を消す（$n）") { ask("$n の指のずれの学習を消しますか？") { prefs.clearTouch(id); refreshCounters() } }
-        btn("計測データを消す") { ask("入力の計測データを消しますか？") { prefs.clearCounters(); refreshCounters() } }
-        btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.enWords = ""; prefs.wipeMozc = prefs.wipeMozc + 1; if (Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } } }
-
-        head("コピーの履歴")
-        note("コピーした文字と画像を、新しい順に${Clips.MAX_ITEMS}個（画像は${Clips.MAX_IMAGES}枚）まで残します。キーボードの上の貼り付けボタンから使えます。")
-        sw("コピーの履歴を残す", prefs.clips) { prefs.clips = it }
-        shots = sw("スクリーンショットも履歴に入れる", prefs.shots && Clips.allowed(this)) { on ->
-            prefs.shots = on
-            if (on) { prefs.lastShot = maxOf(prefs.lastShot, System.currentTimeMillis() / 1000 - 86400); if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
-        }
-        note("オンにする前の1日分と、その後に撮ったスクリーンショットが入ります。写真を見る許可が必要です（「すべて許可」を選びます。「選択した写真」では入りません）。見るのはスクリーンショットのフォルダだけです。")
-        btn("コピーの履歴を全部消す") { ask("コピーの履歴を全部消しますか？") { Clips.get(this).clear() } }
-
-        if (intent.getBooleanExtra("shots", false)) shots?.let { it.isChecked = true }
-
-        head("キーボードの管理")
-        if (enabled) {
-            btn("キーボードを有効にする・停止する") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-            btn("このキーボードに切り替える") { manager.showInputMethodPicker() }
-        }
-        note("版：" + packageManager.getPackageInfo(packageName, 0).versionName + "（更新は別アプリ「指キーボードの更新」で行います）")
-        btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
+        super.onCreate(b); prefs = Prefs(this); pal = Palette(this)
+        actionBar?.hide()
+        val pad = (16 * dp).toInt()
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, pad * 3); isFocusableInTouchMode = true }
+        setContentView(ScrollView(this).apply { addView(body); fitsSystemWindows = true; setBackgroundColor(pal.bg); isVerticalScrollBarEnabled = false })
+        if (page != "home") build()
+        body.requestFocus()  // 開いただけでキーボードが出ないようにする
     }
+    override fun onResume() { super.onResume(); if (page == "home") build() else refreshCounters() }  // 戻ってきたら、今の値に直す
+
+    private fun build() {
+        body.removeAllViews(); box = body
+        title = PAGES[page] ?: getString(R.string.app_name)
+        body.addView(TextView(this).apply {
+            text = if (page == "home") title else "‹  $title"; textSize = if (page == "home") 28f else 22f; setTextColor(pal.ink)
+            setTypeface(typeface, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL; minHeight = (64 * dp).toInt(); tag = "title"
+            if (page != "home") { contentDescription = "戻る"; setOnClickListener { finish() } }
+        }, LinearLayout.LayoutParams(-1, -2))
+        when (page) {
+            "touch" -> touch(); "convert" -> convert(); "layout" -> layouts(); "look" -> look()
+            "learn" -> learn(); "stats" -> stats(); "copy" -> copy(); "manage" -> manage(); else -> home()
+        }
+    }
+
+    private fun onOff(b: Boolean) = if (b) "オン" else "オフ"
+    private fun level(v: Int) = if (v == 0) "オフ" else "$v"
+
+    /** 最初の画面。種類と、今の値だけを出す */
+    private fun home() {
+        if (!enabled()) card("使い始める") {
+            btn("1. キーボードを有効にする") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+            btn("2. このキーボードに切り替える") { manager.showInputMethodPicker() }
+        }
+        card {
+            go("touch", "フリック感度 ${prefs.flickSensitivity}・押し間違い補正 ${level(prefs.keyPower)}")
+            go("convert", "文章の先読み ${level(prefs.ahead)}・英語の自動修正 ${onOff(prefs.enFix)}")
+            go("layout", "日本語 ${if (prefs.qwertyJa) "ローマ字" else "フリック"}・英語 QWERTY")
+            go("look", "高さ ${prefs.height}・横幅 ${prefs.wide}%・${HANDS[prefs.hand]}・振動 ${onOff(prefs.haptic)}")
+        }
+        card {
+            go("learn", "言い回し ${onOff(prefs.habits)}・指のくせ ${onOff(prefs.personal)}・計測 ${onOff(prefs.inputStats)}")
+            go("copy", "コピーの履歴 ${onOff(prefs.clips)}・シークレット ${onOff(prefs.quiet)}")
+            go("manage", "版 ${version()}・学習の消去・ライセンス")
+        }
+    }
+
+    private fun touch() {
+        trial("ここで打って試せます")
+        card {
+            levelBar("flickSensitivity", "フリック感度", 1, prefs.flickSensitivity, "鈍い", "5＝これまで", "敏感", {
+                "指を約%.1fミリ動かすと、フリックになります。".format(InputLevels.flickDp(it) * 25.4 / 160) +
+                    if (it > 5) "短い動きで入りますが、「あ」のつもりが「い」になることが増えます。" else if (it < 5) "「あ」が打ちやすくなりますが、大きめに動かす必要があります。" else ""
+            }) { prefs.flickSensitivity = it }
+        }
+        card {
+            levelBar("keyPower", "押し間違い補正", 0, prefs.keyPower, "オフ", "5＝前の「大」", "強い", {
+                when { it == 0 -> "次の文字の予想を使わず、押した場所だけで決めます。"
+                    it <= 5 -> "キーの境目を押したとき、次に来やすい文字のほうにします。"
+                    else -> "境目から少し離れていても、次に来やすい文字のほうにします。珍しい言葉は打ちにくくなることがあります。" }
+            }) { prefs.keyPower = it }
+            note("キーの見た目は変わりません。")
+        }
+    }
+
+    private fun convert() {
+        trial("ここで打って試せます")
+        card {
+            levelBar("ahead", "文章の先読み", 0, prefs.ahead, "オフ", "5＝前の「大」", "強い", {
+                when { it == 0 -> "続きの言葉を出しません。"
+                    it <= 2 -> "確定した後に、次の言葉だけを出します。"
+                    it <= 4 -> "確定した後に、次の言葉と、最大${InputLevels.japaneseDepth(it)}つつないだ続きを出します。"
+                    else -> "書き始めや打っている途中にも出します。最大${InputLevels.japaneseDepth(it)}つつなぎます。" + if (it > 5) "候補は増えますが、的外れなものも増えます。" else "" } + example(it)
+            }) { prefs.ahead = it }
+            note("続きは候補に出すだけで、選ばない限り入りません。")
+        }
+        card("日本語") {
+            sw("「確定」で漢字にする", prefs.enterKanji, "4文字以上のとき、自然な変換で確定します。3文字以下と、変換を取り消した直後は、打ったままです。") { prefs.enterKanji = it }
+        }
+        card("英語") {
+            sw("打ち間違いを自動で直す", prefs.enFix, "teh → the、dont → don't など。") { prefs.enFix = it }
+            sw("次の言葉を見て直す", prefs.contextFix, "後に続く2語までを見て、前の言葉を直します。直したところは赤く出て、↩ で戻せます。") { prefs.contextFix = it }
+        }
+    }
+    /** 実際のエンジンの答えと、この端末でかかった時間 */
+    private fun example(level: Int): String {
+        if (level == 0) return ""
+        if (!Mozc.ready) return "\n\n例は、上の欄で一度キーボードを開くと出ます。"
+        val t = android.os.SystemClock.elapsedRealtimeNanos()
+        val a = Mozc.ahead("今日は", InputLevels.japaneseDepth(level)); val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t) / 1e6
+        val list = if (level <= 2) a.first.take(4) else (a.first.take(2) + a.second.take(3)).distinct()
+        return "\n\n例「今日は」の続き：${list.joinToString("、")}\nこの端末でかかった時間：%.0fミリ秒".format(ms)
+    }
+
+    private fun layouts() {
+        card("日本語の打ち方") {
+            choice(listOf("kana" to "フリック（かな）", "romaji" to "ローマ字（QWERTY）"), if (prefs.qwertyJa) "romaji" else "kana") { prefs.qwertyJa = it == "romaji" }
+            note("キーボードを開き直すと変わります。")
+        }
+        card("英語") { note("QWERTY配列です。") }
+        card("言語の切り替え") { note("左下の地球の印のキーで切り替えます。どの画面でも同じ場所です。最後に使った言語で始まります。") }
+        trial("ここで打って試せます")
+    }
+
+    private fun look() {
+        card("大きさ") {
+            slider("height", "キーの高さ", 44, 70, prefs.height, { "$it" }, "低い", "", "高い") { prefs.height = it }
+            slider("wide", "横幅", 60, 100, prefs.wide, { "$it%" }, "狭い", "", "広い") { prefs.wide = it }
+            note("キーボードを開き直すと変わります。")
+        }
+        card("使う手") { choice(HANDS.toList(), prefs.hand) { prefs.hand = it }; note("片手にすると、その側に寄せます。") }
+        card { sw("キーの振動", prefs.haptic) { prefs.haptic = it } }
+        trial("ここを押すとキーボードが開きます")
+    }
+
+    private fun learn() {
+        card("覚えること") {
+            sw("よく使う言い回し", prefs.habits, "2回以上書いた続きを、先に候補に出します。") { prefs.habits = it }
+            sw("指が押す場所のくせ", prefs.personal, "ずれて押しても、狙ったキーになるようにします。") { prefs.personal = it }
+            sw("フリックの向きのくせ", prefs.flickAdaptive, "斜めになりやすい向きを合わせます。") { prefs.flickAdaptive = it }
+            sw("直しすぎたら自動で弱める", prefs.autoTune, "補正24回ごとに、消したり戻したりした数を見て調整します。") { prefs.autoTune = it }
+            note("覚えたことは端末の中だけに置きます。パスワード欄・シークレット中・学習を断る欄では覚えません。指のくせは、両手・左手・右手で分けて覚えます。")
+        }
+        card { go("stats", "指定した文で測る・これまでの件数") }
+    }
+
+    private fun stats() {
+        card("指定した文を打って測る") {
+            note("打ち間違いの割合を出します。文章は保存しません。")
+            btn("日本語で測る") { practice("ja", "今日は天気がいいので、駅まで歩いて行きます。") }
+            btn("英語で測る") { practice("en", "Yes cuz I'd like to meet you tomorrow morning.") }
+        }
+        card("ふだんの記録") {
+            sw("件数を記録する", prefs.inputStats, "打った数・消した数だけです。打った内容や使ったアプリは記録しません。") { prefs.inputStats = it; refreshCounters() }
+            counterView = TextView(this).apply { textSize = 14f; setTextColor(pal.ink); setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt()); box.addView(this) }
+            note("消した割合は、打ち間違いの割合そのものではありません。")
+            btn("計測データを消す") { ask("入力の計測データを消しますか？") { prefs.clearCounters(); refreshCounters() } }
+        }
+        refreshCounters()
+    }
+
+    private fun copy() {
+        card("コピーの履歴") {
+            sw("コピーの履歴を残す", prefs.clips, "文字と画像を、新しい順に${Clips.MAX_ITEMS}個（画像は${Clips.MAX_IMAGES}枚）まで残します。") { prefs.clips = it }
+            shots = sw("スクリーンショットも入れる", prefs.shots && Clips.allowed(this), "オンにする前の1日分と、その後の分が入ります。写真の許可は「すべて許可」を選んでください。見るのはスクリーンショットのフォルダだけです。") { on ->
+                prefs.shots = on
+                if (on) { prefs.lastShot = maxOf(prefs.lastShot, System.currentTimeMillis() / 1000 - 86400); if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
+            }
+            sw("コピーした文の言葉を候補に出す", prefs.copyWords, "コピーしてから10分間、打ち始めが合えば出します。") { prefs.copyWords = it }
+            btn("コピーの履歴を全部消す") { ask("コピーの履歴を全部消しますか？") { Clips.get(this).clear() } }
+        }
+        card("プライバシー") {
+            note("シークレットは、キーボードの上の帽子とメガネの印で切り替えます（今は${onOff(prefs.quiet)}）。その間は、打った言葉・コピー・スクリーンショットを残しません。")
+            note("キーボードは通信の権限を持っていません。打った内容を外に送ることはできません。")
+        }
+        if (intent.getBooleanExtra("shots", false)) { intent.removeExtra("shots"); shots?.isChecked = true }
+    }
+
+    private fun manage() {
+        card("学習の消去") {
+            btn("覚えた言葉と言い回しを全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。", done = "次にキーボードを開いたときに消えます") { prefs.enWords = ""; prefs.wipeMozc = prefs.wipeMozc + 1 } }
+            for ((id, n) in HANDS) btn("指のくせを消す（$n）") { ask("$n の指のくせを消しますか？") { prefs.clearTouch(id) } }
+            btn("自動で変えた強さを元に戻す") { ask("補正の強さを初期状態に戻しますか？", "戻す", "戻しました") { prefs.resetTuning() } }
+            note("言葉と言い回しは、次にキーボードを開いたときに消えます。")
+        }
+        card("キーボード") {
+            btn("有効にする・停止する") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+            btn("このキーボードに切り替える") { manager.showInputMethodPicker() }
+        }
+        card("このアプリ") {
+            note("版：${version()}\n新しい版は、別アプリ「指キーボードの更新」で入れます。")
+            btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
+        }
+    }
+    private fun version() = packageManager.getPackageInfo(packageName, 0).versionName
+
+    // ---- 部品 ----
+    private fun round(c: Int) = GradientDrawable().apply { setColor(c); cornerRadius = 18 * dp }
+    /** 角の丸い囲み。title があれば上に見出しを出す */
+    private fun card(title: String? = null, f: () -> Unit) {
+        if (title != null) body.addView(TextView(this).apply { text = title; textSize = 14f; setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding((8 * dp).toInt(), (10 * dp).toInt(), 0, (6 * dp).toInt()) })
+        val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(pal.key); setPadding((16 * dp).toInt(), (6 * dp).toInt(), (16 * dp).toInt(), (6 * dp).toInt()) }
+        body.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (14 * dp).toInt() }); box = c; f(); box = body
+    }
+    /** 次の画面への行。名前の下に今の値を出す */
+    private fun go(to: String, now: String) = box.addView(LinearLayout(this).apply {
+        tag = "go-$to"; gravity = Gravity.CENTER_VERTICAL; minimumHeight = (68 * dp).toInt(); isClickable = true; isFocusable = true
+        setOnClickListener { startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java).putExtra("page", to)) }
+        addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply { text = PAGES[to]; textSize = 17f; setTextColor(pal.ink) })
+            addView(TextView(context).apply { text = now; textSize = 13f; setTextColor(pal.sub) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(TextView(context).apply { text = "›"; textSize = 24f; setTextColor(pal.sub) })
+    }, LinearLayout.LayoutParams(-1, -2))
+    private fun trial(s: String) = body.addView(EditText(this).apply {
+        hint = s; id = R.id.trial; minLines = 1; textSize = 17f; setTextColor(pal.ink); setHintTextColor(pal.sub); background = round(pal.key).apply { setStroke((1.5f * dp).toInt(), pal.accent) }
+        val p = (14 * dp).toInt(); setPadding(p, p, p, p)
+    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (14 * dp).toInt() })
+    private fun choice(list: List<Pair<String, String>>, now: String, f: (String) -> Unit) = box.addView(RadioGroup(this).apply {
+        for ((id, n) in list) addView(RadioButton(context).apply { this.id = View.generateViewId(); tag = "pick-$id"; text = n; textSize = 16f; setTextColor(pal.ink); minHeight = (48 * dp).toInt(); isChecked = id == now; setOnClickListener { f(id) } }, RadioGroup.LayoutParams(-1, -2))
+    })
     private var counterView: TextView? = null
     private fun refreshCounters() {
         val hands = listOf("both" to "両手", "right" to "右手", "left" to "左手")
@@ -153,12 +279,10 @@ class SettingsActivity : Activity() {
                 }
             }.show()
     }
-    override fun onResume() { super.onResume(); refreshCounters() }
     private var shots: Switch? = null
     override fun onRequestPermissionsResult(code: Int, p: Array<String>, r: IntArray) {
         if (!Clips.allowed(this)) { shots?.isChecked = false; Toast.makeText(this, "許可がないため、オフにしました", Toast.LENGTH_SHORT).show() }
     }
-    private fun head(s: String) = box.addView(TextView(this).apply { text = s; textSize = 18f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, (26 * dp).toInt(), 0, (6 * dp).toInt()) })
     private fun slider(id: String, name: String, min: Int, max: Int, value: Int, describe: (Int) -> String,
                        low: String, middle: String, high: String, f: (Int) -> Unit) {
         val group = LinearLayout(this).apply {
@@ -167,10 +291,10 @@ class SettingsActivity : Activity() {
             box.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        val nameView = TextView(this).apply { text = name; textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD) }
+        val nameView = TextView(this).apply { text = name; textSize = 17f; setTextColor(pal.ink); setTypeface(typeface, android.graphics.Typeface.BOLD) }
         val valueView = TextView(this).apply {
             text = describe(value); textSize = 16f; tag = "$id-value"
-            setTextColor(Palette(context).accent); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         row.addView(nameView, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(valueView, LinearLayout.LayoutParams(-2, -2))
@@ -180,7 +304,7 @@ class SettingsActivity : Activity() {
             this.min = min; this.max = max; progress = value
             if (max == 10) tickMark = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Palette(context).sub)
+                setColor(pal.sub)
                 setSize((3 * dp).toInt(), (3 * dp).toInt())
             }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -195,20 +319,31 @@ class SettingsActivity : Activity() {
         group.addView(LinearLayout(this).apply {
             for ((i, caption) in listOf(low, middle, high).withIndex()) addView(TextView(context).apply {
                 text = caption; textSize = 12f
-                setTextColor(Palette(context).sub)
+                setTextColor(pal.sub)
                 gravity = when (i) { 0 -> android.view.Gravity.START; 1 -> android.view.Gravity.CENTER; else -> android.view.Gravity.END }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         })
     }
 
-    private fun levelBar(id: String, name: String, min: Int, value: Int, describe: (Int) -> String,
-                         low: String, middle: String, high: String, description: String, f: (Int) -> Unit) {
-        slider(id, name, min, 10, value, describe, low, middle, high, f)
-        note(description)
+    /** 強さのつまみ。すぐ下に、その値で何が起きるかを出す */
+    private fun levelBar(id: String, name: String, min: Int, value: Int, low: String, middle: String, high: String, effect: (Int) -> String, f: (Int) -> Unit) {
+        val out = TextView(this).apply { textSize = 14f; setTextColor(pal.sub); tag = "$id-effect"; setPadding(0, 0, 0, (8 * dp).toInt()); minLines = 2; text = effect(value) }
+        slider(id, name, min, 10, value, { if (it == 0) "オフ" else "$it / 10" }, low, middle, high) { f(it); out.text = effect(it) }
+        box.addView(out)
     }
-    private fun note(s: String) = box.addView(TextView(this).apply { text = s; textSize = 14f; setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt()) })
-    private fun btn(s: String, f: () -> Unit) = box.addView(Button(this).apply { text = s; isAllCaps = false; setOnClickListener { f() } })
+    private fun note(s: String) = box.addView(TextView(this).apply { text = s; textSize = 13f; setTextColor(pal.sub); setPadding(0, (6 * dp).toInt(), 0, (8 * dp).toInt()) })
+    private fun btn(s: String, f: () -> Unit) = box.addView(TextView(this).apply { text = s; textSize = 16f; setTextColor(pal.accent); gravity = Gravity.CENTER_VERTICAL; minHeight = (50 * dp).toInt(); isClickable = true; isFocusable = true; setOnClickListener { f() } }, LinearLayout.LayoutParams(-1, -2))
     @Suppress("DEPRECATION")
-    private fun sw(s: String, v: Boolean, f: (Boolean) -> Unit) = Switch(this).apply { text = s; isChecked = v; textSize = 16f; minHeight = (52 * dp).toInt(); setOnCheckedChangeListener { _: View, on -> f(on) }; box.addView(this, LinearLayout.LayoutParams(-1, -2)) }
-    private fun ask(s: String, f: () -> Unit) = AlertDialog.Builder(this).setMessage(s).setPositiveButton("消す") { _, _ -> f(); Toast.makeText(this, "消しました", Toast.LENGTH_SHORT).show() }.setNegativeButton("やめる", null).show()
+    private fun sw(s: String, v: Boolean, about: String = "", f: (Boolean) -> Unit): Switch {
+        val w = Switch(this).apply { text = s; isChecked = v; textSize = 16f; setTextColor(pal.ink); minHeight = (50 * dp).toInt(); setOnCheckedChangeListener { _: View, on -> f(on) } }
+        box.addView(w, LinearLayout.LayoutParams(-1, -2))
+        if (about.isNotEmpty()) box.addView(TextView(this).apply { text = about; textSize = 13f; setTextColor(pal.sub); setPadding(0, 0, (56 * dp).toInt(), (10 * dp).toInt()) })
+        return w
+    }
+    private fun ask(s: String, yes: String = "消す", done: String = "消しました", f: () -> Unit) = AlertDialog.Builder(this).setMessage(s).setPositiveButton(yes) { _, _ -> f(); Toast.makeText(this, done, Toast.LENGTH_SHORT).show() }.setNegativeButton("やめる", null).show()
+
+    companion object {
+        private val PAGES = mapOf("touch" to "入力の感度", "convert" to "変換・予測", "layout" to "言語と配列", "look" to "見た目・操作", "learn" to "学習・精度", "stats" to "入力の正確さを測る", "copy" to "コピー・プライバシー", "manage" to "管理・リセット")
+        private val HANDS = linkedMapOf("both" to "両手", "left" to "左手", "right" to "右手")
+    }
 }

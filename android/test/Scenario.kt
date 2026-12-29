@@ -90,6 +90,19 @@ fun main(a: Array<String>) {
         }
         println("模擬の指・$label・$mode: 押し間違い %.1f%%（%d回）".format(100.0 * miss / n, n))
     }
+    // 確定キーで、打った範囲だけを変換して確定する
+    fun ok(k: String, want: String) { clear(); type(k); c.confirm(); check("確定 $k", e.text, e.text.toString() == want && !c.active) }
+    ok("せっていこうもくくそわかりづらい。かてごりもみにくいし", "設定項目クソ分かりづらい。カテゴリも醜いし"); ok("おつかれさまです", "お疲れ様です"); ok("ありがとう", "ありがとう"); ok("きょうは", "今日は")
+    for (w in listOf("した", "おけ", "どこ", "うける", "いや", "うん？")) ok(w, w)
+    for (d in listOf(0, 5, 10)) { c.ahead = d; ok("あしたはえいがをみにいく", "明日は映画を見に行く") }; c.ahead = 5
+    clear(); type("きょうは"); c.convert(); c.backspace(); c.confirm(); check("取り消した後は打ったまま", e.text, e.text.toString() == "きょうは")
+    clear(); type("きょうは"); c.confirm(); c.undo(); check("確定を取り消す", e.comp, e.comp == "きょうは"); c.confirm(); check("取り消した後は打ったまま", e.text, e.text.toString() == "きょうは")
+    c.smart = false; ok("おつかれさまです", "おつかれさまです"); c.smart = true
+    // カーソルが途中：前だけを確定し、後ろは残す
+    clear(); type("せっていこうもくかてごり"); c.moveCaret(8); println("途中の候補 " + c.labels.take(6)); c.confirm(); check("途中で確定", e.text.toString() + "|" + c.comp + "|" + c.caret, e.text.toString() == "設定項目" && c.comp == "かてごり" && c.caret == 0)
+    c.confirm(); check("残りも確定", e.text, e.text.toString() == "設定項目カテゴリ")
+    clear(); type("せっていこうもくかてごり"); c.moveCaret(8); val li = c.labels.indexOf("設定項目｜"); check("途中の候補", li, li > 0); c.pick(li); check("途中の候補を選ぶ", e.text.toString() + "|" + c.comp, e.text.toString() == "設定項目" && c.comp == "かてごり"); type("の"); check("続けて打つ", c.comp, c.comp == "のかてごり")
+    clear(); type("せっていこうもくかてごり"); c.moveCaret(8); c.pick(0); check("全体の候補", e.text.toString() + "|" + c.comp, e.text.toString() == "設定項目カテゴリ" && !c.active)
     // 本人の言い回し
     val hf = File.createTempFile("habits", ".tsv"); hf.delete(); var h = Habits(hf)
     fun say(vararg u: String) { var b = ""; for (x in u) { h.add(x, b); b += x }; h.learn() }

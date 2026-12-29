@@ -189,6 +189,20 @@ class ScreenTest {
         assertEquals("変換を取り消しても全角", "いい？", text)
         tap("、", dy = -90f); tap("た"); tap("enter")
         assertEquals("続けて打って確定しても全角", "いい？？た", text)
+        // 確定で漢字にする。カーソルが途中なら、後ろは消さずに残す
+        fun kana(w: String) = w.forEach { ch -> val rows = listOf("あ" to "あいうえお", "か" to "かきくけこ", "さ" to "さしすせそ", "た" to "たちつてと", "な" to "なにぬねの", "は" to "はひふへほ", "ま" to "まみむめも", "ら" to "らりるれろ"); val (id, r) = rows.first { ch in it.second }
+            when (r.indexOf(ch)) { 0 -> tap(id); 1 -> tap(id, dx = -90f); 2 -> tap(id, dy = -90f); 3 -> tap(id, dx = 90f); else -> tap(id, dy = 90f) } }
+        for (old in listOf(false, true)) { s.oldAnswers = old
+            open(plain); kana("おつかれさまてす"); tap("enter"); println("確定: $text"); assertTrue(text, text.startsWith("お疲れ")); assertTrue(text, !text.contains("\n"))
+            open(plain); s.field.setText("朝。"); s.field.setSelection(2); kana("あたらしいさかな"); repeat(3) { slide(-17f) }; if (!old) shot("21_middle"); tap("enter"); assertEquals("前だけ確定 $old", "朝。新しいさかな", text); assertEquals(5, s.field.selectionEnd)
+            tap("た"); assertEquals("朝。新しいたさかな", text); assertEquals(6, s.field.selectionEnd); tap("back"); tap("back"); assertEquals("朝。新しいさかな", text); repeat(3) { slide(17f) }; tap("enter"); assertEquals("朝。新しいさかな", text) }
+        s.oldAnswers = false
+        // 言語の切り替えは、どの配列でも左下の同じ場所。打ちかけの文字は消さない
+        open(plain); val spot = kb.width / 20f
+        fun corner() { lay(); val y = kb.height * 7 / 8f; ev(MotionEvent.ACTION_DOWN, spot, y); ev(MotionEvent.ACTION_UP, spot, y); idle() }
+        for (ro in listOf(false, true)) { Prefs(s).qwertyJa = ro; open(plain); val ja = if (ro) Layout.ROMAJI else Layout.KANA; assertEquals(ja, kb.layout)
+            if (!ro) kana("あか"); corner(); assertEquals(Layout.ENGLISH, kb.layout); if (!ro) assertEquals("あか", text); tap("sym"); corner(); assertEquals("記号からは英語に戻る", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); corner(); assertEquals(ja, kb.layout); assertTrue(text, text.lowercase().endsWith("hi")); tap(if (ro) "sym" else "pad"); corner(); assertEquals("数字からは日本語に戻る", ja, kb.layout) }
+        Prefs(s).qwertyJa = false; open(plain)
         // ^_^：顔文字
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
         Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
@@ -240,14 +254,18 @@ class ScreenTest {
         println("権限: ${p?.toList()}"); assertTrue(p == null || p.none { "INTERNET" in it })
         RuntimeEnvironment.setQualifiers("+night"); root = s.onCreateInputView(); kb = all(root).first { it is KeyboardView } as KeyboardView; open(plain); shot("10_dark")
         Prefs(s).keyPower = 5; Prefs(s).ahead = 10; Prefs(s).flickSensitivity = 5
-        val act = Robolectric.buildActivity(SettingsActivity::class.java).setup().get(); root = act.window.decorView
-        for ((id, min, value) in listOf(Triple("flickSensitivity", 1, 5), Triple("keyPower", 0, 5), Triple("ahead", 0, 10))) {
-            val slider = all(root).first { it.tag == id } as android.widget.SeekBar
-            assertEquals(min, slider.min); assertEquals(10, slider.max); assertEquals(value, slider.progress)
-            assertEquals("$value / 10", (all(root).first { it.tag == "$id-value" } as android.widget.TextView).text.toString())
-        }
-        assertTrue(all(root).any { it.tag == "height" && it is android.widget.SeekBar })
-        assertTrue(all(root).any { it.tag == "wide" && it is android.widget.SeekBar })
-        shot("11_settings")
+        fun settings(page: String? = null) = Robolectric.buildActivity(SettingsActivity::class.java, android.content.Intent().apply { if (page != null) putExtra("page", page) }).setup().get().also { root = it.window.decorView }
+        fun shows(t: String) = all(root).any { it is android.widget.TextView && t in it.text.toString() }
+        for (night in listOf("+night", "+notnight")) { RuntimeEnvironment.setQualifiers(night)
+            for (g in listOf(null, "touch", "convert", "layout", "look", "learn", "stats", "copy", "manage")) { settings(g); shot("11_${g ?: "home"}_${night.drop(1)}") } }
+        val home = settings(); assertTrue("最初の画面にはスイッチやつまみを置かない", all(root).none { it is android.widget.Switch || it is android.widget.SeekBar }); assertTrue(shows("フリック感度 5・押し間違い補正 5")); assertTrue(shows("文章の先読み 10"))
+        all(root).first { it.tag == "go-touch" }.performClick(); assertEquals("touch", shadowOf(home).nextStartedActivity.getStringExtra("page"))
+        fun bar(id: String, min: Int, value: Int) { val b = all(root).first { it.tag == id } as android.widget.SeekBar; assertEquals(min, b.min); assertEquals(10, b.max); assertEquals(value, b.progress); assertEquals("$value / 10", (all(root).first { it.tag == "$id-value" } as android.widget.TextView).text.toString()); assertTrue((all(root).first { it.tag == "$id-effect" } as android.widget.TextView).text.isNotEmpty()) }
+        val touchPage = settings("touch"); bar("flickSensitivity", 1, 5); bar("keyPower", 0, 5); assertTrue(all(root).any { it is EditText })
+        all(root).first { it.tag == "title" }.performClick(); assertTrue("戻る", touchPage.isFinishing)
+        settings("convert"); bar("ahead", 0, 10); assertTrue("例が出る", shows("この端末でかかった時間"))
+        (all(root).first { it is android.widget.Switch && it.text.contains("漢字") } as android.widget.Switch).performClick(); assertEquals(false, Prefs(s).enterKanji); Prefs(s).enterKanji = true
+        settings("look"); assertTrue(all(root).any { it.tag == "height" } && all(root).any { it.tag == "wide" }); all(root).first { it.tag == "pick-left" }.performClick(); assertEquals("left", Prefs(s).hand); Prefs(s).hand = "both"
+        settings("layout"); all(root).first { it.tag == "pick-romaji" }.performClick(); assertTrue(Prefs(s).qwertyJa); Prefs(s).qwertyJa = false
     }
 }
