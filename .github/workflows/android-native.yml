@@ -43,7 +43,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: native-host, path: /tmp/n2 }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.14.3' }
+        with: { gradle-version: '8.14.3', cache-read-only: false }
       - name: Build and test
         working-directory: android
         run: |
