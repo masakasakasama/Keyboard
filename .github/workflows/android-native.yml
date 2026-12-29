@@ -4,6 +4,8 @@ on:
     branches: ['claude/mozc-keyboard-android']
 permissions:
   contents: read
+# 1つずつ順に行う（同時に終わって、古い版が新しい版を上書きするのを防ぐ）
+concurrency: { group: android, cancel-in-progress: false }
 jobs:
   native:
     strategy: { matrix: { kind: [android, host] } }
@@ -79,6 +81,8 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           V=$(git rev-list --count HEAD); mkdir -p pub
+          rm -rf old; gh release download yubi -p version.txt -D old || true; O=$(cut -d' ' -f1 old/version.txt 2>/dev/null || echo 0)
+          if [ "${O:-0}" -gt "$V" ]; then echo "もっと新しい版 $O が配られているので何もしない"; exit 0; fi
           cp app/build/outputs/apk/release/*.apk pub/yubi-keyboard.apk; cp updater/build/outputs/apk/release/*.apk pub/yubi-updater.apk
           echo "$V $(sha256sum pub/yubi-keyboard.apk | cut -d' ' -f1)" > pub/version.txt; cat pub/version.txt
           gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "指キーボード" --notes "指キーボードの配布欄。更新アプリがここを見ます。"
