@@ -37,6 +37,32 @@ object Romaji {
         return o.toString()
     }
 
+    private val rows = listOf("qwertyuiop", "asdfghjkl-", "zxcvbnm")
+    private val near = HashMap<Char, String>().apply {
+        for ((r, row) in rows.withIndex()) for ((i, c) in row.withIndex()) {
+            val o = StringBuilder()
+            row.getOrNull(i - 1)?.let(o::append); row.getOrNull(i + 1)?.let(o::append)
+            rows.getOrNull(r - 1)?.let { u -> u.getOrNull(i)?.let(o::append); u.getOrNull(i + 1)?.let(o::append) }
+            rows.getOrNull(r + 1)?.let { d -> d.getOrNull(i - 1)?.let(o::append); d.getOrNull(i)?.let(o::append) }
+            put(c, o.toString())
+        }
+    }
+
+    /** 英字を1か所打ち間違えたとみなした直し案。かな と 間違いの起きにくさ を並べる。どれが自然かはエンジンが選ぶ */
+    fun fixes(raw: String): List<String> {
+        if (raw.length !in 5..40) return emptyList()
+        val best = LinkedHashMap<String, Float>()
+        fun put(s: String, cost: Float) { val k = finish(convert(s)); if (tail(k) == 0 && k.none { it in 'a'..'z' } && cost < (best[k] ?: 99f)) best[k] = cost }
+        for (i in raw.indices) {
+            val a = raw.substring(0, i); val b = raw.substring(i + 1)
+            for (c in near[raw[i]] ?: "") put(a + c + b, 4f)
+            if (i > 0) put(a + b, if (raw[i] == raw[i - 1]) 5f else 8f)
+            if (i + 1 < raw.length && raw[i] != raw[i + 1]) put(a + raw[i + 1] + raw[i] + raw.substring(i + 2), 7f)
+            if (i > 0) for (c in "aiueonkstrhmygdbzpjw-") put(a + c + raw.substring(i), 8f)
+        }
+        return best.flatMap { listOf(it.key, it.value.toString()) }
+    }
+
     /** 変換や確定の直前に、最後に残った n を「ん」にする */
     fun finish(s: String) = if (s.endsWith("n")) s.dropLast(1) + "ん" else s
 

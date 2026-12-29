@@ -77,7 +77,14 @@ class ScreenTest {
         hold("e", 130f, "5c"); println("長押し: $text"); assertTrue(text, text.endsWith("è")); tap("back")
         hold("h", 0f, "5d"); assertTrue(text, text.endsWith("("))
         tap("shift"); tap("shift"); tap("a"); tap("b"); assertTrue(text, text.endsWith("AB")); tap("shift"); tap("c"); assertTrue(text, text.endsWith("ABc")); shot("5e")
-        tap("sym"); shot("6_symbol"); tap("1"); tap("abc"); tap("abc")
+        tap("sym"); shot("6_symbol"); tap("1"); tap("more"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
+        // 絵文字
+        tap("emoji"); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)
+        // 横幅をせばめる
+        Prefs(s).wide = 70; kb.place(); shot("18_narrow"); Prefs(s).wide = 100; kb.place()
+        tap("abc"); tap("abc")
+        // 日本語から開いた記号は全角。数字の後の「：」だけは時刻なので半角
+        tap("sym"); shot("6_symbol_ja"); tap("？"); assertTrue(text, text.endsWith("？")); tap("："); assertTrue(text, text.endsWith("：")); tap("1"); tap("："); assertTrue(text, text.endsWith("1:")); tap("more"); shot("6_symbol2_ja"); tap("『"); assertTrue(text, text.endsWith("『")); tap("abc")
         Prefs(s).qwertyJa = true; open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
         Prefs(s).qwertyJa = false
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
@@ -95,7 +102,15 @@ class ScreenTest {
         org.junit.Assert.assertArrayEquals(png, clips.file(image).readBytes())
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); card(clips.items[1].id).performClick(); assertEquals("東京都千代田区1-1", text)
         s.sent = null; s.info.contentMimeTypes = null; all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); card(image.id).performClick(); assertEquals(null, s.sent); assertEquals("app.mozckbd.clips", cm.primaryClip!!.getItemAt(0).uri.authority)
-        // 「残さない」モード：学習もコピーの履歴も増えない
+        // 種類が書かれていない画像も、中身を見て入れる（Galaxy のスクショなど）。読めないときは理由を出す
+        val pic2 = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFCC7799.toInt()) }; val png2 = java.io.ByteArrayOutputStream().also { pic2.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val pu2 = android.net.Uri.parse("content://com.example.shot/9"); shadowOf(s.contentResolver).registerInputStream(pu2, png2.inputStream())
+        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("text/uri-list")), android.content.ClipData.Item(pu2))); waitFor { clips.items.size == 3 && clips.items[0].isImage }
+        clips.remove(clips.items[0]); waitFor { clips.items.size == 2 }
+        shadowOf(s.contentResolver).registerInputStreamSupplier(android.net.Uri.parse("content://com.example.shot/10")) { throw SecurityException("no") }
+        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://com.example.shot/10")))); waitFor { clips.problem != null }
+        all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); shot("16_clip_problem"); all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle()
+        // シークレット：学習もコピーの履歴も増えない
         s.info.contentMimeTypes = arrayOf("image/*"); open(plain); kb.saveTouches(); val t0 = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }
         fun quiet() { all(root).first { it.tag == "quiet" }.performClick(); idle() }
         quiet(); assertTrue(Prefs(s).quiet); shot("14_quiet"); tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("space"); shot("15_quiet_typing"); tap("enter")

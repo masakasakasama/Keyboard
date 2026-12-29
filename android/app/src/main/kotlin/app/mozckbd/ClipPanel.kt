@@ -13,7 +13,7 @@ import android.widget.TextView
 
 /** コピーしたものの一覧。押すと貼り付け、長押しで1つ消す。 */
 @SuppressLint("ViewConstructor")
-class ClipPanel(c: Context, private val clips: Clips, private val paste: (Clips.Item) -> Unit) : ScrollView(c) {
+class ClipPanel(c: Context, private val clips: Clips, private val paste: (Clips.Item) -> Unit, private val secretOff: () -> Unit, private val shotsOn: () -> Unit) : ScrollView(c) {
     private val pal = Palette(c); private val dp = resources.displayMetrics.density
     private val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private var sure = false
@@ -34,11 +34,21 @@ class ClipPanel(c: Context, private val clips: Clips, private val paste: (Clips.
             addView(label("押すと貼り付け・長押しで消す", 12f, pal.sub), LinearLayout.LayoutParams(0, -2, 1f))
             if (clips.items.isNotEmpty()) addView(label(if (sure) "本当に全部消す" else "全部消す", 13f, pal.accent).apply { setOnClickListener { if (sure) clips.clear() else { sure = true; fill() } } })
         })
+        // 記録が止まっている理由と、その場で直すボタン
+        if (clips.secret) box.addView(notice("シークレット中なので、コピーもスクショも記録していません。", "終了する") { secretOff(); fill() })
+        else if (!clips.shotsOn) box.addView(notice("スクショはまだ記録していません。", "オンにする") { shotsOn() })
+        clips.problem?.let { box.addView(notice(it, "写真を許可") { shotsOn() }) }
         if (clips.items.isEmpty()) box.addView(label("まだ何もありません。文字や画像をコピーすると、ここに残ります。", 14f))
         for (pair in clips.items.chunked(2)) box.addView(LinearLayout(context).apply {
             for (i in pair) addView(card(i), LinearLayout.LayoutParams(0, (78 * dp).toInt(), 1f).apply { setMargins(m, m, m, m) })
             if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(m, m, m, m) })
         })
+    }
+
+    private fun notice(s: String, button: String, f: () -> Unit) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL; background = round(pal.func)
+        addView(label(s, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        addView(label(button, 14f, pal.accent).apply { tag = "notice"; setTypeface(typeface, android.graphics.Typeface.BOLD); setOnClickListener { f() } })
     }
 
     private fun card(i: Clips.Item): View {

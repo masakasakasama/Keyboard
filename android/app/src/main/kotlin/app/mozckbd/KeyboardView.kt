@@ -43,7 +43,9 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     }
 
     var layout = Layout.KANA
-        set(v) { if (field != v) { flush(); field = v; keys = build(v); place(); prev.clear() }; invalidate() }
+        set(v) { if (field != v) { flush(); field = v; page = 0; keys = build(v); place(); prev.clear() }; invalidate() }
+    var jaSymbols = false                                       // 記号の画面を日本語から開いた
+    private var page = 0                                        // 記号の画面の1枚目・2枚目
     var shift = 0; set(v) { field = v; invalidate() }          // 0 なし / 1 次の1字 / 2 固定
     var enterLabel = "↵"; set(v) { field = v; invalidate() }
     var spaceLabel = "空白"; set(v) { field = v; invalidate() }
@@ -69,7 +71,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             f("sym", "☆123", 0f, 0), k("あ", 1f, 0, "あいうえお"), k("か", 2f, 0, "かきくけこ"), k("さ", 3f, 0, "さしすせそ"), f("back", "⌫", 4f, 0, repeat = true),
             f("left", "◀", 0f, 1, repeat = true), k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"), f("right", "▶", 4f, 1, repeat = true),
             f("abc", "ABC", 0f, 2), k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"), f("space", "空白", 4f, 2),
-            f("settings", "⚙", 0f, 3), Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。?!", 3f, 3, chars = listOf("、", "。", "？", "！", "…")), f("enter", "↵", 4f, 3),
+            f("settings", "⚙", 0f, 3), Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。？！", 3f, 3, chars = listOf("、", "。", "？", "！", "…")), f("enter", "↵", 4f, 3),
         )
         Layout.ROMAJI, Layout.ENGLISH -> {
             val ja = l == Layout.ROMAJI
@@ -80,8 +82,14 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 Key(",", if (ja) "、" else ",", 2.8f, 3, chars = listOf(if (ja) "、" else ","), alts = if (ja) emptyList() else listOf("'", "\"", "-", ";")) + f("space", "空白", 3.8f, 3, 3.4f) +
                 Key(".", if (ja) "。" else ".", 7.2f, 3, chars = listOf(if (ja) "。" else "."), alts = if (ja) emptyList() else listOf("?", "!", ":", "…")) + f("enter", "↵", 8.2f, 3, 1.8f)).map { if (ja) Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) else it }
         }
-        Layout.SYMBOL -> row("1234567890", 0, 0f) + row("@#¥_&-+()/", 1, 0f) + row("*\"':;!?~", 2, 0f) + f("back", "⌫", 8f, 2, 2f, true) +
-            f("abc", "戻る", 0f, 3, 2f) + row("%=", 3, 2f) + f("space", "空白", 4f, 3, 2f) + row(".,", 3, 6f) + f("enter", "↵", 8f, 3, 2f)
+        // よく使う記号を1枚目に、残りを2枚目に。日本語から開いたときは、？ ！ などを全角にする（半角の ? は出さない）
+        Layout.SYMBOL -> row("1234567890", 0, 0f) + (when {
+            jaSymbols && page == 0 -> row("-/：@（）「」¥%", 1, 0f) + row("。、？！・….", 2, 1.5f)
+            jaSymbols -> row("［］#&_*+=＜＞", 1, 0f) + row("；～『』【】※", 2, 1.5f)
+            page == 0 -> row("-/:;()¥%@\"", 1, 0f) + row(".,?!'_~", 2, 1.5f)
+            else -> row("[]{}#&^*+=", 1, 0f) + row("\\|<>$€°", 2, 1.5f)
+        }) + f("more", if (page == 0) "他の記号" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
+            f("abc", "戻る", 0f, 3, 2f) + f("emoji", "😀", 2f, 3, 1.5f) + f("space", "空白", 3.5f, 3, 4.5f) + f("enter", "↵", 8f, 3, 2f)
     }
     private fun k(id: String, col: Float, r: Int, s: String) = Key(id, id, col, r, chars = s.map { it.toString() })
     private fun f(id: String, label: String, col: Float, r: Int, w: Float = 1f, repeat: Boolean = false) = Key(id, label, col, r, w, act = id, repeat = repeat)
@@ -95,8 +103,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     fun place() {
         if (width == 0) return
         val cols = if (layout == Layout.KANA) 5f else 10f
-        val one = prefs.hand != "both"; val w = width * if (one) .84f else 1f
-        val x0 = if (prefs.hand == "right") width - w else 0f
+        val one = prefs.hand != "both"; val w = width * prefs.wide / 100f * if (one) .84f else 1f
+        val x0 = when (prefs.hand) { "right" -> width - w; "left" -> 0f; else -> (width - w) / 2 }
         val u = (w - 6 * dp) / cols; val rh = (height - 8 * dp) / 4
         for (k in keys) k.rect.set(x0 + 3 * dp + k.col * u, 4 * dp + k.row * rh, x0 + 3 * dp + (k.col + k.w) * u, 4 * dp + (k.row + 1) * rh)
         invalidate()
@@ -152,14 +160,14 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         return models.getOrPut(prefs.hand + "." + layout.kind) { TouchModel().apply { load(prefs.touch(prefs.hand, layout.kind)) } }
     }
     private fun prior(): ((String) -> Float)? {
-        if (!prefs.smartKeys || secret || layout == Layout.SYMBOL) return null
+        if (prefs.keyPower == 0 || secret || layout == Layout.SYMBOL) return null
         return priors.getOrPut(layout) { KeyPrior(context.assets.open(layout.kind + ".tsv").bufferedReader().readLines().asSequence()) }.after(prev)
     }
 
     /** 画面の座標から、どのキーを押したことにするかを決める */
     fun hit(x: Float, y: Float): Key {
         val t = keys.map { TouchModel.Target(it.id, it.rect.centerX(), it.rect.centerY(), it.rect.width(), it.rect.height(), it.act == null || it.act == "mod") }
-        val r = model().resolve(x, y, t, prior(), prefs.personal && !secret)
+        val r = model().resolve(x, y, t, prior(), prefs.personal && !secret, prefs.keyPower)
         return keys[t.indexOf(r)].also { if (!secret && !quiet && layout != Layout.SYMBOL) model().typed(r, x, y) }
     }
 
@@ -199,7 +207,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var shiftAt = 0L
     private fun fire(k: Key, dir: Int, x: Float = 0f, y: Float = 0f) {
         if (k.act != null) {
-            when (k.act) { "back" -> { if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "shift" -> {  // 1回で次の1字、すばやく2回で固定
+            when (k.act) { "back" -> { if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "more" -> { page = 1 - page; keys = build(layout); place(); return }; "shift" -> {  // 1回で次の1字、すばやく2回で固定
                     val t = SystemClock.uptimeMillis(); shift = if (shift == 2) 0 else if (t - shiftAt < 350) 2 else 1 - shift; shiftAt = t; return
                 }; else -> prev.clear() }
             listener.onAction(k.act)
@@ -227,7 +235,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         private val ALTS = mapOf('q' to "1", 'w' to "2", 'e' to "3èéêë", 'r' to "4", 't' to "5", 'y' to "6ÿ", 'u' to "7ùúûü", 'i' to "8ìíîï", 'o' to "9òóôöø", 'p' to "0",
             'a' to "@àáâäãå", 's' to "#ß", 'd' to "$", 'f' to "&", 'g' to "*", 'h' to "(", 'j' to ")", 'k' to "'", 'l' to "\"",
             'z' to "%", 'x' to "-", 'c' to "+ç", 'v' to "=", 'b' to "/", 'n' to ";ñ", 'm' to ":",
-            '¥' to "$€£", '-' to "–—", '/' to "\\|", '(' to "[{<", ')' to "]}>", '"' to "“”", '\'' to "‘’`", '~' to "^°", '*' to "×÷", '?' to "¿？", '!' to "¡！")
+            '¥' to "$€£", '-' to "–—", '/' to "\\|", '(' to "[{<", ')' to "]}>", '"' to "“”", '\'' to "‘’`", '~' to "^°", '*' to "×÷", '?' to "¿？", '!' to "¡！", '～' to "〜…", '：' to ":；", '；' to "・※", '「' to "『【［", '」' to "』】］", '・' to "※●■★", '。' to ".", '、' to ",", '%' to "％‰", '@' to "＠", '.' to "…", ',' to "、", '※' to "→←↑↓", '&' to "＆", '=' to "≠≒", '+' to "±", '（' to "｛〈《", '）' to "｝〉》")
     }
     /** 画面テスト用：キーの中心 */
     fun center(id: String) = keys.first { it.id == id }.rect.let { it.centerX() to it.centerY() }

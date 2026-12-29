@@ -26,13 +26,13 @@ class TouchModel {
     /** 本人の指のずれ（キー幅・高さに対する割合） */
     fun shiftOf(id: String) = offset(id)
 
-    fun resolve(x: Float, y: Float, keys: List<Target>, prior: ((String) -> Float)?, personal: Boolean): Target {
+    fun resolve(x: Float, y: Float, keys: List<Target>, prior: ((String) -> Float)?, personal: Boolean, power: Int = 2): Target {
         // 削除や確定などのキーは、内側を押したらそのまま使う
         keys.firstOrNull { !it.learn && abs(x - it.x) < it.w * .42f && abs(y - it.y) < it.h * .42f }?.let { return it }
         return keys.maxBy { k ->
             val (ox, oy) = if (k.learn && personal) offset(k.id) else 0f to 0f
             val dx = (x - k.x) / k.w - ox; val dy = (y - k.y) / k.h - oy
-            -(dx * dx + dy * dy) + if (k.learn && prior != null) (GAIN * prior(k.id)).coerceIn(-MAX_BIAS, MAX_BIAS) else 0f
+            -(dx * dx + dy * dy) + if (k.learn && prior != null) (GAIN[power] * prior(k.id)).coerceIn(-MAX_BIAS[power], MAX_BIAS[power]) else 0f
         }
     }
 
@@ -63,8 +63,9 @@ class TouchModel {
         const val MAX_OFFSET = .42f
         const val PRIOR = 15f
         const val MEMORY = 200f
-        const val GAIN = .05f
-        const val MAX_BIAS = .15f  // 隣どうしの境目が動くのは、最大でキー幅の15%
+        // 強さ なし・小・中・大。隣どうしの境目が動くのは、最大でキー幅の 0・8・15・27%（効き目の試算は stage1/eval/sim_touch.py）
+        val GAIN = floatArrayOf(0f, .025f, .05f, .09f)
+        val MAX_BIAS = floatArrayOf(0f, .08f, .15f, .27f)
     }
 }
 

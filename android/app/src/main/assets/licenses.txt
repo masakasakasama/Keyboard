@@ -280,7 +280,7 @@ https://creativecommons.org/licenses/by-sa/4.0/
 - Taskmaster（上に記載）  CC BY 4.0
 
 ■ 最近の言葉の辞書（変換用の辞書の一部）
-日本語版ウィキペディア（2026年12月1日時点）の見出し語・読み・転送を集計・加工して作りました。この部分は CC BY-SA 4.0 で提供します。
+日本語版ウィキペディア（2026年12月1日時点）の見出し語・読み・転送・元のつづりを集計・加工して、日本語の辞書と、英語の単語データの外国の名前を作りました。この部分は CC BY-SA 4.0 で提供します。
 ウィキペディアの執筆者  https://ja.wikipedia.org/  https://creativecommons.org/licenses/by-sa/4.0/
 言葉の選び方と並びには、Wikimedia の閲覧数（CC0）を使いました。
 
@@ -288,3 +288,28 @@ https://creativecommons.org/licenses/by-sa/4.0/
 https://github.com/soichi11208/Zinna-IME
 Copyright 2026 zinna-IME soichi1208tenko
 配布元の LICENSE は Unlicense または MIT-0、README と NOTICE は Apache License 2.0 と記載しています。
+
+----------------------------------------
+絵文字の一覧
+unicode-emoji-json 0.9.0
+The MIT License (MIT)
+
+Copyright (c) 2019 Mu-An Chiou
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

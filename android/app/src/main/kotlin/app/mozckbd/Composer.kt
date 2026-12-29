@@ -21,6 +21,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var cands: List<String> = emptyList(); private set
     var romaji = false
     private var context = ""
+    private var raw = ""  // ローマ字入力で実際に打った英字。わからなくなったら空
     private var fixed: String? = null  // 1番目の候補が打ち間違いの直し案なら、その読み
     private var typed: String? = null  // 直した読みで変換している間、打ったままの文字を取っておく
     val active get() = comp.isNotEmpty()
@@ -34,7 +35,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun input(s: String) {
         if (converting) submit()
         if (!active) context = ed.before(60)
+        raw = if (romaji && post.isEmpty() && (pre.isEmpty() || raw.isNotEmpty())) (if (pre.isEmpty()) s else raw + s) else ""
         pre = if (romaji) Romaji.convert(pre + s) else pre + s
+        if (raw.isNotEmpty() && Romaji.convert(raw) != pre) raw = ""
         refresh()
     }
 
@@ -42,7 +45,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         converting = false; fixed = null; typed = null
         val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
-        else { Mozc.eval("fix", if (romaji) "0" else "1"); Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
+        else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
         onChange()
     }
@@ -123,7 +126,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     fun backspace(): Boolean {
         if (!active) { if (cands.isNotEmpty()) reset(); return false }
-        if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1) } else typed?.let { comp = it }
+        if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1); while (raw.isNotEmpty() && Romaji.convert(raw) != pre) raw = raw.dropLast(1) } else typed?.let { comp = it }
         refresh()
         if (!active) onChange()
         return true

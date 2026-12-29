@@ -44,6 +44,15 @@ std::string Q(const std::string& s) {
   return r + "\"";
 }
 
+// 半角の ? を含む候補（全角のものが別に出る）。! は Yahoo! のように英字の後なら残す
+bool HalfMark(const std::string& s) {
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '?') return true;
+    if (s[i] == '!' && !(i && isalnum(static_cast<unsigned char>(s[i - 1])))) return true;
+  }
+  return false;
+}
+
 std::vector<std::string> Chars(const std::string& s) {
   std::vector<std::string> v;
   for (size_t i = 0; i < s.size();) {
@@ -136,6 +145,12 @@ struct Bridge::Impl {
     config.set_use_typing_correction(true);
     config.set_incognito_mode(incognito);
     config.clear_character_form_rules();  // 英字と数字は半角を先に出す
+    for (const char* g : {"?!", "(){}[]", ":;", "~"}) {  // 記号は全角
+      auto* r = config.add_character_form_rules();
+      r->set_group(g);
+      r->set_preedit_character_form(mozc::config::Config::FULL_WIDTH);
+      r->set_conversion_character_form(mozc::config::Config::FULL_WIDTH);
+    }
     for (const char* g : {"A", "0"}) {
       auto* r = config.add_character_form_rules();
       r->set_group(g);
@@ -174,6 +189,7 @@ struct Bridge::Impl {
     int n = 0;
     for (const auto& c : o.all_candidate_words().candidates()) {
       if (n >= limit) break;
+      if (HalfMark(c.value())) continue;
       if (n++) s += ",";
       s += Q(c.value());
     }
@@ -187,7 +203,7 @@ struct Bridge::Impl {
         std::string typed; float id = 0;
         for (const auto& g : o.preedit().segment()) typed += g.key();
         fixed = false;
-        for (const auto& h : fix->Fix(typed, &id)) fixed |= h.s == c.key();
+        for (const auto& h : fix->Best(typed, &id)) fixed |= h.s == c.key();
       }
       if (fixed) s += ",\"fixed\":" + Q(c.key());
     }
@@ -238,8 +254,16 @@ std::string Bridge::Eval(const std::string& line) {
   if (f[0] == "fixdata") {  // かなの打ち間違いを直すための表を読む
     return m.fix->LoadTable(arg) ? "{}" : "{\"error\":\"load\"}";
   }
-  if (f[0] == "fix") {  // 打ち間違いの直し案を出すか（ローマ字入力では出さない）
+  if (f[0] == "fix") {  // 打ち間違いの直し案を出すか
     m.fix->on = arg == "1";
+    m.fix->roman = false;
+    return "{}";
+  }
+  if (f[0] == "roman") {  // ローマ字入力の直し案: かな,重さ をタブ区切りで
+    std::vector<std::pair<std::string, float>> v;
+    for (size_t i = 1; i + 1 < f.size(); i += 2) v.emplace_back(f[i], atof(f[i + 1].c_str()));
+    m.fix->SetRoman(std::move(v));
+    m.fix->on = m.fix->roman = true;
     return "{}";
   }
   if (f[0] == "fixp") {  // 調整用

@@ -11,6 +11,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -37,16 +39,17 @@ class SettingsActivity : Activity() {
         sw("日本語をローマ字（QWERTY）で打つ", prefs.qwertyJa) { prefs.qwertyJa = it }
         sw("英語の打ち間違いを、空白を押したときに自動で直す", prefs.enFix) { prefs.enFix = it }
         sw("キーを押したときに振動する", prefs.haptic) { prefs.haptic = it }
-        note("キーの高さ")
-        box.addView(SeekBar(this).apply { min = 44; max = 70; progress = prefs.height; setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) prefs.height = v }
-            override fun onStartTrackingTouch(s: SeekBar) {}
-            override fun onStopTrackingTouch(s: SeekBar) {}
-        }) })
+        note("キーの高さ"); bar(44, 70, prefs.height) { prefs.height = it }
+        note("キーボードの横幅（左がせまい）"); bar(60, 100, prefs.wide) { prefs.wide = it }
 
         head("指に合わせる")
         note("キーの見た目は変えずに、反応する範囲だけを動かします。右手・左手・両手で別々に覚えます。")
-        sw("次に来やすいキーを押しやすくする", prefs.smartKeys) { prefs.smartKeys = it }
+        note("次に来やすいキーを押しやすくする強さ")
+        box.addView(RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL
+            listOf("なし", "小", "中", "大").forEachIndexed { i, n -> addView(RadioButton(context).apply { text = n; id = 100 + i; textSize = 16f; minHeight = (48 * dp).toInt() }, RadioGroup.LayoutParams(0, -2, 1f)) }
+            check(100 + prefs.keyPower); setOnCheckedChangeListener { _, id -> prefs.keyPower = id - 100 }
+        })
+        note("大きいほど隣のキーを押しにくくなり、珍しい言葉では外しやすくなります。境目が動くのは最大でキー幅の 小8%・中15%・大27% です。")
         sw("自分の指のずれに合わせる", prefs.personal) { prefs.personal = it }
         for ((id, n) in listOf("both" to "両手", "right" to "右手", "left" to "左手")) btn("指のずれの学習を消す（$n）") { ask("$n の指のずれの学習を消しますか？") { prefs.clearTouch(id) } }
 
@@ -59,10 +62,12 @@ class SettingsActivity : Activity() {
         sw("コピーの履歴を残す", prefs.clips) { prefs.clips = it }
         shots = sw("スクリーンショットも履歴に入れる", prefs.shots && Clips.allowed(this)) { on ->
             prefs.shots = on
-            if (on) { if (prefs.lastShot == 0L) prefs.lastShot = System.currentTimeMillis() / 1000; if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
+            if (on) { prefs.lastShot = maxOf(prefs.lastShot, System.currentTimeMillis() / 1000 - 86400); if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
         }
-        note("スクリーンショットがコピーの履歴に入らないときだけオンにしてください。写真を見る許可が必要です（「すべて許可」を選びます）。見るのはスクリーンショットのフォルダだけです。")
+        note("オンにする前の1日分と、その後に撮ったスクリーンショットが入ります。写真を見る許可が必要です（「すべて許可」を選びます。「選択した写真」では入りません）。見るのはスクリーンショットのフォルダだけです。")
         btn("コピーの履歴を全部消す") { ask("コピーの履歴を全部消しますか？") { Clips.get(this).clear() } }
+
+        if (intent.getBooleanExtra("shots", false)) shots?.let { it.isChecked = true }
 
         head("使っているもの")
         note("版：" + packageManager.getPackageInfo(packageName, 0).versionName + "（更新は別アプリ「指キーボードの更新」で行います）")
@@ -73,6 +78,11 @@ class SettingsActivity : Activity() {
         if (!Clips.allowed(this)) { shots?.isChecked = false; Toast.makeText(this, "許可がないため、オフにしました", Toast.LENGTH_SHORT).show() }
     }
     private fun head(s: String) = box.addView(TextView(this).apply { text = s; textSize = 18f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, (26 * dp).toInt(), 0, (6 * dp).toInt()) })
+    private fun bar(lo: Int, hi: Int, v: Int, f: (Int) -> Unit) = box.addView(SeekBar(this).apply { min = lo; max = hi; progress = v; setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) f(v) }
+        override fun onStartTrackingTouch(s: SeekBar) {}
+        override fun onStopTrackingTouch(s: SeekBar) {}
+    }) }, LinearLayout.LayoutParams(-1, (44 * dp).toInt()))
     private fun note(s: String) = box.addView(TextView(this).apply { text = s; textSize = 14f; setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt()) })
     private fun btn(s: String, f: () -> Unit) = box.addView(Button(this).apply { text = s; isAllCaps = false; setOnClickListener { f() } })
     @Suppress("DEPRECATION")

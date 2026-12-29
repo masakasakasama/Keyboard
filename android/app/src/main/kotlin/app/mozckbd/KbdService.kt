@@ -30,11 +30,12 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private lateinit var en: EnglishComposer
     private var kb: KeyboardView? = null
     private var bar: CandidateBar? = null
-    private var panel: ClipPanel? = null
+    private var panel: ClipPanel? = null; private var emoji: EmojiPanel? = null
     private lateinit var clips: Clips
     private var pasted = ""                // 「さっきコピーしたもの」を、貼り付けたら出さないようにする
     private var secret = false
     private var lastEdit = 0L
+    private var plainKeys = false        // 数字・URLなどの欄。記号は半角のまま
     private var english = false          // 記号から戻るときに使う
     private var noLearn = false
     private var compFrom = -1            // 打っている途中の文字の始まりの位置
@@ -60,12 +61,15 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
         val b = CandidateBar(this, { if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
-            { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
+            { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
-                Toast.makeText(this, if (prefs.quiet) "学習もコピーの履歴も残しません" else "学習とコピーの履歴を残します", Toast.LENGTH_SHORT).show()
-            }); bar = b
-        val cp = ClipPanel(this, clips, ::paste); panel = cp
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
+                Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
+            }, ::openEmoji); bar = b
+        val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }); emoji = ep
+        val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }; panel = cp
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
         return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
@@ -83,7 +87,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         applyQuiet()
         if (!restarting) { comp.reset(); en.reset() }
         val k = kb ?: return
-        panel?.close(); clips.scan()
+        panel?.close(); emoji?.close(); clips.catchUp(); clips.scan()
         k.startField(); k.requestLayout()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
@@ -91,6 +95,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val uri = cls == InputType.TYPE_CLASS_TEXT && v == InputType.TYPE_TEXT_VARIATION_URI
         en.plain = latin && !uri || cls != InputType.TYPE_CLASS_TEXT
         en.noFix = uri || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        plainKeys = numeric || latin
         if (!restarting) { english = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         render()
@@ -121,11 +126,11 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private var fieldQuiet = false
-    /** パスワード欄など、または「残さない」モードのときは、変換・英単語・指のずれのどれも覚えない */
+    /** パスワード欄など、またはシークレットのときは、変換・英単語・指のずれのどれも覚えない */
     private fun applyQuiet() {
         val q = fieldQuiet || prefs.quiet
         if (q != noLearn) { noLearn = q; Mozc.eval("private", if (q) "1" else "0") }
@@ -167,7 +172,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         when (kb?.layout) {
             Layout.KANA, Layout.ROMAJI -> comp.input(s)
             Layout.ENGLISH -> { en.input(s, x, y); autoShift() }
-            else -> comp.direct(s)
+            // 時刻（10:30）のときは半角の : にする
+            else -> comp.direct(if (s == "：" && before(1).lastOrNull()?.let { it in '0'..'9' } == true) ":" else s)
         }
     }
 
@@ -192,9 +198,11 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "mod" -> comp.modify()
             "sym" -> { comp.submit(); go(Layout.SYMBOL) }
             "abc" -> { comp.submit(); if (kb?.layout != Layout.SYMBOL) english = !english; go(base()) }
+            "emoji" -> openEmoji()
             "settings" -> { comp.submit(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
+    private fun openEmoji() { comp.submit(); en.finish(); emoji?.let { if (it.visibility == View.VISIBLE) it.close() else { panel?.close(); it.open() } } }
     private fun key(c: Int) = sendDownUpKeyEvents(c)
     private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (!secret && (currentInputConnection?.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) ?: 0) != 0) 1 else 0 }
 

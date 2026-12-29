@@ -7,6 +7,8 @@
 | jsut-label（JSUT basic5000） | 日本語の調整 100問・最終評価 200問 | CC BY-SA 3.0 / 4.0、CC BY 2.0 |
 | 日本語ウェブコーパス2010 形態素N-gram（頻度1000以上） | 予測用の言い回し・次の語の表 | 公式ページに「利用条件: 特にありません．二次配布も自由です．」と記載（https://www.s-yata.jp/corpus/nwc2010/ngrams/ の本文で 2026-12-29 に確認） |
 | 日本語版ウィキペディア 2026-12-01（見出し・読み・転送） | 最近の言葉の辞書（`phrases/wiki.txt.gz`、CC BY-SA 4.0 で提供） | CC BY-SA 4.0 |
+| 同（全文データの書き出しにある、地名かどうかと元のつづり） | 地名の辞書と、英語の単語データに足した外国の名前 | CC BY-SA 4.0 |
+| unicode-emoji-json 0.9.0 | 絵文字の一覧（`assets/emoji.tsv`） | MIT（元は Unicode のデータ） |
 | Wikimedia 閲覧数（2026年の36時間分） | 上の言葉の選び方と出やすさ | CC0 |
 | 同 N-gram（頻度100以上） | 言葉どうしの結びつきの一覧（`phrases/colloc.txt.xz`） | 同上（同じ配布元・同じ利用条件） |
 | UD Japanese-GSD | 変換の比較用の問題を作るためだけに使用（アプリには入れない） | CC BY-SA 4.0（同梱の LICENSE.txt で確認） |

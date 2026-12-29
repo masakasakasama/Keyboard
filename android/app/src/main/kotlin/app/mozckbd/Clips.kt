@@ -46,30 +46,59 @@ class Clips private constructor(private val c: Context) {
     fun file(i: Item) = File(dir, i.id)
     fun uri(i: Item): Uri = Uri.parse("content://$AUTHORITY/${i.id}")
 
+    /** キーボードが動いていない間にコピーされたものを、開いたときに入れる */
+    fun catchUp() { if (prefs.clips && !prefs.quiet) { val t = try { cm.primaryClipDescription?.timestamp ?: 0L } catch (e: Exception) { 0L }; if (t > prefs.lastClip) grab() } }
+
     /** 今クリップボードにあるものを履歴に入れる */
     private fun grab() {
         val clip = try { cm.primaryClip } catch (e: Exception) { null } ?: return
+        prefs.lastClip = maxOf(prefs.lastClip, clip.description.timestamp); problem = null
         // パスワード管理アプリなどが「見せないで」と印を付けたものは残さない
         if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
-        val it = if (clip.itemCount > 0) clip.getItemAt(0) else return
-        val u = it.uri
-        if (u != null) {
-            if (u.authority == AUTHORITY) return
-            val mime = (0 until clip.description.mimeTypeCount).map { n -> clip.description.getMimeType(n) }.firstOrNull { m -> m.startsWith("image/") && m != "image/*" }
-                ?: try { c.contentResolver.getType(u) } catch (e: Exception) { null }
-            if (mime?.startsWith("image/") == true) { worker.execute { try { c.contentResolver.openInputStream(u)?.use { s -> image(s, mime) } } catch (e: Exception) {} }; return }
+        val all = List(clip.itemCount) { clip.getItemAt(it) }
+        val images = all.mapNotNull { it.uri ?: it.intent?.data }.filter { it.scheme == "content" || it.scheme == "file" || it.scheme == "android.resource" }
+        if (images.any { it.authority == AUTHORITY }) return
+        if (images.isNotEmpty()) {
+            val named = (0 until clip.description.mimeTypeCount).map { clip.description.getMimeType(it) }
+            worker.execute {
+                var got = false; var why: String? = null
+                // 種類が書かれていなくても、中身を見て画像なら入れる
+                for (u in images.take(10).reversed()) try {
+                    c.contentResolver.openInputStream(u)?.use { got = image(it) || got }
+                } catch (e: Exception) { why = e.javaClass.simpleName }
+                val looksImage = named.any { it.startsWith("image/") } || images.any { u -> try { c.contentResolver.getType(u)?.startsWith("image/") == true } catch (e: Exception) { false } }
+                problem = if (got || !looksImage) null else "コピーした画像を読めませんでした（${why ?: "中身なし"}）。"
+                main.post { onChange?.invoke() }
+                if (!got) all.firstOrNull()?.text?.let(::text)
+            }
+            return
         }
-        val t = it.text?.toString() ?: return
+        all.firstOrNull()?.let { it.text ?: it.htmlText?.let { h -> android.text.Html.fromHtml(h, 0) } }?.let(::text)
+    }
+    /** 画像を読めなかったときの理由。一覧に出す */
+    @Volatile var problem: String? = null; private set
+
+    private fun text(s: CharSequence) {
+        val t = s.toString()
         if (t.isNotBlank() && t.length <= 100_000) worker.execute { add(Item("t" + hash(t.toByteArray()), t, null, System.currentTimeMillis())) }
     }
 
     private fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).take(12).joinToString("") { "%02x".format(it) }
 
-    /** 画像は写しを取っておく。元が消えても貼り付けられる */
-    private fun image(s: InputStream, mime: String, time: Long = System.currentTimeMillis()) {
-        val b = s.readNBytes(MAX_IMAGE + 1); if (b.isEmpty() || b.size > MAX_IMAGE) return
-        val id = "i" + hash(b); File(dir, id).writeBytes(b)
-        add(Item(id, null, mime, time))
+    /** 画像は写しを取っておく。元が消えても貼り付けられる。大きすぎる写真は縮める。画像でなければ false */
+    private fun image(s: InputStream, time: Long = System.currentTimeMillis()): Boolean {
+        val tmp = File(dir, "new.tmp"); tmp.outputStream().use { s.copyTo(it) }
+        try {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(tmp.path, o)
+            var mime = o.outMimeType ?: return false
+            if (tmp.length() > MAX_IMAGE) {
+                o.inSampleSize = 2; while (maxOf(o.outWidth, o.outHeight) / o.inSampleSize > 4096) o.inSampleSize *= 2
+                o.inJustDecodeBounds = false; val b = BitmapFactory.decodeFile(tmp.path, o) ?: return false
+                tmp.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }; b.recycle(); mime = "image/jpeg"
+            }
+            val b = tmp.readBytes(); val id = "i" + hash(b); File(dir, id).writeBytes(b)
+            add(Item(id, null, mime, time)); return true
+        } finally { tmp.delete() }
     }
 
     @Synchronized private fun add(i: Item) {
@@ -94,8 +123,21 @@ class Clips private constructor(private val c: Context) {
     fun remove(i: Item) = worker.execute { synchronized(this) { save(items.filter { it.id != i.id }) } }
     fun clear() = worker.execute { synchronized(this) { save(emptyList()) } }
 
+    val secret get() = prefs.quiet
+    val shotsOn get() = prefs.clips && prefs.shots && allowed(c)
+    private var watching = false
+    /** キーボードを出したまま撮ったスクリーンショットも、すぐ入れる */
+    private fun watch() {
+        if (watching) return
+        watching = true
+        c.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, object : android.database.ContentObserver(main) {
+            private val run = Runnable { scan() }
+            override fun onChange(self: Boolean) { main.removeCallbacks(run); main.postDelayed(run, 700) }
+        })
+    }
+
     /** 許可されているときだけ、新しいスクリーンショットを履歴に入れる */
-    fun scan() { if (prefs.clips && prefs.shots && !prefs.quiet && allowed(c)) worker.execute { try { shots() } catch (e: Exception) {} } }
+    fun scan() { if (prefs.clips && prefs.shots && !prefs.quiet && allowed(c)) { watch(); worker.execute { try { shots() } catch (e: Exception) { problem = "スクショを読めませんでした（${e.javaClass.simpleName}）。"; main.post { onChange?.invoke() } } } } }
     private fun shots() {
         val from = prefs.lastShot
         c.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.MIME_TYPE),
@@ -104,7 +146,7 @@ class Clips private constructor(private val c: Context) {
             var n = 0
             while (q.moveToNext() && n++ < 10) {
                 val at = q.getLong(1)
-                c.contentResolver.openInputStream(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, q.getLong(0)))?.use { image(it, q.getString(2) ?: "image/png", at * 1000) }
+                c.contentResolver.openInputStream(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, q.getLong(0)))?.use { image(it, at * 1000) }
                 if (at > prefs.lastShot) prefs.lastShot = at
             }
         }

@@ -123,7 +123,6 @@ std::vector<KanaFix::Hyp> KanaFix::Fix(const std::string& typed, float* identity
     St r = s; r.lm += Cost(s.ctx, std::min<int>(s.o.size() + 1, kN - 1), c); r.ch += ch; r.e += e; r.ins = false;
     r.ctx = (s.ctx << 7 | c) & ((uint64_t{1} << 7 * (kN - 1)) - 1); r.o.push_back(c); return r;
   };
-  static const std::vector<uint8_t> kMiss = Encode("んっーういしく");
   float id = 0;
   { St s = b[0][0]; for (uint8_t c : t) s = step(s, c, 0, 0); id = s.lm; }
   for (int i = 0; i <= n; ++i) {
@@ -131,7 +130,13 @@ std::vector<KanaFix::Hyp> KanaFix::Fix(const std::string& typed, float* identity
     if (i < n && i > 0) {  // 抜けた字を補う
       const size_t m = std::min<size_t>(v.size(), 12);
       std::partial_sort(v.begin(), v.begin() + m, v.end(), [](const St& x, const St& y) { return x.lm + x.ch < y.lm + y.ch; });
-      for (size_t j = 0; j < m; ++j) if (v[j].e < maxe && !v[j].ins) for (uint8_t c : kMiss) { St r = step(v[j], c, p.miss, 1); r.ins = true; v.push_back(std::move(r)); }
+      for (size_t j = 0; j < m; ++j) if (v[j].e < maxe && !v[j].ins) {
+        const uint64_t ctx = v[j].ctx; const int len = std::min<int>(v[j].o.size() + 1, kN - 1);
+        for (uint8_t c = 2; c <= kBar; ++c) {
+          if (Cost(ctx, len, c) > 7) continue;  // 続きとしてありえる字だけ
+          St r = step(v[j], c, p.miss, 1); r.ins = true; v.push_back(std::move(r));
+        }
+      }
     }
     std::sort(v.begin(), v.end(), [](const St& x, const St& y) { return x.lm + x.ch < y.lm + y.ch; });
     // 同じ文字列は安い方だけ残す
@@ -157,11 +162,41 @@ std::vector<KanaFix::Hyp> KanaFix::Fix(const std::string& typed, float* identity
   return out;
 }
 
+// 文字の並び全体の不自然さ。かなにならずに残った英字は、1字ごとに重くする
+float KanaFix::Sum(const std::string& s) const {
+  float x = 0; uint64_t ctx = 1; int n = 1;
+  for (size_t i = 0; i < s.size();) {
+    if (static_cast<uint8_t>(s[i]) < 0x80) { x += 12; ctx = 1; n = 1; ++i; continue; }
+    const auto c = Encode(s.substr(i, 3)); i += 3;
+    if (c.empty()) return 1e9;
+    x += Cost(ctx, std::min(n, kN - 1), c[0]); ++n;
+    ctx = (ctx << 7 | c[0]) & ((uint64_t{1} << 7 * (kN - 1)) - 1);
+  }
+  return x;
+}
+
+std::vector<KanaFix::Hyp> KanaFix::Pick(const std::string& typed, float* identity) const {
+  std::vector<Hyp> out;
+  if (rows_.empty() || roman_.empty()) return out;
+  *identity = Sum(typed);
+  for (const auto& [s, ch] : roman_) {
+    const float lm = Sum(s);
+    if (s != typed && lm + ch + p.gate <= *identity) out.push_back({s, lm, ch});
+  }
+  std::sort(out.begin(), out.end(), [](const Hyp& a, const Hyp& b) { return a.lm + a.ch < b.lm + b.ch; });
+  std::vector<Hyp> u;
+  for (auto& h : out) {
+    if (static_cast<int>(u.size()) >= p.out) break;
+    if (std::none_of(u.begin(), u.end(), [&](const Hyp& x) { return x.s == h.s; })) u.push_back(std::move(h));
+  }
+  return u;
+}
+
 std::optional<std::vector<mozc::composer::TypeCorrectedQuery>> KanaFix::CorrectComposition(const mozc::ConversionRequest& request) const {
   if (!IsAvailable()) return std::nullopt;
   float id = 0;
   std::vector<mozc::composer::TypeCorrectedQuery> out;
-  for (const Hyp& h : Fix(std::string(request.key()), &id)) {
+  for (const Hyp& h : Best(std::string(request.key()), &id)) {
     mozc::composer::TypeCorrectedQuery q;
     q.correction = h.s;
     q.type = mozc::composer::TypeCorrectedQuery::CORRECTION;

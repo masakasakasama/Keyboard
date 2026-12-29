@@ -1,7 +1,7 @@
 """最近の言葉の辞書を作る。  build_wiki.py <wiki_extract の出力> <閲覧数のフォルダ> <mozcのdictionary_oss> <出力>
 見出しと読み: 日本語版ウィキペディア（CC BY-SA 4.0、2026-12-01 時点）。閲覧数: Wikimedia pageviews（CC0、2026年の36時間分）。
 Mozc の辞書に同じ組があるものは足さない。値段（出にくさ）は、両方にある語で閲覧数と Mozc の値段の関係を測って決める。"""
-import sys, re, glob, math, os, statistics, urllib.parse
+import unicodedata, sys, re, glob, math, os, statistics, urllib.parse
 from collections import Counter, defaultdict
 ext, pv, dic, outf = sys.argv[1:5]; MINV = int(os.environ.get('MINV', 25)); ADD = int(os.environ.get('ADD', 300))
 V = Counter()
@@ -24,11 +24,23 @@ def sounds_like(s, k):   # つづりと読みが似ているか。転送元に�
     b = ''.join(ROMA.get(c, '') for c in k).replace('_', '').translate(str.maketrans('yf', 'ih'))
     return bool(a) and SequenceMatcher(None, a, b, False).ratio() >= .6 and a[0] == b[:1]
 def kana_only(s): return bool(re.fullmatch('[ぁ-ゖァ-ヺー・]+', s))
-C = {}
+# 地名（places.tsv があれば）: 閲覧数が少なくても入れる。書き出しにある元のつづりも、同じ読みで出せるようにする
+PLACE = set(); LATIN = {}
+if len(sys.argv) > 5:
+    for l in open(sys.argv[5], encoding='utf8'):
+        t, p, x = l.rstrip('\n').split('\t')
+        if p == '1': PLACE.add(t)
+        if x: LATIN[t] = x
+C = {}; PL = set(); LAT = {}
 for t, r in P.items():
     s = base(t); v = V[t] + sum(V[x] for x in R.get(t, ()))
     if kana_only(s): r = hira(s.replace('・', ''))
-    if r and re.fullmatch('[ぁ-ゖー]{2,24}', r): C[r, s] = C.get((r, s), 0) + v
+    if r and re.fullmatch('[ぁ-ゖー]{2,24}', r): 
+        C[r, s] = C.get((r, s), 0) + v
+        if t in PLACE: PL.add((r, s))
+        x = LATIN.get(t)
+        if x and re.fullmatch('[ァ-ヺー・]+', s) and re.fullmatch("[A-Za-zÀ-ɏ .'-]{3,24}", x) and sounds_like(unicodedata.normalize('NFKD', x), r):
+            LAT[r, x] = max(LAT.get((r, x), 0), v); PL.add((r, s))   # つづりと読みが合う外国の名前は、地名と同じ扱い
     if re.fullmatch('[A-Z]{3,5}', s): C[''.join(LET[c] for c in s), s] = v   # 大文字の略語は1字ずつ読む
     for x in R.get(t, ()):   # 転送元がかなだけなら、それも1つの言葉（読みの転送は、見出しの読みとして使う）
         b = base(x)
@@ -51,12 +63,15 @@ n = sum(len(B[k]) for k in med); mx = sum(k * len(B[k]) for k in med) / n; my = 
 sl = sum(len(B[k]) * (k - mx) * (med[k] - my) for k in med) / sum(len(B[k]) * (k - mx) ** 2 for k in med); print('傾き', round(sl), '中心', round(mx, 1), round(my))
 bad = [l.strip() for l in open(dic + '/suggestion_filter.txt', encoding='utf8') if l[0] != '#' and len(l.strip()) > 1]
 NG = re.compile('性行為|性器|性交|AV女優|アダルト|セックス|クンニ|フェラチオ|オナニー|自慰|強姦|レイプ|ポルノ|風俗|売春|買春|陰茎|陰核|肛門|射精|乳房|巨乳|ソープランド|体位|裏ビデオ|近親|獣姦|児童性|痴漢|盗撮|ペニス|オーガズム|自殺|殺人|刺殺|殺害|殺傷|焼死|死体|心中事件|虐待|無差別|惨殺|監禁|誘拐|わいせつ|暴行|リンチ')   # 急に候補に出ると困る言葉
+for k, v in LAT.items():
+    if k not in C: C[k] = v; PL.add(k)
 rows = []
 for (r, s), v in C.items():
-    if v < MINV or (r, s) in have or len(r) < 3 or len(s) < 2 or len(s) > 24: continue
+    if v < (1 if (r, s) in PL else MINV) or (r, s) in have or len(r) < 3 or len(s) < 2 or len(s) > 24: continue
     if re.fullmatch('[ぁ-ゖー]+', s) and v < MINV * 20: continue          # ひらがなだけの語はよく見られるものだけ
     if re.search(r'^\d|一覧|登場人物|\d+年|[:：/／]|曖昧', s) or s in bad or NG.search(s): continue
     c = my + sl * (math.log2(v) - mx) + ADD
+    if (r, s) in LAT: c += 900   # 元のつづりは、カタカナの後ろ
     if len(r) <= 4: c += 600      # 短い読みや、同じ読みの言葉がもうあるものは、ふつうの言葉をじゃましないように後ろへ
     if r in KEYS: c += 600
     rows.append((r, s.replace('　', ' '), v, int(min(9500, max(4200, c)))))
