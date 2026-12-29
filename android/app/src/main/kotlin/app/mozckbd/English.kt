@@ -340,9 +340,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (active) { commitWord(auto, " "); spaced = true }
         else {
             val b = if (plain) "" else ed.before(3)
-            val short = SLIP[last?.first?.lowercase()].takeIf { spaced && prefs.enFix && !noFix && !light && ed.before(last!!.second.length + 1) == last!!.second + " " }
-            if (short != null) {  // i␣␣ は in␣ の打ち間違い（n のつもりで空白）。この3つで文は終わらない
-                val l = last!!.second; ed.replaceBefore("$l ", (if (l == "I" && ed.before(80).dropLast(2).trimEnd().let { it.isEmpty() || it.last() in ".!?" }) "In" else short) + " "); spaced = false; last = null
+            val prev = last?.takeIf { !plain }
+            val short = prev?.let { p -> SLIP[p.first.lowercase()]?.takeIf { spaced && prefs.enFix && !noFix && !light && ed.before(p.second.length + 1) == p.second + " " } }
+            if (prev != null && short != null) {  // i␣␣ は in␣ の打ち間違い（n のつもりで空白）。この3つで文は終わらない
+                val l = prev.second; ed.replaceBefore("$l ", (if (l == "I" && ed.before(80).dropLast(2).trimEnd().let { it.isEmpty() || it.last() in ".!?" }) "In" else short) + " "); spaced = false; last = null
             } else if (spaced && b.length >= 2 && b.endsWith(" ") && b[b.length - 2].isLetterOrDigit()) { ed.delete(1); ed.commit(". "); spaced = false }  // 空白2回でピリオド
             else { if (!autoSpace) ed.commit(" "); spaced = !autoSpace }
             fixed = null; recents.clear(); correctionNotice = null

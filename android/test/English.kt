@@ -55,6 +55,8 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     // , や ? の前に空白を残さない
     t("句読点の前", "hello ,", "hello,"); t("句読点の前", "are you ok ?", "are you OK?"); t("顔文字は詰めない", "thanks :)", "thanks :)")
     e.text.clear(); c.reset(); type("how are yo"); c.pick(c.labels.indexOf("you")); c.finish(keep = true); c.symbol("?"); check("候補の後に123から?", e.text, e.text.toString() == "how are you?")
+    // 前の語が無いときに空白を続けても落ちない
+    for (p in listOf(false, true)) { e.text.clear(); c.reset(); c.plain = p; repeat(3) { c.space() }; type("ab"); repeat(3) { c.space() }; c.backspace(); c.space(); c.space(); check("空白を続ける $p", e.text, e.text.isNotEmpty()) }; c.plain = false; e.text.clear(); c.reset()
     // 略語や普段の言葉は直さない
     t("略語", "omg nvm brb idk lol wifi please resend ", "omg nvm brb idk lol wifi please resend ")
     for ((k, w) in listOf("wo" to "wo", "din" to "din", "to" to "to")) { e.text.clear(); c.reset(); type(k); check("打った字で始まる語が先 $k", c.labels.take(5), c.labels.drop(if (c.strong > 0) 2 else 1).take(2).all { it.lowercase().startsWith(w) }) }

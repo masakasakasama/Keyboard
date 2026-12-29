@@ -246,7 +246,7 @@ class ScreenTest {
         part("記号の画面に切り替えても、地球・絵文字・空白の位") {
         for (en in listOf(true, false)) { Prefs(s).qwertyJa = true; Prefs(s).english = en; open(plain); val at = listOf("abc", "sym", "emoji", "enter").map { kb.center(it) }; val sp = kb.center("space")
             tap("sym"); lay(); assertEquals(at, listOf("lang", "abc", "emoji", "enter").map { kb.center(it) }); if (en) assertEquals(sp, kb.center("space")); shot("27_symbol_$en"); tap("abc"); assertEquals(if (en) Layout.ENGLISH else Layout.ROMAJI, kb.layout); tap("sym"); tap("lang"); assertEquals(if (en) Layout.ROMAJI else Layout.ENGLISH, kb.layout) }
-        Prefs(s).qwertyJa = false; Prefs(s).english = false; open(plain); kana("かき"); tap("enter"); assertTrue(texts().toString(), "は" in texts()); tap("abc"); assertEquals(Layout.ENGLISH, kb.layout); assertTrue(texts().toString(), "は" !in texts()); assertEquals("space", kb.spaceLabel); assertEquals("return", kb.enterLabel); tap("abc")
+        Prefs(s).qwertyJa = false; Prefs(s).english = false; open(plain); kana("かき"); tap("enter"); assertTrue(texts().toString(), "ました" in texts()); tap("abc"); assertEquals(Layout.ENGLISH, kb.layout); assertTrue(texts().toString(), "ました" !in texts()); assertEquals("space", kb.spaceLabel); assertEquals("return", kb.enterLabel); tap("abc")
         }
         // 英語の候補を選んだ後、123 から ? を打っても空白を残さない
         part("英語の候補を選んだ後、123 から ? を打って") {
@@ -293,7 +293,7 @@ class ScreenTest {
         Prefs(s).hand = "right"; open(plain); kb.place(); shot("8_right"); Prefs(s).hand = "both"; kb.place()
         // パスワード欄：候補なし・英字・指の学習なし
         kb.saveTouches(); val before = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") }
-        open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); for (c in "abc") tap(c.toString()); assertEquals("abc", text); tap("space"); for (c in "teh") tap(c.toString()); tap("space"); assertEquals("abc teh ", text); shot("9_password")
+        open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); for (c in "abc") tap(c.toString()); assertEquals("abc", text); tap("space"); for (c in "teh") tap(c.toString()); tap("space"); assertEquals("abc teh ", text); shot("9_password"); tap("space"); tap("space"); assertTrue(text, text.startsWith("abc teh  "))
         kb.saveTouches(); assertEquals(before, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") })
         s.onFinishInputView(true)
         // 操作バーの分だけ下を空ける
