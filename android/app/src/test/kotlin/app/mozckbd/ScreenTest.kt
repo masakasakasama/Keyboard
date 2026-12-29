@@ -24,7 +24,7 @@ import java.io.File
 /** 入力欄を持たせたキーボード。実際のタッチの動きをそのまま送る。 */
 class TestService : KbdService() {
     val field by lazy { EditText(this) }
-    val conn by lazy { object : BaseInputConnection(field, true) { override fun getEditable() = field.text } }
+    val conn by lazy { object : BaseInputConnection(field, true) { override fun getEditable() = field.text; override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e) } }
     val info = EditorInfo()
     override fun getCurrentInputConnection() = conn
     override fun getCurrentInputEditorInfo() = info
