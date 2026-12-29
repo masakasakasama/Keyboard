@@ -54,14 +54,28 @@ class SettingsActivity : Activity() {
         btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.enWords = ""; prefs.wipeMozc = prefs.wipeMozc + 1; if (Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } } }
         note("パスワード欄と、アプリが学習を断っている欄では学習しません。通信する権限が無いので、入力した内容が外に送られることはありません。")
 
+        head("コピーの履歴")
+        note("コピーした文字と画像を、新しい順に${Clips.MAX_ITEMS}個（画像は${Clips.MAX_IMAGES}枚）まで残します。キーボードの上の貼り付けボタンから使えます。")
+        sw("コピーの履歴を残す", prefs.clips) { prefs.clips = it }
+        shots = sw("スクリーンショットも履歴に入れる", prefs.shots && Clips.allowed(this)) { on ->
+            prefs.shots = on
+            if (on) { if (prefs.lastShot == 0L) prefs.lastShot = System.currentTimeMillis() / 1000; if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
+        }
+        note("スクリーンショットがコピーの履歴に入らないときだけオンにしてください。写真を見る許可が必要です（「すべて許可」を選びます）。見るのはスクリーンショットのフォルダだけです。")
+        btn("コピーの履歴を全部消す") { ask("コピーの履歴を全部消しますか？") { Clips.get(this).clear() } }
+
         head("使っているもの")
         note("版：" + packageManager.getPackageInfo(packageName, 0).versionName + "（更新は別アプリ「指キーボードの更新」で行います）")
         btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
+    }
+    private var shots: Switch? = null
+    override fun onRequestPermissionsResult(code: Int, p: Array<String>, r: IntArray) {
+        if (!Clips.allowed(this)) { shots?.isChecked = false; Toast.makeText(this, "許可がないため、オフにしました", Toast.LENGTH_SHORT).show() }
     }
     private fun head(s: String) = box.addView(TextView(this).apply { text = s; textSize = 18f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, (26 * dp).toInt(), 0, (6 * dp).toInt()) })
     private fun note(s: String) = box.addView(TextView(this).apply { text = s; textSize = 14f; setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt()) })
     private fun btn(s: String, f: () -> Unit) = box.addView(Button(this).apply { text = s; isAllCaps = false; setOnClickListener { f() } })
     @Suppress("DEPRECATION")
-    private fun sw(s: String, v: Boolean, f: (Boolean) -> Unit) = box.addView(Switch(this).apply { text = s; isChecked = v; textSize = 16f; minHeight = (52 * dp).toInt(); setOnCheckedChangeListener { _: View, on -> f(on) } }, LinearLayout.LayoutParams(-1, -2))
+    private fun sw(s: String, v: Boolean, f: (Boolean) -> Unit) = Switch(this).apply { text = s; isChecked = v; textSize = 16f; minHeight = (52 * dp).toInt(); setOnCheckedChangeListener { _: View, on -> f(on) }; box.addView(this, LinearLayout.LayoutParams(-1, -2)) }
     private fun ask(s: String, f: () -> Unit) = AlertDialog.Builder(this).setMessage(s).setPositiveButton("消す") { _, _ -> f(); Toast.makeText(this, "消しました", Toast.LENGTH_SHORT).show() }.setNegativeButton("やめる", null).show()
 }

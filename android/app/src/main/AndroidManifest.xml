@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 通信の権限（INTERNET）は、意図して入れていない -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 設定で「スクリーンショットも履歴に入れる」をオンにしたときだけ、許可を求める -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
@@ -16,6 +19,7 @@
             <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/method" />
         </service>
+        <provider android:name=".ClipProvider" android:authorities="app.mozckbd.clips" android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".SettingsActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

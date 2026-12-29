@@ -47,6 +47,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     var shift = 0; set(v) { field = v; invalidate() }          // 0 なし / 1 次の1字 / 2 固定
     var enterLabel = "↵"; set(v) { field = v; invalidate() }
     var spaceLabel = "空白"; set(v) { field = v; invalidate() }
+    var quiet = false                                           // 学習だけしない（当たり判定の補正は使う）
     var secret = false                                          // パスワード欄。学習も予測もしない
     private var pal = Palette(c)
     private val dp = resources.displayMetrics.density
@@ -168,7 +169,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     fun hit(x: Float, y: Float): Key {
         val t = keys.map { TouchModel.Target(it.id, it.rect.centerX(), it.rect.centerY(), it.rect.width(), it.rect.height(), it.act == null || it.act == "mod") }
         val r = model().resolve(x, y, t, prior(), prefs.personal && !secret)
-        return keys[t.indexOf(r)].also { if (!secret && layout != Layout.SYMBOL) model().typed(r, x, y) }
+        return keys[t.indexOf(r)].also { if (!secret && !quiet && layout != Layout.SYMBOL) model().typed(r, x, y) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -199,7 +200,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         val p = presses.remove(id) ?: return
         p.tick?.let(main::removeCallbacks)
         p.hold?.let(main::removeCallbacks)
-        if (p.alt >= 0) { if (!secret && layout != Layout.SYMBOL) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); listener.onText(c, -1f, -1f); if (shift == 1) shift = 0 }
+        if (p.alt >= 0) { if (!secret && !quiet && layout != Layout.SYMBOL) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); listener.onText(c, -1f, -1f); if (shift == 1) shift = 0 }
         else if (!p.repeated) fire(p.key, p.dir, p.x, p.y)
     }
     private fun flush() { presses.values.forEach { it.tick?.let(main::removeCallbacks); it.hold?.let(main::removeCallbacks) }; presses.clear() }
@@ -207,7 +208,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var shiftAt = 0L
     private fun fire(k: Key, dir: Int, x: Float = 0f, y: Float = 0f) {
         if (k.act != null) {
-            when (k.act) { "back" -> { model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "shift" -> {  // 1回で次の1字、すばやく2回で固定
+            when (k.act) { "back" -> { if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "shift" -> {  // 1回で次の1字、すばやく2回で固定
                     val t = SystemClock.uptimeMillis(); shift = if (shift == 2) 0 else if (t - shiftAt < 350) 2 else 1 - shift; shiftAt = t; return
                 }; else -> prev.clear() }
             listener.onAction(k.act)
@@ -224,7 +225,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     }
 
     // ---- 指のずれの学習 ----
-    fun confirmTouches() { if (!secret) model().confirmed() }
+    fun confirmTouches() { if (!secret && !quiet) model().confirmed() }
     fun startField() { prev.clear(); models.values.forEach { it.discard() } }
     fun saveTouches() {
         if (gen != prefs.touchGen) { models.clear(); gen = prefs.touchGen; return }

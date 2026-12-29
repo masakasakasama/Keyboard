@@ -1,5 +1,6 @@
 package app.mozckbd
 
+import android.content.ClipDescription
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -15,8 +16,11 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.Toast
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -26,14 +30,20 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private lateinit var en: EnglishComposer
     private var kb: KeyboardView? = null
     private var bar: CandidateBar? = null
+    private var panel: ClipPanel? = null
+    private lateinit var clips: Clips
+    private var pasted = ""                // 「さっきコピーしたもの」を、貼り付けたら出さないようにする
     private var secret = false
     private var lastEdit = 0L
     private var english = false          // 記号から戻るときに使う
     private var noLearn = false
+    private var compFrom = -1            // 打っている途中の文字の始まりの位置
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        clips = Clips.get(this)
+        clips.onChange = { panel?.fill(); render() }
         comp = Composer(this, ::render) { kb?.confirmTouches() }
         en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }
         val main = Handler(Looper.getMainLooper())
@@ -48,8 +58,13 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
-        val b = CandidateBar(this, { if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE }); bar = b
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; addView(b.grid, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
+        val b = CandidateBar(this, { if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
+            { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
+                prefs.quiet = !prefs.quiet; applyQuiet(); render()
+                Toast.makeText(this, if (prefs.quiet) "学習もコピーの履歴も残しません" else "学習とコピーの履歴を残します", Toast.LENGTH_SHORT).show()
+            }); bar = b
+        val cp = ClipPanel(this, clips, ::paste); panel = cp
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
         return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
@@ -63,16 +78,16 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         secret = (cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
             (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         wipeIfAsked()
-        val quiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-        if (quiet != noLearn) { noLearn = quiet; Mozc.eval("private", if (quiet) "1" else "0") }
+        fieldQuiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        applyQuiet()
         if (!restarting) { comp.reset(); en.reset() }
         val k = kb ?: return
-        k.secret = quiet; k.startField(); k.requestLayout()
+        panel?.close(); clips.scan()
+        k.startField(); k.requestLayout()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
         // メールやURL、アプリが候補を断っている欄では、直したり候補を出したりしない
         en.plain = latin || cls != InputType.TYPE_CLASS_TEXT || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
-        en.learn = !quiet
         if (!restarting) { english = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         render()
@@ -92,6 +107,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 利用者がカーソルを動かしたら、打っている途中のものを区切る */
     override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
+        compFrom = cs
         if (SystemClock.uptimeMillis() - lastEdit < 400) return
         if (en.active) { if (!(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); en.reset() }; return }
         if (kb?.layout == Layout.ENGLISH) { en.moved(); return }
@@ -105,8 +121,33 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
+    private var fieldQuiet = false
+    /** パスワード欄など、または「残さない」モードのときは、変換・英単語・指のずれのどれも覚えない */
+    private fun applyQuiet() {
+        val q = fieldQuiet || prefs.quiet
+        if (q != noLearn) { noLearn = q; Mozc.eval("private", if (q) "1" else "0") }
+        en.learn = !q; kb?.secret = fieldQuiet; kb?.quiet = q
+    }
+
+    /** 2分以内にコピーしたもの */
+    private fun fresh() = clips.items.firstOrNull()?.takeIf { prefs.clips && it.id != pasted && System.currentTimeMillis() - it.time < 120_000 }
+
+    private fun paste(i: Clips.Item) {
+        val ic = currentInputConnection ?: return
+        comp.submit(); en.finish(); comp.reset(); panel?.close(); pasted = i.id
+        if (!i.isImage) commit(i.text!!)
+        else {
+            val ok = currentInputEditorInfo?.contentMimeTypes?.any { ClipDescription.compareMimeTypes(i.mime, it) } == true &&
+                ic.commitContent(InputContentInfo(clips.uri(i), ClipDescription("画像", arrayOf(i.mime))), InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+            if (!ok) { clips.toClipboard(i); Toast.makeText(this, "この欄はキーボードからの画像に対応していません。クリップボードに入れたので、欄を長押しして「貼り付け」を試してください", Toast.LENGTH_LONG).show() }
+        }
+        render()
+    }
+
     private fun render() {
         val k = kb ?: return
+        bar?.quietOn = prefs.quiet
+        bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.active) "変換" else "空白"
         if (k.layout == Layout.ENGLISH) {
             k.spaceLabel = "space"; k.enterLabel = label(true)
@@ -165,8 +206,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val ic = currentInputConnection ?: return
         ic.beginBatchEdit()
         ic.setComposingText(s, 1)
-        if (caret >= 0) ic.getExtractedText(ExtractedTextRequest(), 0)?.let { t ->  // 末尾の位置から、途中の位置を計算する
-            val p = t.startOffset + t.selectionEnd - s.length + caret; ic.setSelection(p, p)
+        if (caret >= 0) {  // 末尾の位置から、途中の位置を計算する。位置を返さないアプリでは、知らされていた位置を使う
+            val t = ic.getExtractedText(ExtractedTextRequest(), 0)
+            val from = if (t != null) t.startOffset + t.selectionEnd - s.length else compFrom
+            if (from >= 0) ic.setSelection(from + caret, from + caret)
         }
         ic.endBatchEdit()
     }

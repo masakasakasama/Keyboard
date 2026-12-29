@@ -10,6 +10,12 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var personal: Boolean get() = sp.getBoolean("personal", true); set(v) = sp.edit().putBoolean("personal", v).apply()
     override var enFix: Boolean get() = sp.getBoolean("enFix", true); set(v) = sp.edit().putBoolean("enFix", v).apply()
     override var enWords: String get() = sp.getString("enWords", "")!!; set(v) = sp.edit().putString("enWords", v).apply()
+    /** 「残さない」モード。学習もコピーの履歴も残さない。オフにした時点より前のスクショは、後からも拾わない */
+    var quiet: Boolean get() = sp.getBoolean("quiet", false); set(v) { sp.edit().putBoolean("quiet", v).apply(); if (!v) lastShot = System.currentTimeMillis() / 1000 }
+    /** コピーしたものの履歴を残す / スクリーンショットも拾う（写真を見る許可が要る） / 最後に拾った時刻（秒） */
+    var clips: Boolean get() = sp.getBoolean("clips", true); set(v) = sp.edit().putBoolean("clips", v).apply()
+    var shots: Boolean get() = sp.getBoolean("shots", false); set(v) = sp.edit().putBoolean("shots", v).apply()
+    var lastShot: Long get() = sp.getLong("lastShot", 0); set(v) = sp.edit().putLong("lastShot", v).apply()
     var haptic: Boolean get() = sp.getBoolean("haptic", true); set(v) = sp.edit().putBoolean("haptic", v).apply()
     var height: Int get() = sp.getInt("height", 54); set(v) = sp.edit().putInt("height", v).apply()
     /** 設定画面で「消去」を押すと増える。キーボード側が気付いて学習を消す */

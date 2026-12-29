@@ -1,0 +1,49 @@
+package app.mozckbd
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** コピーしたものの一覧。押すと貼り付け、長押しで1つ消す。 */
+@SuppressLint("ViewConstructor")
+class ClipPanel(c: Context, private val clips: Clips, private val paste: (Clips.Item) -> Unit) : ScrollView(c) {
+    private val pal = Palette(c); private val dp = resources.displayMetrics.density
+    private val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private var sure = false
+
+    init { setBackgroundColor(pal.bg); visibility = View.GONE; isClickable = true; addView(box) }
+
+    private fun round(color: Int) = GradientDrawable().apply { cornerRadius = 9 * dp; setColor(color) }
+    private fun label(s: String, size: Float, color: Int = pal.ink) = TextView(context).apply { text = s; textSize = size; setTextColor(color); val p = (10 * dp).toInt(); setPadding(p, p, p, p) }
+
+    fun open() { sure = false; visibility = View.VISIBLE; fill(); scrollTo(0, 0) }
+    fun close() { visibility = View.GONE; box.removeAllViews() }
+
+    fun fill() {
+        if (visibility != View.VISIBLE) return
+        box.removeAllViews(); val m = (3 * dp).toInt()
+        box.addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label("押すと貼り付け・長押しで消す", 12f, pal.sub), LinearLayout.LayoutParams(0, -2, 1f))
+            if (clips.items.isNotEmpty()) addView(label(if (sure) "本当に全部消す" else "全部消す", 13f, pal.accent).apply { setOnClickListener { if (sure) clips.clear() else { sure = true; fill() } } })
+        })
+        if (clips.items.isEmpty()) box.addView(label("まだ何もありません。文字や画像をコピーすると、ここに残ります。", 14f))
+        for (pair in clips.items.chunked(2)) box.addView(LinearLayout(context).apply {
+            for (i in pair) addView(card(i), LinearLayout.LayoutParams(0, (78 * dp).toInt(), 1f).apply { setMargins(m, m, m, m) })
+            if (pair.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(m, m, m, m) })
+        })
+    }
+
+    private fun card(i: Clips.Item): View {
+        val v = if (i.isImage) ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; contentDescription = "画像"; clips.thumb(i, (180 * dp).toInt()) { setImageBitmap(it) } }
+        else label(i.text!!.trim().take(200), 14f).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+        return v.apply { tag = i.id; background = round(pal.key); setOnClickListener { paste(i) }; setOnLongClickListener { clips.remove(i); true } }
+    }
+}

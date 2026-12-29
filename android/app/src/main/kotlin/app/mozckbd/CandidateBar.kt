@@ -8,13 +8,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
 /** 候補の横1列と、それを広げた一覧。打っていないときは、左手・両手・右手の切り替えを出す。 */
 @SuppressLint("ViewConstructor")
-class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand: (String) -> Unit, private val expand: (Boolean) -> Unit) : LinearLayout(c) {
+class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand: (String) -> Unit, private val expand: (Boolean) -> Unit, private val clip: () -> Unit, private val recent: () -> Unit, private val quiet: () -> Unit) : LinearLayout(c) {
     private val pal = Palette(c); private val dp = resources.displayMetrics.density
     private val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
     private val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
@@ -24,7 +25,14 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     var open = false
         set(v) { field = v; more.text = if (v) "▴" else "▾"; expand(v); if (v) fillGrid() }
 
+    private val clipBtn = ImageView(c).apply { setImageResource(R.drawable.ic_clip); setColorFilter(pal.sub); scaleType = ImageView.ScaleType.CENTER; contentDescription = "コピーの履歴"; setOnClickListener { clip() } }
+    /** さっきコピーしたもの（あれば、打っていないときに出す） */
+    var fresh: String? = null
+    /** 「残さない」モード中は、打っている間も分かるように候補欄の色を変える */
+    var quietOn = false; set(v) { if (field != v) { field = v; setBackgroundColor(if (v) pal.func else pal.bg) } }
+
     init {
+        addView(clipBtn, LayoutParams((42 * dp).toInt(), -1))
         setBackgroundColor(pal.bg); gravity = Gravity.CENTER_VERTICAL
         addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((44 * dp).toInt(), -1)); grid.addView(flow)
     }
@@ -36,12 +44,17 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     }
 
     fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1) {
+        clipBtn.visibility = if (secret || now == "-") View.GONE else View.VISIBLE
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
         if (list.isEmpty()) {
             if (open) open = false
+            if (!secret && now != "-") fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(pal.accent) }, LayoutParams(-2, -1)) }
             if (!secret && now != "-") for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) row.addView(cell(n, 13f) { hand(id) }.apply {
                 if (id == now) { setTextColor(pal.accent) } else setTextColor(pal.sub)
+            }, LayoutParams(-2, -1))
+            if (!secret && now != "-") row.addView(cell(if (quietOn) "残さない：オン" else "残さない", 13f) { quiet() }.apply { tag = "quiet"
+                if (quietOn) { setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD) } else setTextColor(pal.sub)
             }, LayoutParams(-2, -1))
             return
         }

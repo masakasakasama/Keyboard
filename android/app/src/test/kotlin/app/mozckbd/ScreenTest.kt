@@ -24,8 +24,9 @@ import java.io.File
 /** 入力欄を持たせたキーボード。実際のタッチの動きをそのまま送る。 */
 class TestService : KbdService() {
     val field by lazy { EditText(this) }
-    val conn by lazy { object : BaseInputConnection(field, true) { override fun getEditable() = field.text; override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e) } }
+    val conn by lazy { object : BaseInputConnection(field, true) { override fun getEditable() = field.text; override fun getExtractedText(r: android.view.inputmethod.ExtractedTextRequest?, f: Int) = android.view.inputmethod.ExtractedText().apply { text = field.text; selectionStart = field.selectionStart; selectionEnd = field.selectionEnd }; override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
     val info = EditorInfo()
+    var sent: android.view.inputmethod.InputContentInfo? = null
     override fun getCurrentInputConnection() = conn
     override fun getCurrentInputEditorInfo() = info
 }
@@ -79,6 +80,28 @@ class ScreenTest {
         tap("sym"); shot("6_symbol"); tap("1"); tap("abc"); tap("abc")
         Prefs(s).qwertyJa = true; open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
         Prefs(s).qwertyJa = false
+        // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
+        val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)
+        fun waitFor(f: () -> Boolean) { val t = System.currentTimeMillis() + 10000; while (!f() && System.currentTimeMillis() < t) { Thread.sleep(20); idle() }; assertTrue(f()) }
+        open(plain); cm.setPrimaryClip(android.content.ClipData.newPlainText("", "東京都千代田区1-1")); waitFor { clips.items.size == 1 }
+        val pic = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7799CC.toInt()) }; val png = java.io.ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val pu = android.net.Uri.parse("content://media/external/images/media/7"); shadowOf(s.contentResolver).registerInputStream(pu, png.inputStream())
+        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(pu))); waitFor { clips.items.size == 2 && clips.items[0].isImage }
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("", "himitsu").apply { description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } }); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
+        s.info.contentMimeTypes = arrayOf("image/*"); open(plain); shot("12_fresh")
+        fun card(id: String) = all(root).first { it.tag == id }
+        all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); waitFor { (card(clips.items[0].id) as android.widget.ImageView).drawable != null }; shot("13_clips")
+        val image = clips.items[0]; card(image.id).performClick(); assertEquals("content://app.mozckbd.clips/" + image.id, s.sent?.contentUri.toString())
+        org.junit.Assert.assertArrayEquals(png, clips.file(image).readBytes())
+        all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); card(clips.items[1].id).performClick(); assertEquals("東京都千代田区1-1", text)
+        s.sent = null; s.info.contentMimeTypes = null; all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); card(image.id).performClick(); assertEquals(null, s.sent); assertEquals("app.mozckbd.clips", cm.primaryClip!!.getItemAt(0).uri.authority)
+        // 「残さない」モード：学習もコピーの履歴も増えない
+        s.info.contentMimeTypes = arrayOf("image/*"); open(plain); kb.saveTouches(); val t0 = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }
+        fun quiet() { all(root).first { it.tag == "quiet" }.performClick(); idle() }
+        quiet(); assertTrue(Prefs(s).quiet); shot("14_quiet"); tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("space"); shot("15_quiet_typing"); tap("enter")
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("", "nokosanai")); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
+        open(plain); kb.saveTouches(); assertEquals(t0, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }); quiet(); assertEquals(false, Prefs(s).quiet)
+        clips.remove(image); waitFor { clips.items.size == 1 && !clips.file(image).exists() }; clips.clear(); waitFor { clips.items.isEmpty() }
         // 片手
         Prefs(s).hand = "right"; open(plain); kb.place(); shot("8_right"); Prefs(s).hand = "both"; kb.place()
         // パスワード欄：候補なし・英字・指の学習なし
