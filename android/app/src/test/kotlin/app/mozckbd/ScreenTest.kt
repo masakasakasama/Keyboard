@@ -214,12 +214,18 @@ class ScreenTest {
         open(plain); kana("ありか"); tap("゛"); kana("とう"); assertEquals("ありがとう", text); shot("23_emoji"); assertTrue(texts().toString(), "🙏" in texts())
         fun again(l: Int): Int { Prefs(s).emojiLevel = l; tap("back"); kana("う"); shot("23_emoji$l"); return texts().count(EmojiWords::isEmoji) }
         val n = (0..3).map(::again); println("絵文字の段階ごとの数 $n"); assertEquals(0, n[0]); assertEquals(1, n[1]); assertTrue(n.toString(), n[2] > n[1] && n[3] >= n[2]); Prefs(s).emojiLevel = 2
-        // 辞書：欄に打った文字は、アプリには入らない
-        open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("look"); kana("たへ"); tap("゛"); kana("る"); assertEquals("朝。", text)
+        // ここからは項目ごとに試し、1つ失敗しても残りを試す
         fun until(w: String) { val t = System.currentTimeMillis() + 15000; while (texts().none { w in it } && System.currentTimeMillis() < t) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200)) }; assertTrue(texts().toString(), texts().any { w in it }) }
+        val bad = ArrayList<Throwable>()
+        fun part(name: String, f: () -> Unit) { Prefs(s).qwertyJa = false; Prefs(s).english = false; try { f(); println("項目 OK: $name") } catch (t: Throwable) { println("項目 NG: $name $t " + t.stackTrace.firstOrNull { "ScreenTest" in it.toString() }); shot("ng_" + bad.size); bad += t; try { open(plain) } catch (_: Throwable) {} } }
+        // 辞書：欄に打った文字は、アプリには入らない
+        part("辞書") {
+        open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("look"); kana("たへ"); tap("゛"); kana("る"); assertEquals("朝。", text)
         until("to eat"); shot("24_dict"); tap("back"); tap("back"); tap("back"); assertEquals("朝。", text); kana("いぬ"); until("dog"); press("lookPut"); assertEquals("朝。dog", text); assertTrue(all(root).none { it is LookPanel && it.visibility == View.VISIBLE })
         press("look"); tap("abc"); for (c in "meet") tap(c.toString()); until("出会う"); shot("24_dict_en"); assertEquals("朝。dog", text); press("lookClose"); assertEquals("朝。dog", text); tap("a"); assertEquals("閉じた後はアプリに入る", "朝。doga", text.lowercase()); tap("abc")
+        }
         // 翻訳：追加アプリが無いときは案内し、あるときは訳を文章に入れる（相手は偽物。訳の中身は翻訳アプリ側で確かめる）
+        part("翻訳") {
         fun pack(p: String) = shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = p; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = p } })
         assertTrue(all(root).none { it.tag == "translate" && it.isShown0() }); Translator.offer = true
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("translate"); kana("いぬ"); until("翻訳を追加する"); shot("25_translate_missing"); press("lookClose")
@@ -231,19 +237,28 @@ class ScreenTest {
         press("translate"); kana("いぬ"); until("A dog is here."); assertEquals("朝。", text); assertTrue(asked.toString(), asked.last() == "en:いぬ"); shot("26_translate"); press("trPut"); assertEquals("朝。A dog is here.", text)
         press("translate"); tap("abc"); for (c in "dog") tap(c.toString()); until("犬がいます。"); assertTrue(asked.toString(), asked.last().startsWith("ja:")); press("tabLook"); until("犬"); assertFalse(texts().any { it == "犬がいます。" }); press("tabTranslate"); until("犬がいます。"); fail = true; tap("s"); until("訳せませんでした"); fail = false; press("trAgain"); until("犬がいます。"); shot("26_translate_en"); press("lookClose"); tap("abc"); assertEquals("朝。A dog is here.", text)
         s.field.setSelection(2, s.field.length()); press("translate"); until("犬がいます。"); assertEquals("選んだ文を訳す", "ja:A dog is here.", asked.last()); press("trPut"); assertEquals("選んだ文と入れ替わる", "朝。犬がいます。", text)
+        }
         // 登録した単語
+        part("登録した単語") {
         Prefs(s).words = listOf("めあど" to "taro@example.com"); open(plain); kana("めあ"); tap("た", dy = 90f); tap("゛"); assertEquals("めあど", text); assertTrue(texts().toString(), "taro@example.com" in texts()); Prefs(s).words = emptyList(); open(plain)
+        }
         // 記号の画面に切り替えても、地球・絵文字・空白の位置は動かない。英語にしたら日本語の候補を残さない
+        part("記号の画面に切り替えても、地球・絵文字・空白の位") {
         for (en in listOf(true, false)) { Prefs(s).qwertyJa = true; Prefs(s).english = en; open(plain); val at = listOf("abc", "sym", "emoji", "enter").map { kb.center(it) }; val sp = kb.center("space")
             tap("sym"); lay(); assertEquals(at, listOf("lang", "abc", "emoji", "enter").map { kb.center(it) }); if (en) assertEquals(sp, kb.center("space")); shot("27_symbol_$en"); tap("abc"); assertEquals(if (en) Layout.ENGLISH else Layout.ROMAJI, kb.layout); tap("sym"); tap("lang"); assertEquals(if (en) Layout.ROMAJI else Layout.ENGLISH, kb.layout) }
         Prefs(s).qwertyJa = false; Prefs(s).english = false; open(plain); kana("かき"); tap("enter"); assertTrue(texts().toString(), "は" in texts()); tap("abc"); assertEquals(Layout.ENGLISH, kb.layout); assertTrue(texts().toString(), "は" !in texts()); assertEquals("space", kb.spaceLabel); assertEquals("return", kb.enterLabel); tap("abc")
+        }
         // 英語の候補を選んだ後、123 から ? を打っても空白を残さない
+        part("英語の候補を選んだ後、123 から ? を打って") {
         open(plain); tap("abc"); for (c in "hello") tap(c.toString()); tap("space"); tap("sym"); tap("?"); assertEquals("hello?", text.lowercase()); tap("abc"); tap("abc"); Prefs(s).english = false
+        }
         // ^_^：顔文字
+        part("^_^") {
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
         Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
         open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
         Prefs(s).qwertyJa = false
+        }
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
         val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)
         fun waitFor(f: () -> Boolean) { val t = System.currentTimeMillis() + 10000; while (!f() && System.currentTimeMillis() < t) { Thread.sleep(20); idle() }; assertTrue(f()) }
@@ -304,5 +319,6 @@ class ScreenTest {
         settings("look"); assertTrue(all(root).any { it.tag == "height" } && all(root).any { it.tag == "wide" }); all(root).first { it.tag == "pick-left" }.performClick(); assertEquals("left", Prefs(s).hand); Prefs(s).hand = "both"
         settings("words"); (all(root).first { it.tag == "yomi" } as EditText).setText("メアド"); (all(root).first { it.tag == "word" } as EditText).setText("taro@example.com"); all(root).first { it is android.widget.TextView && it.text == "登録する" }.performClick(); assertEquals(listOf("めあど" to "taro@example.com"), Prefs(s).words); assertTrue(shows("taro@example.com")); shot("11_words_added"); Prefs(s).words = emptyList()
         settings("layout"); all(root).first { it.tag == "pick-romaji" }.performClick(); assertTrue(Prefs(s).qwertyJa); Prefs(s).qwertyJa = false
+        bad.firstOrNull()?.let { throw AssertionError("失敗した項目 ${bad.size}", it) }
     }
 }

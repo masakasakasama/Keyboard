@@ -28,7 +28,9 @@ for w in json.load(open(jm, encoding='utf-8'))['words']:
     kan = [k['text'] for k in w['kanji'] if k['common']] or [k['text'] for k in w['kanji']][:1]; kana = [k['text'] for k in w['kana'] if k['common']] or [w['kana'][0]['text']]
     gl = ['; '.join(g['text'] for g in s['gloss'] if g['lang'] == 'eng') for s in w['sense']]; gl = [g for g in gl if g]
     if not gl: continue
-    put = re.sub(r'\s*\([^)]*\)', '', gl[0].split('; ')[0]).strip(); put = re.sub(r'^to (?=\w)', '', put)
+    put = gl[0]   # かっこの説明を内側から除く（入れ子や、かっこの中の ; で切れ端を残さない）
+    while (n := re.sub(r'\s*\([^()]*\)', '', put)) != put: put = n
+    put = re.sub(r'^to (?=\w)', '', put.split('; ')[0].strip())
     usually = 'uk' in w['sense'][0]['misc']; head = (kana[0] if usually and kan else kan[0] if kan else kana[0])
     text = head + (f'【{kana[0]}】' if kan and head != kana[0] else f'【{kan[0]}】' if kan else '') + '\\n' + '\\n'.join(f'{i+1}. {g}' if len(gl) > 1 else g for i, g in enumerate(gl[:8]))
     for k in set(kan + kana): rows.add((k, 'j', put, text))
