@@ -143,7 +143,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.padSwitch = base() == Layout.KANA && !plainKeys; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private var latinField = false       // メールや URL など、英字で始める欄
@@ -219,7 +219,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "left", "right" -> if (!comp.move(a)) key(if (a == "left") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
             "mod" -> if (comp.active) comp.modify() else comp.faces()
             "rev" -> if (!comp.reverse()) comp.undo()
-            "sym" -> { comp.submit(); go(if (base() == Layout.KANA && !plainKeys) Layout.NUMBER else Layout.SYMBOL) }
+            "flat" -> { prefs.flatNum = true; go(Layout.SYMBOL) }
+            "pad" -> { prefs.flatNum = false; go(Layout.NUMBER) }
+            "sym" -> { comp.submit(); go(if (base() == Layout.KANA && !plainKeys && !prefs.flatNum) Layout.NUMBER else Layout.SYMBOL) }
             "abc" -> { comp.submit(); if (kb?.layout?.sym != true) { english = !english; if (!latinField) prefs.english = english }; go(base()) }
             "emoji" -> openEmoji()
             "slideL", "slideR" -> {  // 空白キーの滑らせ。文の端では止まる（ほかの欄へ飛ばない）

@@ -11,6 +11,8 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var keyPower: Int get() = sp.getInt("keyPower", if (smartKeys) 2 else 0); set(v) = sp.edit().putInt("keyPower", v).apply()
     /** 先読みの強さ。0 なし / 1 小 / 2 中 / 3 大 */
     var ahead: Int get() = sp.getInt("ahead", 2); set(v) = sp.edit().putInt("ahead", v).apply()
+    /** かなから数字を開いたとき、横並びにする（最後に使ったほう） */
+    var flatNum: Boolean get() = sp.getBoolean("flatNum", false); set(v) = sp.edit().putBoolean("flatNum", v).apply()
     /** キーボードの横幅（画面の何%か） */
     var wide: Int get() = sp.getInt("wide", 100); set(v) = sp.edit().putInt("wide", v).apply()
     var emojiRecent: List<String> get() = sp.getString("emoji", "")!!.split(' ').filter { it.isNotEmpty() }; set(v) = sp.edit().putString("emoji", v.joinToString(" ")).apply()

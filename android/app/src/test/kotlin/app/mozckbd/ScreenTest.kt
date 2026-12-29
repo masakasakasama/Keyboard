@@ -122,7 +122,9 @@ class ScreenTest {
         Prefs(s).wide = 70; kb.place(); shot("18_narrow"); Prefs(s).wide = 100; kb.place()
         tap("abc"); tap("abc")
         // 日本語から開いた記号は全角。数字の後の「：」だけは時刻なので半角
-        flickUp("abc"); assertEquals(Layout.NUMBER, kb.layout); shot("6_number"); tap("7", dy = 90f); tap("1"); tap("2"); assertTrue(text, text.endsWith("12")); tap("7", dx = -90f); assertTrue(text, text.endsWith("「")); tap("1"); tap("7", dx = 90f); assertTrue(text, text.endsWith("1:")); tap("0", dy = 90f); assertTrue(text, text.endsWith("0")); tap("abc"); assertEquals(Layout.KANA, kb.layout)
+        flickUp("abc"); assertEquals(Layout.NUMBER, kb.layout); shot("6_number"); tap("7", dy = 90f); tap("1"); tap("2"); assertTrue(text, text.endsWith("12")); tap("7", dx = -90f); assertTrue(text, text.endsWith("「")); tap("1"); tap("7", dx = 90f); assertTrue(text, text.endsWith("1:")); tap("0", dy = 90f); assertTrue(text, text.endsWith("0"))
+        tap("flat"); assertEquals(Layout.SYMBOL, kb.layout); shot("6_flat"); tap("8"); assertTrue(text, text.endsWith("8")); tap("more"); tap("more"); tap("abc"); assertEquals(Layout.KANA, kb.layout)
+        flickUp("abc"); assertEquals("最後に使ったほうで開く", Layout.SYMBOL, kb.layout); tap("pad"); assertEquals(Layout.NUMBER, kb.layout); tap("abc"); assertEquals(Layout.KANA, kb.layout)
         // ↺：最後の1字を逆順に。^_^：顔文字
         open(plain); shot("1c_idle"); tap("あ", dy = -90f); tap("rev"); assertEquals("い", text); tap("rev"); assertEquals("あ", text); tap("enter"); tap("rev"); assertEquals("あ", text); assertTrue("取り消せた", all(root).none { it.tag == "undo" }); tap("enter")
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)

@@ -52,6 +52,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
 
     var layout = Layout.KANA
         set(v) { if (field != v) { flush(); field = v; page = 0; marked = false; keys = build(v); place(); prev.clear() }; invalidate() }
+    var padSwitch = false                                       // かなから開いた数字。電卓型と横並びを切り替えられる
     var jaSymbols = false                                       // 記号の画面を日本語から開いた
     var stay = false                                            // 数字の欄など、記号の画面のままにする
     private var marked = false                                  // 記号の画面で何か打った
@@ -87,7 +88,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"),
             Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。？！", 3f, 3, chars = listOf("、", "。", "？", "！", "…"))) + right()
         // ☆123：電卓の並びの数字。記号はフリックで出す
-        Layout.NUMBER -> left("abc", "あいう") + listOf(
+        Layout.NUMBER -> left("abc", "あいう").map { if (it.id == "rev") f("flat", "横並び", 0f, 1) else it } + listOf(
             n("1☆♪→", 1f, 0), n("2¥$€", 2f, 0), n("3%°#", 3f, 0), n("4○＊・", 1f, 1), n("5+×÷", 2f, 1), n("6<=>", 3f, 1),
             n("7「」：", 1f, 2), n("8〒々〆", 2f, 2), n("9^|\\", 3f, 2), n("()[]", 1f, 3, "()[]"), n("0〜…", 2f, 3), n(".,-/", 3f, 3, ".,-/")) + right()
         Layout.ROMAJI -> (row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, 0f) + Key("-", "ー", 9f, 1, chars = listOf("-")) + f("left", "◀", 0f, 2, 1.5f, true) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
@@ -101,7 +102,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             else -> row(if (jaSymbols) "［］｛｝#%^*+=" else "[]{}#%^*+=", 0, 0f) + row(if (jaSymbols) "_；｜～＜＞『』【】" else "_\\|~<>$€£•", 1, 0f)
         } + (if (jaSymbols) "。、？！・" else ".,?!'").mapIndexed { i, c -> Key(c.toString(), c.toString(), 1.5f + i * 1.4f, 2, 1.4f, listOf(c.toString()), alts = ALTS[c]?.map { it.toString() } ?: emptyList()) } +
             f("more", if (page == 0) "#+=" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            f("abc", if (jaSymbols) "あいう" else "ABC", 0f, 3, 1.25f) + f("emoji", "😀", 1.25f, 3, 1.25f) + f("space", "空白", 2.5f, 3, 5.25f) + f("enter", "↵", 7.75f, 3, 2.25f)
+            f("abc", if (jaSymbols) "あいう" else "ABC", 0f, 3, 1.25f) + f("emoji", "😀", 1.25f, 3, 1.25f) + (if (padSwitch) listOf(f("pad", "電卓型", 2.5f, 3, 1.5f), f("space", "空白", 4f, 3, 3.75f)) else listOf(f("space", "空白", 2.5f, 3, 5.25f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
     private fun left(act: String, label: String) = listOf(f("slideR", "→", 0f, 0, repeat = true), f("rev", "↺", 0f, 1), f(act, label, 0f, 2), f("emoji", "😀", 0f, 3))
     private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("space", "空白", 4f, 1), Key("enter", "↵", 4f, 2, act = "enter", h = 2f))
