@@ -1,0 +1,121 @@
+# 分類	文
+daily	are you free for dinner tonight
+daily	I'm running late but I'll be there in ten minutes
+daily	can you pick up some milk on the way home
+daily	thanks for the birthday present I love it
+daily	let me know when you get to the station
+daily	what time does the movie start
+daily	sorry I missed your call I was in the shower
+daily	do you want to grab coffee tomorrow morning
+daily	the weather is really nice today
+daily	I forgot my umbrella and now I'm soaked
+daily	happy new year see you next week
+daily	we should go hiking this weekend
+daily	I can't find my keys anywhere
+daily	did you watch the game last night
+daily	my flight was delayed by two hours
+daily	how was your trip to Kyoto
+daily	I just finished cleaning the kitchen
+daily	the kids are already asleep
+daily	that restaurant was amazing we should go again
+daily	don't forget to lock the door
+daily	I have a headache so I'm going to bed early
+daily	where did you buy that jacket
+daily	good luck with your interview
+daily	the train is packed this morning
+daily	could you send me the photos from yesterday
+daily	I'm so excited about the concert
+daily	we ran out of coffee again
+daily	is it okay if I bring a friend
+daily	take care and get well soon
+daily	I'll call you back after lunch
+mail	Thank you for your prompt response
+mail	Please find attached the meeting minutes
+mail	I would like to schedule a call next week
+mail	We apologize for the inconvenience
+mail	Could you please review the attached document
+mail	I look forward to hearing from you
+mail	Let me know if you have any questions
+mail	The deadline for this project is next Friday
+mail	We need your approval before we can proceed
+mail	I am writing to follow up on our previous conversation
+mail	Please confirm your availability for the meeting
+mail	The invoice will be sent by the end of the month
+mail	Our team has completed the initial assessment
+mail	I have updated the schedule based on your feedback
+mail	Unfortunately we are unable to accept the proposal
+mail	Please let us know your preferred date and time
+mail	The contract has been signed by both parties
+mail	We are planning to launch the product in April
+mail	I will be out of the office until Monday
+mail	Could you share the latest version of the slides
+mail	We would appreciate your cooperation on this matter
+mail	The budget was approved by the management team
+mail	Attached is the revised quotation for your reference
+mail	Please contact the customer support team directly
+mail	I suggest we postpone the meeting to Thursday
+mail	Your request has been forwarded to the relevant department
+mail	We have identified several issues with the shipment
+mail	Please submit your expense report by tomorrow
+mail	It was a pleasure meeting you at the conference
+mail	Best regards and have a great weekend
+tech	the vehicle software update failed during installation
+tech	we need to calibrate the front camera sensor
+tech	the battery management system monitors cell temperature
+tech	please restart the server after changing the configuration
+tech	the brake controller sends a message over the network
+tech	this function returns an empty list when no results are found
+tech	the engine torque is limited at low speed
+tech	we fixed a memory leak in the audio driver
+tech	adaptive cruise control keeps a safe following distance
+tech	the build pipeline runs unit tests automatically
+tech	the infotainment display freezes when the phone is connected
+tech	lane keeping assist requires clear road markings
+tech	add a timeout to the database query
+tech	the charging station supports fast charging
+tech	the parser throws an exception on invalid input
+tech	we are migrating the backend to the cloud
+tech	the steering angle sensor needs to be replaced
+tech	merge the pull request after the review
+tech	the radar detects objects in poor visibility
+tech	encryption keys are stored in a secure element
+tech	the app crashes when the screen rotates
+tech	reduce the latency of the wireless connection
+tech	the supplier will deliver the prototype in March
+tech	the electric motor produces instant torque
+tech	we should refactor this module before the release
+tech	the log file contains diagnostic trouble codes
+tech	enable debug mode in the developer settings
+tech	the vehicle passed the emission test
+tech	deploy the new firmware to the test bench
+tech	the algorithm estimates the distance to the pedestrian
+mixed	今日の meeting は何時からですか
+mixed	この feature は来週 release します
+mixed	新しい dashboard の design を確認してください
+mixed	明日の presentation の slides を送ります
+mixed	サーバーの deployment が失敗しました
+mixed	この bug の priority を上げてください
+mixed	週末は shopping と lunch に行きます
+mixed	battery の capacity を測定する
+mixed	今月の budget を確認しました
+mixed	adaptive cruise control の仕様書です
+mixed	password を reset してください
+mixed	この project の deadline は金曜日です
+mixed	camera の calibration が必要です
+mixed	Android の keyboard を作っています
+mixed	昨日の feedback を反映しました
+mixed	driver の monitoring system を開発する
+mixed	次の sprint の planning をしましょう
+mixed	email の subject を変更しました
+mixed	schedule の update をお願いします
+mixed	この library の license を確認する
+mixed	test の coverage が足りない
+mixed	Happy Birthday 楽しい一日を
+mixed	security の review を依頼しました
+mixed	user interface の prototype を作る
+mixed	vehicle の speed を表示する
+mixed	今週の report を upload しました
+mixed	network の connection が不安定です
+mixed	customer の request に対応する
+mixed	machine learning の model を training する
+mixed	この document は draft です

@@ -1,0 +1,27 @@
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library")
+
+mozc_cc_library(
+    name = "kbd_bridge",
+    srcs = ["kbd_bridge.cc"],
+    hdrs = ["kbd_bridge.h"],
+    deps = [
+        "//base:system_util",
+        "//base:util",
+        "//data_manager",
+        "//engine",
+        "//protocol:candidate_window_cc_proto",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//session:session_handler",
+    ],
+)
+
+mozc_cc_binary(
+    name = "mozc_kbd",
+    srcs = ["kbd_main.cc"],
+    deps = [
+        ":kbd_bridge",
+        "//base:init_mozc",
+        "@com_google_absl//absl/flags:flag",
+    ],
+)
