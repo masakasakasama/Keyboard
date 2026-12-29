@@ -5,7 +5,7 @@ import jaconv
 from engines import Mozc, Old
 import judge
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../data/')
-R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../results/')
+R = os.environ.get('KBD_RESULTS') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../results/')
 def load(*fs): return [dict(zip(('cat', 'ctx', 'read', 'gold'), l.rstrip('\n').split('\t')), src=f.split('_')[1]) for f in fs for l in open(D + f + '.tsv') if l[0] != '#']
 SETS = {'dev': ('ja_hand_dev', 'ja_jsut_dev'), 'final': ('ja_hand_final', 'ja_jsut_final', 'ja_ajimee')}
 
@@ -35,7 +35,7 @@ def prime(e, ctx, n=2):
 
 def run(job):
     mode, items = job
-    e = Old() if mode == 'old' else Mozc('mozc_kbd_ctx' if mode == 'patch' else 'mozc_kbd')
+    e = Old() if mode == 'old' else Mozc('mozc_kbd_ctx' if mode == 'patch' else None)
     out = []
     for it in items:
         if mode != 'old': e('clear')   # 学習なしの状態で測る

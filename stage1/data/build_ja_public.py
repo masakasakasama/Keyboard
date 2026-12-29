@@ -39,6 +39,7 @@ for k, v in yaml.safe_load(open(f'{corp}/jsut-label/text_kana/basic5000.yaml')).
 print('JSUT 読みが一致した文', len(rows))
 random.Random(20261229).shuffle(rows)
 W('ja_jsut_dev.tsv', [('general', '', r, t) for _, t, r in rows[:100]])
+W('ja_jsut_preddev.tsv', [('general', '', r, t) for _, t, r in rows[300:700]])
 W('ja_jsut_final.tsv', [('general', '', r, t) for _, t, r in rows[100:300]])
 hm = [l.rstrip('\n').split('\t') for l in open('ja_handmade.tsv') if not l.startswith('#')]
 W('ja_hand_dev.tsv', [r for i, r in enumerate(hm) if i % 3 == 0])
