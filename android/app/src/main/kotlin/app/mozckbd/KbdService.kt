@@ -94,9 +94,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         // URL の欄と、アプリが入力の補助を断っている欄では、候補は出すが勝手には直さない。パスワードとメールの欄では何も出さない
         val uri = cls == InputType.TYPE_CLASS_TEXT && v == InputType.TYPE_TEXT_VARIATION_URI
         en.plain = latin && !uri || cls != InputType.TYPE_CLASS_TEXT
-        en.noFix = uri || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        en.noFix = uri; en.light = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         plainKeys = numeric || latin
-        if (!restarting) { english = latin; go(if (numeric) Layout.SYMBOL else base()) }
+        if (!restarting) { english = latin || prefs.english; latinField = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         render()
     }
@@ -129,6 +129,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
+    private var latinField = false       // メールや URL など、英字で始める欄
     private var fieldQuiet = false
     /** パスワード欄など、またはシークレットのときは、変換・英単語・指のずれのどれも覚えない */
     private fun applyQuiet() {
@@ -198,7 +199,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "left", "right" -> if (!comp.move(a)) key(if (a == "left") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
             "mod" -> comp.modify()
             "sym" -> { comp.submit(); go(Layout.SYMBOL) }
-            "abc" -> { comp.submit(); if (kb?.layout != Layout.SYMBOL) english = !english; go(base()) }
+            "abc" -> { comp.submit(); if (kb?.layout != Layout.SYMBOL) { english = !english; if (!latinField) prefs.english = english }; go(base()) }
             "emoji" -> openEmoji()
             "slideL", "slideR" -> {  // 空白キーの滑らせ。文の端では止まる（ほかの欄へ飛ばない）
                 val l = a == "slideL"

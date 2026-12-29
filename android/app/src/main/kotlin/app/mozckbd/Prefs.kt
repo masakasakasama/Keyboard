@@ -12,6 +12,8 @@ class Prefs(c: Context) : EnglishComposer.Store {
     /** キーボードの横幅（画面の何%か） */
     var wide: Int get() = sp.getInt("wide", 100); set(v) = sp.edit().putInt("wide", v).apply()
     var emojiRecent: List<String> get() = sp.getString("emoji", "")!!.split(' ').filter { it.isNotEmpty() }; set(v) = sp.edit().putString("emoji", v.joinToString(" ")).apply()
+    /** 最後に使っていたのが英語なら true。次に開いたときも同じ言語で始める */
+    var english: Boolean get() = sp.getBoolean("english", false); set(v) = sp.edit().putBoolean("english", v).apply()
     var personal: Boolean get() = sp.getBoolean("personal", true); set(v) = sp.edit().putBoolean("personal", v).apply()
     override var enFix: Boolean get() = sp.getBoolean("enFix", true); set(v) = sp.edit().putBoolean("enFix", v).apply()
     override var enWords: String get() = sp.getString("enWords", "")!!; set(v) = sp.edit().putString("enWords", v).apply()

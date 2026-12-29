@@ -33,5 +33,12 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     c.plain = true; t("候補なしの欄", "teh dont", "teh dont"); check("候補なし", c.labels, c.labels.isEmpty()); c.plain = false
     st.enFix = false; t("自動修正オフ", "teh ", "teh "); st.enFix = true
     t("語の途中に足す", "hello <s ", "hellos ")
+    // ' の付く形
+    for ((k, w) in listOf("i" to "I'm", "im" to "I'm", "you" to "you're", "do" to "don't", "we" to "we're", "tha" to "that's", "ca" to "can't", "they" to "they're", "she" to "she's")) { e.text.clear(); c.reset(); type(k); check("' の付く形を早めに出す $k", c.labels, w in c.labels.take(6)) }
+    t("i'm", "i'm late ", "I'm late "); t("続けて打つ", "implanning ", "I'm planning "); t("続けて打つ", "yesterday idont ", "yesterday idont "); t("続けて打つ", "dontworry ", "don't worry ")
+    e.text.clear(); c.reset(); type("implann"); check("続けて打つ途中", c.labels, c.labels.any { it.startsWith("I'm plan") }); t("続けていない語", "illness impossible important identity shelter ", "illness impossible important identity shelter ")
+    c.light = true; t("補助を断る欄でも ' は補う", "im planning teh dont ", "I'm planning teh don't "); c.light = false
+    st.enWords = "im\t5"; t("前に覚えてしまった im も直す", "im here ", "I'm here "); st.enWords = ""
+    t("戻した im は残す", "im <", "im "); t("戻した im は残す", "im ", "im "); st.enWords = ""
     println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
 } }

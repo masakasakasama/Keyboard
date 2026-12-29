@@ -78,9 +78,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             (row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, if (ja) 0f else .5f) + (if (ja) listOf(Key("-", "ー", 9f, 1, chars = listOf("-"))) else emptyList()) +
                 f("shift", if (ja) "◀" else "⇧", 0f, 2, 1.5f).let { if (ja) Key("left", "◀", 0f, 2, 1.5f, act = "left", repeat = true) else it } +
                 row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-                f("sym", "123", 0f, 3, 1.5f) + f("abc", if (ja) "ABC" else "あ", 1.5f, 3, 1.3f) + (if (ja) listOf(f("emoji", "😀", 3.8f, 3, 1.1f)) else emptyList()) +
-                Key(",", if (ja) "、" else ",", 2.8f, 3, chars = listOf(if (ja) "、" else ","), alts = if (ja) emptyList() else listOf("'", "\"", "-", ";")) + f("space", "空白", if (ja) 4.9f else 3.8f, 3, if (ja) 2.3f else 3.4f) +
-                Key(".", if (ja) "。" else ".", 7.2f, 3, chars = listOf(if (ja) "。" else "."), alts = if (ja) emptyList() else listOf("?", "!", ":", "…")) + f("enter", "↵", 8.2f, 3, 1.8f)).map { if (ja) Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) else it }
+                (if (ja) listOf(f("sym", "123", 0f, 3, 1.5f), f("abc", "ABC", 1.5f, 3, 1.3f), Key(",", "、", 2.8f, 3, chars = listOf("、")), f("emoji", "😀", 3.8f, 3, 1.1f), f("space", "空白", 4.9f, 3, 2.3f), Key(".", "。", 7.2f, 3, chars = listOf("。")), f("enter", "↵", 8.2f, 3, 1.8f))
+                else listOf(f("sym", "123", 0f, 3, 1.3f), f("abc", "あ", 1.3f, 3, 1.2f), Key(",", ",", 2.5f, 3, chars = listOf(","), alts = listOf("\"", "-", ";")), f("space", "空白", 3.5f, 3, 3f), Key("'", "'", 6.5f, 3, chars = listOf("'"), alts = listOf("\"", "’", "“", "”")), Key(".", ".", 7.5f, 3, chars = listOf("."), alts = listOf("?", "!", ":", "…")), f("enter", "↵", 8.5f, 3, 1.5f)))).map { if (ja) Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) else it }
         }
         // よく使う記号を1枚目に、残りを2枚目に。日本語から開いたときは、？ ！ などを全角にする（半角の ? は出さない）
         Layout.SYMBOL -> row("1234567890", 0, 0f) + (when {

@@ -29,7 +29,8 @@ class TestService : KbdService() {
         override fun beginBatchEdit(): Boolean { if (depth++ == 0) kept = field.selectionEnd; return true }
         override fun endBatchEdit(): Boolean { depth--; return depth > 0 }
         override fun getExtractedText(r: android.view.inputmethod.ExtractedTextRequest?, f: Int) = android.view.inputmethod.ExtractedText().apply { text = field.text; selectionStart = field.selectionStart; selectionEnd = if (oldAnswers && depth > 0) kept else field.selectionEnd }
-         override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
+         override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {  // 画面に付いていない EditText は矢印キーで動かないので、代わりに動かす
+            if (e.action == android.view.KeyEvent.ACTION_DOWN) field.setSelection((field.selectionEnd + if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1).coerceIn(0, field.length())); true } else if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
     val info = EditorInfo()
     var oldAnswers = false
     var sent: android.view.inputmethod.InputContentInfo? = null
@@ -85,7 +86,7 @@ class ScreenTest {
         // 隙間・端を押しても必ず何かが反応する
         for (x in 0..1235 step 7) for (y in 0 until kb.height step 7) kb.hit(x.toFloat(), y.toFloat())
         // 英字・ローマ字・記号
-        open(plain); tap("abc"); tap("h"); tap("i"); assertEquals("hi", text.lowercase()); tap("space")
+        open(plain); tap("abc"); open(plain); assertEquals("英語で終えたら英語で始まる", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); assertEquals("hi", text.lowercase()); tap("space")
         val e2 = System.currentTimeMillis() + 60000; while (!English.ready && System.currentTimeMillis() < e2) Thread.sleep(100)
         assertTrue("英語の準備", English.ready)
         for (c in "tomor") tap(c.toString()); shot("5_english")
