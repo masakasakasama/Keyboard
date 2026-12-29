@@ -1,0 +1,131 @@
+package app.mozckbd
+
+import android.content.Intent
+import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.UnderlineSpan
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import java.io.File
+import kotlin.concurrent.thread
+
+open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
+    private lateinit var prefs: Prefs
+    private lateinit var comp: Composer
+    private var kb: KeyboardView? = null
+    private var bar: CandidateBar? = null
+    private var secret = false
+    private var lastEdit = 0L
+    private var wiped = 0
+    private var english = false          // 記号から戻るときに使う
+    private var noLearn = false
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this); wiped = prefs.wipeMozc
+        comp = Composer(this, ::render) { kb?.confirmTouches() }
+        val main = Handler(Looper.getMainLooper())
+        thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
+            val f = Engine.data(this)
+            main.post { Mozc.init(f, File(filesDir, "mozc")); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
+        }
+    }
+
+    override fun onCreateInputView(): View {
+        val k = KeyboardView(this, prefs, this); kb = k
+        val h = resources.displayMetrics.density
+        val b = CandidateBar(this, { comp.pick(it) }, { prefs.hand = it; k.saveTouches(); k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE }); bar = b
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); addView(b.grid, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
+        return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(b, LinearLayout.LayoutParams(-1, (46 * h).toInt())); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS; val v = info.inputType and InputType.TYPE_MASK_VARIATION
+        secret = (cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
+            (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        if (wiped != prefs.wipeMozc && Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); wiped = prefs.wipeMozc }
+        val quiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        if (quiet != noLearn) { noLearn = quiet; Mozc.eval("private", if (quiet) "1" else "0") }
+        if (!restarting) comp.reset()
+        val k = kb ?: return
+        k.secret = quiet; k.startField(); k.requestLayout()
+        val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
+        val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
+        if (!restarting) { english = latin; go(if (numeric) Layout.SYMBOL else base()) }
+        k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
+        render()
+    }
+
+    override fun onFinishInputView(finishing: Boolean) {
+        super.onFinishInputView(finishing)
+        if (comp.active) { currentInputConnection?.finishComposingText() }
+        comp.reset(); kb?.saveTouches(); Mozc.eval("sync")
+    }
+
+    override fun onEvaluateFullscreenMode() = false
+
+    /** 利用者がカーソルを動かしたら、打っている途中のものを区切る */
+    override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
+        super.onUpdateSelection(os, oe, ns, ne, cs, ce)
+        if (SystemClock.uptimeMillis() - lastEdit < 400) return
+        if (comp.active && !(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); comp.reset() }
+        else if (!comp.active && comp.cands.isNotEmpty()) comp.reset()
+    }
+
+    private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.layout = l; kb?.shift = 0; if (l == Layout.ENGLISH) autoShift() }
+    private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
+
+    private fun render() {
+        val k = kb ?: return
+        k.spaceLabel = if (comp.active) "変換" else "空白"
+        bar?.show(if (secret) emptyList() else comp.cands, if (comp.active) "-" else prefs.hand, secret)
+        if (k.layout != Layout.ENGLISH && k.layout != Layout.SYMBOL) k.enterLabel = if (comp.active) "確定" else k.enterLabel.takeIf { it != "確定" } ?: label()
+    }
+    private fun label() = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
+
+    override fun onText(s: String) {
+        when (kb?.layout) {
+            Layout.KANA, Layout.ROMAJI -> comp.input(s)
+            Layout.ENGLISH -> { commit(s); autoShift() }
+            else -> comp.direct(s)
+        }
+    }
+
+    override fun onAction(a: String) {
+        val ic = currentInputConnection ?: return
+        when (a) {
+            "back" -> if (!comp.backspace()) { lastEdit = SystemClock.uptimeMillis(); if (!ic.getSelectedText(0).isNullOrEmpty()) ic.commitText("", 1) else key(KeyEvent.KEYCODE_DEL); if (kb?.layout == Layout.ENGLISH) autoShift() }
+            "space" -> if (!comp.convert()) { if (kb?.layout == Layout.ENGLISH || kb?.layout == Layout.SYMBOL) commit(" ") else comp.direct("　"); if (kb?.layout == Layout.ENGLISH) autoShift() }
+            "enter" -> if (!comp.submit()) { val x = action(); if (x > EditorInfo.IME_ACTION_NONE) ic.performEditorAction(x) else commit("\n"); comp.reset(); if (kb?.layout == Layout.ENGLISH) autoShift() }
+            "left", "right" -> if (!comp.move(a)) key(if (a == "left") KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+            "mod" -> comp.modify()
+            "sym" -> { comp.submit(); go(Layout.SYMBOL) }
+            "abc" -> { comp.submit(); if (kb?.layout != Layout.SYMBOL) english = !english; go(base()) }
+            "settings" -> { comp.submit(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+    private fun key(c: Int) = sendDownUpKeyEvents(c)
+    private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (!secret && (currentInputConnection?.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) ?: 0) != 0) 1 else 0 }
+
+    // ---- Editor ----
+    override fun commit(text: String) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1) }
+    override fun compose(text: CharSequence, focus: IntRange?) {
+        lastEdit = SystemClock.uptimeMillis()
+        val s = SpannableString(text)
+        if (s.isNotEmpty()) s.setSpan(UnderlineSpan(), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
+        if (focus != null && !focus.isEmpty()) s.setSpan(BackgroundColorSpan(0x553B82F6), focus.first, focus.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
+        currentInputConnection?.setComposingText(s, 1)
+    }
+    override fun before(n: Int) = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString()?.substringAfterLast('\n') ?: ""
+}

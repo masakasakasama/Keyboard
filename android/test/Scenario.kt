@@ -1,0 +1,66 @@
+package app.mozckbd
+// パソコン上で、本物の Mozc につないで操作を確かめる: Scenario <lib.so> <mozc.data> <assets>
+import java.io.File
+import java.util.Random
+
+class FakeEditor : Editor {
+    val text = StringBuilder(); var comp = ""; var focus: IntRange? = null
+    override fun commit(text: String) { this.text.append(text); comp = "" }
+    override fun compose(text: CharSequence, focus: IntRange?) { comp = text.toString(); this.focus = focus }
+    override fun before(n: Int) = text.takeLast(n).toString()
+}
+var bad = 0
+fun check(name: String, got: Any?, ok: Boolean) { println((if (ok) "OK  " else "NG  ") + name + " → " + got); if (!ok) bad++ }
+
+fun main(a: Array<String>) {
+    System.load(a[0]); val prof = File.createTempFile("mzc", "").apply { delete() }
+    var t0 = System.nanoTime(); Mozc.init(File(a[1]), prof); println("起動 %.0f ms".format((System.nanoTime() - t0) / 1e6))
+    val e = FakeEditor(); val c = Composer(e, {}, {}); c.reset()
+    fun type(s: String) = s.forEach { c.input(it.toString()) }
+    fun clear() { c.reset(); e.text.clear(); e.comp = "" }
+
+    type("きょうはいいてんき"); check("予測が出る", c.cands.take(5), "今日はいい天気" in c.cands.take(5))
+    c.convert(); check("変換", e.comp, e.comp == "今日はいい天気"); c.submit(); check("確定", e.text, e.text.toString() == "今日はいい天気" && !c.active)
+    check("次の語", c.cands.take(5), c.cands.isNotEmpty()); val n = c.cands[0]; c.pick(0); check("次の語を選ぶ", e.text, e.text.toString() == "今日はいい天気$n")
+    clear(); type("いたりありょこう"); val i = c.cands.indexOf("イタリア旅行"); check("候補", i, i >= 0); c.pick(i); check("候補で確定", e.text to c.cands.take(4), e.text.toString() == "イタリア旅行" && c.cands.isNotEmpty())
+    clear(); type("か"); c.modify(); check("濁点", e.comp, e.comp == "が"); type("は"); c.modify(); c.modify(); check("半濁点", e.comp, e.comp == "がぱ")
+    c.backspace(); c.backspace(); check("全部消す", e.comp, e.comp == "" && !c.active && c.cands.isEmpty())
+    clear(); type("わたしのなまえはなかのです"); c.convert(); val f0 = e.focus; c.move("right"); check("文節の移動", "${e.comp} $f0→${e.focus}", f0 != e.focus); c.submit(); check("文節つき確定", e.text, e.comp == "" && e.text.length > 5)
+    clear(); type("きょう"); c.convert(); c.backspace(); check("変換を取り消す", e.comp, e.comp == "きょう" && !c.converting)
+    clear(); type("あした"); c.convert(); type("は"); check("変換中に続けて打つ", "${e.text}|${e.comp}", e.text.isNotEmpty() && e.comp == "は")
+    clear(); type("あ"); c.submit(); check("かなのまま確定", e.text, e.text.toString() == "あ"); c.direct("、"); check("句読点", e.text, e.text.toString() == "あ、")
+    clear(); c.romaji = true; type("kyouhaiitenki"); check("ローマ字", e.comp, e.comp == "きょうはいいてんき"); c.convert(); check("ローマ字変換", e.comp, e.comp == "今日はいい天気")
+    clear(); type("hon"); c.submit(); check("最後のn", e.text, e.text.toString() == "ほん")
+    clear(); type("kannji"); check("nn", e.comp, e.comp == "かんじ"); clear(); type("shuppatsusyasha"); check("拗音・促音", e.comp, e.comp == "しゅっぱつしゃしゃ")
+    clear(); type("ky"); check("途中の英字", e.comp, e.comp == "ky"); c.submit(); check("途中の英字を確定", e.text, e.text.toString() == "ky")
+    // 学習と、学習しない欄
+    c.romaji = false
+    fun top(s: String): List<String> { clear(); type(s); return c.cands.take(3).also { clear() } }
+    fun use(k: String, w: String) { clear(); type(k); c.convert(); var g = 0; while (e.comp != w && g++ < 40) c.convert(); check("$w を選ぶ", e.comp, e.comp == w); c.submit() }
+    val b0 = top("こうしょう"); Mozc.eval("private", "1"); use("こうしょう", "鉱床"); Mozc.eval("private", "0"); check("学習しない欄", "$b0 → ${top("こうしょう")}", top("こうしょう") == b0)
+    use("こうしょう", "鉱床"); check("学習", top("こうしょう"), top("こうしょう")[0] == "鉱床"); Mozc.eval("sync")
+    Mozc.eval("clear"); c.reset(); check("学習の消去", top("こうしょう"), top("こうしょう") == b0)
+    // 速さ（パソコン上の値）
+    val ts = ArrayList<Double>(); for (s in listOf("よろしくおねがいします", "ありがとうございます", "あしたのかいぎはなんじからですか")) { clear(); for (ch in s) { t0 = System.nanoTime(); c.input(ch.toString()); ts += (System.nanoTime() - t0) / 1e6 } }
+    ts.sort(); println("1字ごとの時間 中央 %.1f ms / 95%% %.1f ms / 最大 %.1f ms".format(ts[ts.size / 2], ts[ts.size * 95 / 100], ts.last()))
+
+    // 当たり判定：模擬の指（ばらつきとずれを加える）で、押し間違いの割合を比べる。実際の指の測定ではない
+    val pr = KeyPrior(File(a[2], "kana.tsv").readLines().asSequence()); val ids = "あかさたなはまや らわ".filter { it != ' ' }.map { it.toString() } + "゛"
+    val pos = mapOf("あ" to (1 to 0), "か" to (2 to 0), "さ" to (3 to 0), "た" to (1 to 1), "な" to (2 to 1), "は" to (3 to 1), "ま" to (1 to 2), "や" to (2 to 2), "ら" to (3 to 2), "わ" to (2 to 3), "゛" to (1 to 3))
+    val keys = ids.map { TouchModel.Target(it, pos[it]!!.first * 72f + 36, pos[it]!!.second * 54f + 27, 72f, 54f, true) }
+    val row = listOf("あいうえお", "かきくけこがぎぐげご", "さしすせそざじずぜぞ", "たちつてとだぢづでどっ", "なにぬねの", "はひふへほばびぶべぼぱぴぷぺぽ", "まみむめも", "やゆよゃゅょ", "らりるれろ", "わをんー")
+    val text = File(a[3]).readLines().flatMap { l -> l.map { it.toString() }.filter { ch -> row.any { ch in it } } + "|" }
+    for ((label, ox, oy) in listOf(Triple("ずれなし", 0f, 0f), Triple("右下にずれる指", .22f, .18f))) for ((mode, sm, pe) in listOf(Triple("補正なし", false, false), Triple("来やすさだけ", true, false), Triple("両方", true, true))) {
+        val m = TouchModel(); val r = Random(7); var n = 0; var miss = 0; val prev = ArrayList<String>()
+        for (ch in text) {
+            if (ch == "|") { prev.clear(); m.confirmed(); continue }
+            val want = keys.first { it.id == row.indexOfFirst { g -> ch in g }.let { i -> "あかさたなはまやらわ"[i].toString() } }
+            val x = want.x + (ox + .24f * r.nextGaussian().toFloat()) * 72; val y = want.y + (oy + .24f * r.nextGaussian().toFloat()) * 54
+            val hit = m.resolve(x, y, keys, if (sm) pr.after(prev) else null, pe); n++
+            m.typed(hit, x, y); if (hit !== want) { miss++; m.deleted(); m.typed(want, x, y) }
+            prev += ch
+        }
+        println("模擬の指・$label・$mode: 押し間違い %.1f%%（%d回）".format(100.0 * miss / n, n))
+    }
+    println(if (bad == 0) "全部OK" else "NG $bad 件"); prof.deleteRecursively(); System.exit(if (bad == 0) 0 else 1)
+}

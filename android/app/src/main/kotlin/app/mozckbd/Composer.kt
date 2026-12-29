@@ -1,0 +1,124 @@
+package app.mozckbd
+
+/** 入力欄への操作。画面部品に依存させず、パソコン上でも試せるようにする。 */
+interface Editor {
+    fun commit(text: String)
+    fun compose(text: CharSequence, focus: IntRange?)
+    fun before(n: Int): String
+}
+
+/** 打っている途中の文字・変換中の状態・候補を管理する。変換と学習はすべて Mozc に任せる。 */
+class Composer(private val ed: Editor, private val onChange: () -> Unit, private val onCommit: () -> Unit) {
+    var comp = ""; private set
+    var converting = false; private set
+    var cands: List<String> = emptyList(); private set
+    var romaji = false
+    private var context = ""
+    val active get() = comp.isNotEmpty()
+
+    fun reset() {
+        comp = ""; converting = false; cands = emptyList(); context = ""
+        Mozc.eval("cancel"); Mozc.eval("new")
+        onChange()
+    }
+
+    fun input(s: String) {
+        if (converting) submit()
+        if (!active) context = ed.before(60)
+        comp = if (romaji) Romaji.convert(comp + s) else comp + s
+        refresh()
+    }
+
+    private fun refresh() {
+        converting = false
+        val kana = comp.dropLast(Romaji.tail(comp))
+        if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
+        else { Mozc.eval("context", context); cands = Mozc.eval("type", kana)?.cands ?: emptyList() }
+        ed.compose(comp, null)
+        onChange()
+    }
+
+    /** Mozc の返事を画面に反映する */
+    private fun take(o: Mozc.Out, tail: String = "") {
+        o.result?.let { ed.commit(it); context = (context + it).takeLast(60); onCommit() }
+        cands = o.cands
+        val rest = o.preedit
+        if (rest.isEmpty()) {
+            converting = false; comp = tail
+            if (tail.isNotEmpty()) refresh()
+        } else {
+            comp = rest.joinToString("") { it.key } + tail
+            if (converting) show(rest) else ed.compose(comp, null)
+        }
+        onChange()
+    }
+
+    private fun show(segs: List<Mozc.Seg>) {
+        var p = 0; var focus: IntRange? = null
+        for (s in segs) { if (s.focus) focus = p until p + s.value.length; p += s.value.length }
+        ed.compose(segs.joinToString("") { it.value }, focus)
+    }
+
+    fun pick(i: Int) {
+        val c = cands.getOrNull(i) ?: return
+        val tail = if (converting) "" else comp.takeLast(Romaji.tail(comp))
+        if (!active) context = context.ifEmpty { ed.before(60) }
+        val o = Mozc.eval("pick", c)
+        if (o == null) { val t = c; comp = ""; ed.commit(t); reset() } else take(o, tail)
+    }
+
+    /** 変換キー。打っていなければ false */
+    fun convert(): Boolean {
+        if (!active) return false
+        if (!converting) {
+            comp = Romaji.finish(comp)
+            Mozc.eval("context", context); Mozc.eval("type", comp)
+        }
+        val o = Mozc.eval("space") ?: return true
+        converting = true
+        take(o)
+        return true
+    }
+
+    fun move(cmd: String): Boolean {
+        if (!converting) return active
+        Mozc.eval("key", cmd)?.let { take(it) }
+        return true
+    }
+
+    /** 今の表示のまま確定する。打っていなければ false */
+    fun submit(): Boolean {
+        if (!active) return false
+        if (!converting) {
+            val f = Romaji.finish(comp)
+            if (f != comp || Romaji.tail(comp) > 0) { comp = f; Mozc.eval("context", context); Mozc.eval("type", comp) }
+        }
+        val shown = comp
+        val o = Mozc.eval("submit")
+        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); reset() } else take(o)
+        return true
+    }
+
+    fun backspace(): Boolean {
+        if (!active) { if (cands.isNotEmpty()) reset(); return false }
+        if (!converting) comp = comp.dropLast(1)
+        refresh()
+        if (!active) onChange()
+        return true
+    }
+
+    /** ゛゜小：最後の1字を 濁点→半濁点→小さい字 の順に切り替える */
+    fun modify() {
+        if (!active || converting) return
+        val c = comp.last(); val g = CYCLE.firstOrNull { c in it } ?: return
+        comp = comp.dropLast(1) + g[(g.indexOf(c) + 1) % g.length]
+        refresh()
+    }
+
+    /** 記号や数字をそのまま入れる。打っている途中なら先に確定する */
+    fun direct(s: String) { submit(); ed.commit(s); reset() }
+
+    companion object {
+        private val CYCLE = "かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ あぁ いぃ うぅゔ えぇ おぉ やゃ ゆゅ よょ わゎ".split(' ')
+    }
+}

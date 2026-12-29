@@ -1,23 +1,59 @@
-name: Mozc for Android
+name: Android
 on:
   push:
     branches: ['claude/mozc-keyboard-android']
-    paths: ['android/native/**', 'stage1/phrases/*.gz', '.github/workflows/android-native.yml']
 permissions:
   contents: read
 jobs:
   native:
+    strategy: { matrix: { kind: [android, host] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          ls "$ANDROID_HOME/ndk"; export ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
-          android/native/build.sh "$RUNNER_TEMP/mozc"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache@v4
+        id: c
         with:
-          name: native
+          key: native-${{ matrix.kind }}-${{ hashFiles('android/native/**', 'stage1/phrases/*.gz') }}
           path: |
             android/app/src/main/jniLibs
             android/app/src/main/assets/mozc.data
-          retention-days: 7
+            android/build-host
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: |
+          export ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1) JAVA_HOME=$JAVA_HOME_21_X64
+          android/native/build.sh "$RUNNER_TEMP/mozc" ${{ matrix.kind }}
+      - run: |
+          cd android; ls -d app/src/main/jniLibs app/src/main/assets/mozc.data build-host 2>/dev/null | tar cf "$RUNNER_TEMP/n.tar" -T -; tar tvf "$RUNNER_TEMP/n.tar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.kind }}
+          path: ${{ runner.temp }}/n.tar
+          retention-days: 5
+  app:
+    needs: native
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: native-android, path: /tmp/n1 }
+      - uses: actions/download-artifact@v4
+        with: { name: native-host, path: /tmp/n2 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - name: Build and test
+        working-directory: android
+        run: |
+          tar xf /tmp/n1/n.tar; tar xf /tmp/n2/n.tar; ls -la build-host app/src/main/jniLibs/* app/src/main/assets
+          ls $ANDROID_HOME/platforms $ANDROID_HOME/build-tools
+          export JAVA_HOME=$JAVA_HOME_21_X64 VC=$(git rev-list --count HEAD)
+          gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:assembleRelease :app:testDebugUnitTest --continue
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/shots
+          retention-days: 14

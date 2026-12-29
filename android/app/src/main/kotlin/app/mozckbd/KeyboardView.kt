@@ -1,0 +1,204 @@
+package app.mozckbd
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.hypot
+
+enum class Layout(val kind: String) { KANA("kana"), ROMAJI("romaji"), ENGLISH("english"), SYMBOL("symbol") }
+
+/** 1つのキー。chars は [中央, 左, 上, 右, 下]（フリック）。act があれば機能キー。 */
+class Key(val id: String, val label: String, val col: Float, val row: Int, val w: Float = 1f, val chars: List<String> = emptyList(), val act: String? = null, val repeat: Boolean = false) {
+    val rect = RectF()
+}
+
+class Palette(c: Context) {
+    val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val bg = c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100)
+    val key = c.getColor(if (dark) android.R.color.system_neutral1_700 else android.R.color.system_neutral1_0)
+    val func = c.getColor(if (dark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_200)
+    val ink = c.getColor(if (dark) android.R.color.system_neutral1_50 else android.R.color.system_neutral1_900)
+    val sub = c.getColor(if (dark) android.R.color.system_neutral2_300 else android.R.color.system_neutral2_600)
+    val accent = c.getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+    val onAccent = c.getColor(if (dark) android.R.color.system_accent1_800 else android.R.color.system_accent1_0)
+}
+
+@SuppressLint("ViewConstructor")
+class KeyboardView(c: Context, private val prefs: Prefs, private val listener: Listener) : View(c) {
+    interface Listener {
+        fun onText(s: String)
+        fun onAction(a: String)
+    }
+
+    var layout = Layout.KANA
+        set(v) { if (field != v) { flush(); field = v; keys = build(v); place(); prev.clear() }; invalidate() }
+    var shift = 0; set(v) { field = v; invalidate() }          // 0 なし / 1 次の1字 / 2 固定
+    var enterLabel = "↵"; set(v) { field = v; invalidate() }
+    var spaceLabel = "空白"; set(v) { field = v; invalidate() }
+    var secret = false                                          // パスワード欄。学習も予測もしない
+    private var pal = Palette(c)
+    private val dp = resources.displayMetrics.density
+    private var keys = build(layout)
+    private val models = HashMap<String, TouchModel>()
+    private var gen = prefs.touchGen
+    private val priors = HashMap<Layout, KeyPrior>()
+    private val prev = ArrayList<String>()
+    private val main = Handler(Looper.getMainLooper())
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private inner class Press(val key: Key, val x: Float, val y: Float) { var dir = 0; var repeated = false; var tick: Runnable? = null }
+    private val presses = LinkedHashMap<Int, Press>()
+
+    // ---- 配列 ----
+    private fun build(l: Layout): List<Key> = when (l) {
+        Layout.KANA -> listOf(
+            f("sym", "☆123", 0f, 0), k("あ", 1f, 0, "あいうえお"), k("か", 2f, 0, "かきくけこ"), k("さ", 3f, 0, "さしすせそ"), f("back", "⌫", 4f, 0, repeat = true),
+            f("left", "◀", 0f, 1, repeat = true), k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"), f("right", "▶", 4f, 1, repeat = true),
+            f("abc", "ABC", 0f, 2), k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"), f("space", "空白", 4f, 2),
+            f("settings", "⚙", 0f, 3), Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。?!", 3f, 3, chars = listOf("、", "。", "？", "！", "…")), f("enter", "↵", 4f, 3),
+        )
+        Layout.ROMAJI, Layout.ENGLISH -> {
+            val ja = l == Layout.ROMAJI
+            row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, if (ja) 0f else .5f) + (if (ja) listOf(Key("-", "ー", 9f, 1, chars = listOf("-"))) else emptyList()) +
+                f("shift", if (ja) "◀" else "⇧", 0f, 2, 1.5f).let { if (ja) Key("left", "◀", 0f, 2, 1.5f, act = "left", repeat = true) else it } +
+                row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
+                f("sym", "123", 0f, 3, 1.5f) + f("abc", if (ja) "ABC" else "あ", 1.5f, 3, 1.3f) +
+                Key(",", if (ja) "、" else ",", 2.8f, 3, chars = listOf(if (ja) "、" else ",")) + f("space", "空白", 3.8f, 3, 3.4f) +
+                Key(".", if (ja) "。" else ".", 7.2f, 3, chars = listOf(if (ja) "。" else ".")) + f("enter", "↵", 8.2f, 3, 1.8f)
+        }
+        Layout.SYMBOL -> row("1234567890", 0, 0f) + row("@#¥_&-+()/", 1, 0f) + row("*\"':;!?~", 2, 0f) + f("back", "⌫", 8f, 2, 2f, true) +
+            f("abc", "戻る", 0f, 3, 2f) + row("%=", 3, 2f) + f("space", "空白", 4f, 3, 2f) + row(".,", 3, 6f) + f("enter", "↵", 8f, 3, 2f)
+    }
+    private fun k(id: String, col: Float, r: Int, s: String) = Key(id, id, col, r, chars = s.map { it.toString() })
+    private fun f(id: String, label: String, col: Float, r: Int, w: Float = 1f, repeat: Boolean = false) = Key(id, label, col, r, w, act = id, repeat = repeat)
+    private fun row(s: String, r: Int, from: Float) = s.mapIndexed { i, ch -> Key(ch.toString(), ch.toString(), from + i, r, chars = listOf(ch.toString())) }
+
+    override fun onMeasure(ws: Int, hs: Int) = setMeasuredDimension(MeasureSpec.getSize(ws), (prefs.height * 4 * dp + 8 * dp).toInt())
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = place()
+    override fun onConfigurationChanged(n: Configuration?) { pal = Palette(context); invalidate() }
+
+    /** 片手のときは、その手の側に寄せて幅を狭める */
+    fun place() {
+        if (width == 0) return
+        val cols = if (layout == Layout.KANA) 5f else 10f
+        val one = prefs.hand != "both"; val w = width * if (one) .84f else 1f
+        val x0 = if (prefs.hand == "right") width - w else 0f
+        val u = (w - 6 * dp) / cols; val rh = (height - 8 * dp) / 4
+        for (k in keys) k.rect.set(x0 + 3 * dp + k.col * u, 4 * dp + k.row * rh, x0 + 3 * dp + (k.col + k.w) * u, 4 * dp + (k.row + 1) * rh)
+        invalidate()
+    }
+
+    override fun onDraw(cv: Canvas) {
+        cv.drawColor(pal.bg)
+        val gap = (if (layout == Layout.KANA) 3 else 2.5f).toFloat() * dp
+        for (k in keys) {
+            val p = presses.values.lastOrNull { it.key === k }
+            val r = RectF(k.rect).apply { inset(gap, gap + dp) }
+            fill.color = when { p != null -> pal.accent; k.act == "enter" -> pal.accent; k.act != null && k.act != "mod" -> pal.func; else -> pal.key }
+            cv.drawRoundRect(r, 9 * dp, 9 * dp, fill)
+            val lit = p != null || k.act == "enter"
+            text.color = if (lit) pal.onAccent else pal.ink
+            val s = when {
+                p != null && k.chars.isNotEmpty() -> cased(k.chars[p.dir.coerceAtMost(k.chars.size - 1)])
+                k.act == "enter" -> enterLabel
+                k.act == "space" -> spaceLabel
+                k.act == "shift" -> if (shift == 2) "⇪" else "⇧"
+                else -> cased(k.label)
+            }
+            if (k.act == "shift" && shift > 0) text.color = pal.accent
+            val big = k.act == null && s.length == 1
+            text.textSize = (if (big) (if (p != null) 27f else 23f) else if (s.length == 1) 20f else 14f) * dp
+            cv.drawText(s, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+        }
+        // フリックの行き先を、押している間だけ周りに出す
+        for (p in presses.values) if (p.key.chars.size == 5) for (d in 1..4) {
+            val r = RectF(p.key.rect).apply { inset(gap + 6 * dp, gap + 6 * dp); offset(if (d == 1) -p.key.rect.width() * .82f else if (d == 3) p.key.rect.width() * .82f else 0f, if (d == 2) -p.key.rect.height() * .82f else if (d == 4) p.key.rect.height() * .82f else 0f) }
+            if (r.top < 0) r.offset(0f, -r.top + dp); if (r.bottom > height) r.offset(0f, height - r.bottom - dp)
+            fill.color = if (p.dir == d) pal.accent else pal.func
+            cv.drawRoundRect(r, 8 * dp, 8 * dp, fill)
+            text.color = if (p.dir == d) pal.onAccent else pal.ink; text.textSize = 20 * dp
+            cv.drawText(p.key.chars[d], r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+        }
+    }
+    private fun cased(s: String) = if (layout == Layout.ENGLISH && shift > 0) s.uppercase() else s
+
+    // ---- 指の動き ----
+    private fun model(): TouchModel {
+        if (gen != prefs.touchGen) { models.clear(); gen = prefs.touchGen }
+        return models.getOrPut(prefs.hand + "." + layout.kind) { TouchModel().apply { load(prefs.touch(prefs.hand, layout.kind)) } }
+    }
+    private fun prior(): ((String) -> Float)? {
+        if (!prefs.smartKeys || secret || layout == Layout.SYMBOL) return null
+        return priors.getOrPut(layout) { KeyPrior(context.assets.open(layout.kind + ".tsv").bufferedReader().readLines().asSequence()) }.after(prev)
+    }
+
+    /** 画面の座標から、どのキーを押したことにするかを決める */
+    fun hit(x: Float, y: Float): Key {
+        val t = keys.map { TouchModel.Target(it.id, it.rect.centerX(), it.rect.centerY(), it.rect.width(), it.rect.height(), it.act == null || it.act == "mod") }
+        val r = model().resolve(x, y, t, prior(), prefs.personal && !secret)
+        return keys[t.indexOf(r)].also { if (!secret && layout != Layout.SYMBOL) model().typed(r, x, y) }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val i = e.actionIndex; val id = e.getPointerId(i)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                for (o in presses.keys.toList()) release(o)  // 前の指を離す前に次を押しても、順番どおりに入れる
+                val k = hit(e.getX(i), e.getY(i)); val p = Press(k, e.getX(i), e.getY(i)); presses[id] = p
+                if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (k.repeat) { fire(k, 0); p.repeated = true; p.tick = object : Runnable { override fun run() { fire(k, 0); main.postDelayed(this, 55) } }.also { main.postDelayed(it, 420) } }
+            }
+            MotionEvent.ACTION_MOVE -> for (n in 0 until e.pointerCount) presses[e.getPointerId(n)]?.let { p ->
+                if (p.key.chars.size == 5) {
+                    val dx = e.getX(n) - p.x; val dy = e.getY(n) - p.y
+                    p.dir = if (hypot(dx, dy) < 15 * dp) 0 else if (abs(dx) > abs(dy)) (if (dx < 0) 1 else 3) else (if (dy < 0) 2 else 4)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> release(id)
+            MotionEvent.ACTION_CANCEL -> { presses.values.forEach { it.tick?.let(main::removeCallbacks) }; presses.clear() }
+        }
+        invalidate()
+        return true
+    }
+    private fun release(id: Int) {
+        val p = presses.remove(id) ?: return
+        p.tick?.let(main::removeCallbacks)
+        if (!p.repeated) fire(p.key, p.dir)
+    }
+    private fun flush() { presses.values.forEach { it.tick?.let(main::removeCallbacks) }; presses.clear() }
+
+    private fun fire(k: Key, dir: Int) {
+        if (k.act != null) {
+            when (k.act) { "back" -> { model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "shift" -> { shift = (shift + 1) % 3; return }; else -> prev.clear() }
+            listener.onAction(k.act)
+        } else {
+            val c = cased(k.chars[dir.coerceAtMost(k.chars.size - 1)])
+            prev.add(if (layout == Layout.KANA) c else k.id)
+            if (prev.size > 8) prev.removeAt(0)
+            listener.onText(c)
+            if (shift == 1) shift = 0
+        }
+    }
+
+    // ---- 指のずれの学習 ----
+    fun confirmTouches() { if (!secret) model().confirmed() }
+    fun startField() { prev.clear(); models.values.forEach { it.discard() } }
+    fun saveTouches() {
+        if (gen != prefs.touchGen) { models.clear(); gen = prefs.touchGen; return }
+        for ((n, m) in models) { val (h, l) = n.split('.'); prefs.saveTouch(h, l, m.save()) }
+    }
+    /** 画面テスト用：キーの中心 */
+    fun center(id: String) = keys.first { it.id == id }.rect.let { it.centerX() to it.centerY() }
+}
