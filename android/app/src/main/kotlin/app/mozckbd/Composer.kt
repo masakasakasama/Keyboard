@@ -62,7 +62,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         onChange()
     }
 
-    fun input(s: String) {
+    fun input(text: String) {
+        val s = questionWidth(text)
         if (converting) submit()
         last = null
         if (!active) context = ed.before(60)
@@ -91,7 +92,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 確定した後の候補に、続きの言い回しを混ぜる。上の3つ（大では2つ）は次の語のまま */
     private fun follow(words: List<String>): List<String> {
         if (ahead == 0) return emptyList()
-        val result = (own(ed.before(60)) + general(words)).distinct()
+        val result = (own(ed.before(60)) + general(words)).map(::questionWidth).distinct()
         return if (ahead == 1) result.take(3) else result
     }
     private fun general(words: List<String>): List<String> {
@@ -116,7 +117,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 何も打っていないときに、カーソルの前の文章から続きを出す */
     fun peek() {
         if (active || ahead < 3 || cands.isNotEmpty()) return
-        val mine = own(ed.before(60))
+        val mine = own(ed.before(60)).map(::questionWidth)
         val b = ed.before(60)
         cands = if (b.isEmpty()) (mine + if (ahead >= 5) starters() else emptyList()).distinct() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
@@ -125,14 +126,14 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** Mozc の返事を画面に反映する */
     private fun take(o: Mozc.Out, tail: String = "") {
         val yomi = comp.removeSuffix(tail)
-        o.result?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
+        o.result?.let(::questionWidth)?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
         cands = o.cands
         val rest = o.preedit
         if (rest.isEmpty()) {
             converting = false; comp = tail
             if (tail.isNotEmpty()) refresh()
         } else {
-            comp = rest.joinToString("") { it.key } + tail
+            comp = rest.joinToString("") { questionWidth(it.key) } + tail
             if (converting) show(rest) else ed.compose(comp, null)
         }
         if (!active && o.result != null) cands = follow(cands)
@@ -142,7 +143,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     private fun show(segs: List<Mozc.Seg>) {
         var p = 0; var focus: IntRange? = null
         for (s in segs) { if (s.focus) focus = p until p + s.value.length; p += s.value.length }
-        ed.compose(segs.joinToString("") { it.value }, focus)
+        ed.compose(segs.joinToString("") { questionWidth(it.value) }, focus)
     }
 
     fun pick(i: Int) {
@@ -234,6 +235,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun direct(s: String) { submit(); ed.commit(s); reset() }
 
     companion object {
+        // Mozc の変換中の読みは半角の ? になる。かなに戻る時も表示・確定は全角を守る。
+        // 日本語の Composer のみで使い、英語・数字欄・貼り付けには適用しない。
+        private fun questionWidth(s: String) = s.replace('?', '？')
         private val MARKS = setOf("、", "。", "！", "？")  // 専用のキーがあるので、言葉を先に出す
         private val ROWS = "あいうえおぁぃぅぇぉ かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてとっ だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも やゆよゃゅょ らりるれろ わをんー".split(' ')
         private val FACES = listOf("(^^)", "(^o^)", "(*^^*)", "^_^", "(>_<)", "(T_T)", "(;_;)", "(´・ω・｀)", "(｀・ω・´)", "(*´ω｀*)", "m(_ _)m", "＼(^o^)／", "( ・∇・)", "(・∀・)", "(￣▽￣)", "(-_-)", "(°_°)", "Σ(ﾟДﾟ)", "(^_^;)", "(´；ω；｀)", "(╹◡╹)", "( ˘ω˘ )", "٩( 'ω' )و", "¯\\_(ツ)_/¯", "┐(´д｀)┌", "(๑>◡<๑)", "orz", "(笑)", "(泣)")

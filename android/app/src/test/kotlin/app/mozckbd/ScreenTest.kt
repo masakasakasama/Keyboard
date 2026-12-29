@@ -182,6 +182,13 @@ class ScreenTest {
             assertEquals("フリック感度$sensitivity", want, text)
         }
         Prefs(s).flickSensitivity = 5
+        // Mozc の変換中は内部の読みが半角になる。取り消しや途中編集でも全角の？を維持する。
+        open(plain)
+        tap("あ", dx = -90f); tap("あ", dx = -90f); tap("、", dy = -90f)
+        assertEquals("いい？", text); tap("space"); tap("back")
+        assertEquals("変換を取り消しても全角", "いい？", text)
+        tap("、", dy = -90f); tap("た"); tap("enter")
+        assertEquals("続けて打って確定しても全角", "いい？？た", text)
         // ^_^：顔文字
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
         Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
