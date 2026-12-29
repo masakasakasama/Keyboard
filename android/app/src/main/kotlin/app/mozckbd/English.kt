@@ -64,6 +64,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     var learn = true
     var own: (String) -> List<String> = { emptyList() }     // 本人がよく書く続き
     var copied: (String) -> List<String> = { emptyList() }  // コピーした文にあった言葉
+    var emoji: (String) -> List<String> = { emptyList() }   // 語に合う絵文字
     var ahead = InputLevels.DEFAULT_PREDICTION          // 先読みの強さ（Composer と同じ）
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
@@ -164,7 +165,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
                 word + " " + extend(ctx, next, if (ahead >= 9) 3 else 2)
             }
         } else emptyList()
-        cands = (base.take(3) + phrase + base.drop(3)).distinct().take(10)
+        cands = (base.take(3) + phrase + base.drop(3)).distinct().take(10).let { it.take(3) + emoji(low).take(2) + it.drop(3) }
         onChange()
     }
 
@@ -292,7 +293,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 次の語と、その続きまでつないだもの */
     private fun follow(): List<String> {
         val b = ed.before(80); if (ahead == 0) return emptyList()
-        val result = (own(b) + general(b)).distinct()
+        val result = (own(b) + general(b)).distinct().let { it.take(2) + emoji(b.trimEnd().takeLastWhile { c -> c.isLetter() }) + it.drop(2) }
         return if (ahead == 1) result.take(3) else result
     }
     private fun extend(before: String, first: String, depth: Int): String {

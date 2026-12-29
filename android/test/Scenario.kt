@@ -103,6 +103,23 @@ fun main(a: Array<String>) {
     c.confirm(); check("残りも確定", e.text, e.text.toString() == "設定項目カテゴリ")
     clear(); type("せっていこうもくかてごり"); c.moveCaret(8); val li = c.labels.indexOf("設定項目｜"); check("途中の候補", li, li > 0); c.pick(li); check("途中の候補を選ぶ", e.text.toString() + "|" + c.comp, e.text.toString() == "設定項目" && c.comp == "かてごり"); type("の"); check("続けて打つ", c.comp, c.comp == "のかてごり")
     clear(); type("せっていこうもくかてごり"); c.moveCaret(8); c.pick(0); check("全体の候補", e.text.toString() + "|" + c.comp, e.text.toString() == "設定項目カテゴリ" && !c.active)
+    // 電卓
+    fun calc(k: String) = k.split(' ').fold("") { x, y -> Calc.press(x, y) }
+    for ((k, w) in listOf("1 2 0 0 × 3" to "3,600", "1 + 2 × 3" to "7", "1 0 0 0 + 1 0 %" to "1,100", "1 0 0 0 − 1 0 %" to "900", "2 0 0 × 1 5 %" to "30", "5 0 %" to "0.5", "0 . 1 + 0 . 2" to "0.3", "1 ÷ 3" to "0.333333333333", "1 2 ×" to "12", "8 × + 2" to "10", "− 5 + 2" to "-3", "1 . 5 . 2" to "1.52", "0 0 7" to "7", "1 00 00 × 1 00 00" to "100,000,000", "2 + 3 = × 4" to "20", "9 ⌫ 8" to "8", "5 C 6" to "6")) check("電卓 $k", Calc.eval(calc(k))?.let(Calc::format), Calc.eval(calc(k))?.let(Calc::format) == w)
+    check("0で割る", Calc.eval(calc("5 ÷ 0")), Calc.eval(calc("5 ÷ 0")) == null); check("空", Calc.eval(""), Calc.eval("") == null)
+    // 言葉に合う絵文字
+    c.emoji = { EmojiWords.ja(it) }; c.ahead = 5
+    for ((k, w) in listOf("ありがとう" to "🙏", "おつかれさまです" to "🍵", "おめでとう" to "🎉", "おやすみ" to "🌙", "すし" to "🍣", "いぬ" to "🐶")) { clear(); type(k); check("絵文字 $k", c.cands.take(6), c.cands.take(7).let { x -> w in x || k == "いぬ" && x.any(EmojiWords::isEmoji) } && !EmojiWords.isEmoji(c.cands[0])) }
+    clear(); type("ありがとう"); c.confirm(); check("確定した後の絵文字", c.cands.take(6), "🙏" in c.cands.take(5)); c.pick(c.cands.indexOf("🙏")); check("続けて入る", e.text, e.text.toString() == "ありがとう🙏")
+    clear(); type("すし"); c.pick(c.cands.indexOf("🍣")); check("言葉の代わりに入る", e.text, e.text.toString() == "🍣" && !c.active)
+    for (k in listOf("かいぎは", "あいたい", "すきやきを", "おやすみのひ")) { clear(); type(k); check("関係ない言葉には出さない $k", c.cands.take(6), c.cands.take(3).none(EmojiWords::isEmoji)) }; clear(); type("きょうはありがとう"); check("文の終わり", c.cands.take(5), "🙏" in c.cands.take(5)); c.emoji = null
+    // 単語の登録。文の中でも使える
+    Mozc.eval("words", "めあど", "taro@example.com", "ぽちまる", "歩智丸"); clear(); type("めあど"); check("登録した単語", c.cands.take(3), "taro@example.com" in c.cands.take(3)); clear(); type("ぽちまるとさんぽにいく"); c.confirm(); check("文の中の登録した単語", e.text, "歩智丸" in e.text)
+    Mozc.eval("words"); clear(); type("ぽちまる"); check("登録を消す", c.cands.take(3), "歩智丸" !in c.cands)
+    // 意味を調べる
+    if (a.size > 5) { val d = Dict(File(a[5]))
+        for ((q, w) in listOf("meet" to "会う", "Going" to "行く", "studies" to "勉強", "食べる" to "eat", "たべる" to "eat", "食べました" to "eat", "行った" to "go", "きれい" to "pretty", "美しくない" to "beautiful", "ice cream" to "アイス")) { val r = d.look(q); check("辞書 $q", r.firstOrNull()?.let { it.put + ": " + it.text.take(40).replace("\n", " / ") }, r.take(4).any { w in it.text || w in it.put }) }
+        check("無い言葉", d.look("ぬぬぬぬぬ").size, d.look("ぬぬぬぬぬ").isEmpty()); val t = System.nanoTime(); repeat(1000) { d.look(listOf("a", "zebra", "あ", "駅", "run")[it % 5]) }; println("辞書を引く時間 %.3f ミリ秒".format((System.nanoTime() - t) / 1e9)) }
     // 本人の言い回し
     val hf = File.createTempFile("habits", ".tsv"); hf.delete(); var h = Habits(hf)
     fun say(vararg u: String) { var b = ""; for (x in u) { h.add(x, b); b += x }; h.learn() }

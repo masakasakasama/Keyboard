@@ -30,11 +30,16 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private val clipBtn = icon(R.drawable.ic_clip, "コピーの履歴", "clip") { clip() }
     private val quietBtn = icon(R.drawable.ic_secret, "シークレット", "quiet") { quiet() }
     private val handBtn = icon(R.drawable.ic_both, "左手・両手・右手", "tools") { toolsOpen = !toolsOpen; last?.invoke() }
-    private val icons = listOf(clipBtn, quietBtn, handBtn)
+    var calc: () -> Unit = {}; var look: () -> Unit = {}
+    private val calcBtn = icon(R.drawable.ic_calc, "電卓", "calc") { calc() }
+    private val lookBtn = icon(R.drawable.ic_dict, "辞書", "look") { look() }
+    /** 辞書を開いている */
+    var lookOn = false; set(v) { field = v; paint() }
+    private val icons = listOf(clipBtn, quietBtn, handBtn, calcBtn, lookBtn)
     private val gear = cell("⚙", 17f) { toolsOpen = false; settings() }.apply { tag = "settings"; contentDescription = "設定" }
     private val extra = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }  // 確定の取り消し・貼り付け・左右の選択
     private var side = "both"
-    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); gear.setTextColor(topSub) }
+    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); calcBtn.setColorFilter(topSub); lookBtn.setColorFilter(if (lookOn) topAccent else topSub); gear.setTextColor(topSub) }
     /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
     var undoable: String? = null
     var correctionNotice: String? = null
@@ -57,7 +62,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     init {
         setBackgroundColor(pal.bg); orientation = VERTICAL
         addView(LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL
-            for (v in icons) addView(v, LayoutParams((44 * dp).toInt(), -1))
+            for (v in icons) addView(v, LayoutParams((41 * dp).toInt(), -1))
             addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(extra, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
             addView(gear, LayoutParams((44 * dp).toInt(), -1))
         }, LayoutParams(-1, (TOOLS * dp).toInt()))

@@ -19,6 +19,9 @@
 | Taskmaster 1–4 | 英語の学習。アプリでは英語のキーの当たり判定の表（集計値）に使用 | CC BY 4.0 |
 | Schema-Guided Dialogue | 英語の学習 | CC BY-SA 4.0 |
 | wordfreq | 英語の語の頻度 | データ CC BY-SA 4.0、コード Apache 2.0 |
+| ejdict-hand | 英和辞書（`assets/dict.tsv.xz`） | CC0（同梱の LICENSE で確認） |
+| JMdict（jmdict-simplified 3.6.2 の common） | 和英辞書（同上。和英の部分は CC BY-SA 4.0 で提供） | CC BY-SA 4.0（EDRDG の条件で出典を表示） |
+| Unicode CLDR 49（cldr-annotations-full） | 英語の言葉と絵文字の表 | Unicode License v3 |
 
 使わなかったもの: Topical-Chat（利用した時点で契約 CDLA-Sharing 1.0 への同意とみなされるため、使わず削除した）
 

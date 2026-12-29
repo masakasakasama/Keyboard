@@ -284,6 +284,16 @@ https://creativecommons.org/licenses/by-sa/4.0/
 ウィキペディアの執筆者  https://ja.wikipedia.org/  https://creativecommons.org/licenses/by-sa/4.0/
 言葉の選び方と並びには、Wikimedia の閲覧数（CC0）を使いました。
 
+■ 意味を調べる辞書（assets/dict.tsv）
+英和：ejdict-hand（くじらはんど ほか）  https://github.com/kujirahand/EJDict  CC0（著作権なし）
+和英：JMdict。This app uses the JMdict/EDICT dictionary files. These files are the property of the Electronic Dictionary Research and Development Group, and are used in conformance with the Group's licence.
+https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project  https://www.edrdg.org/edrdg/licence.html
+jmdict-simplified 3.6.2（https://github.com/scriptin/jmdict-simplified）の形を変えて使いました。和英の部分は CC BY-SA 4.0 で提供します。
+https://creativecommons.org/licenses/by-sa/4.0/
+
+■ 英語の言葉と絵文字の表（assets/emoji_en.tsv）
+Unicode CLDR 49 の絵文字の名前を一部使いました。Copyright © 1991-2026 Unicode, Inc.  Unicode License v3  https://www.unicode.org/license.txt
+
 ■ Zinna-IME（Mozc を Android に組み込む方法の参考）
 https://github.com/soichi11208/Zinna-IME
 Copyright 2026 zinna-IME soichi1208tenko

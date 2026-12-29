@@ -50,7 +50,7 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
         when (page) {
             "touch" -> touch(); "convert" -> convert(); "layout" -> layouts(); "look" -> look()
-            "learn" -> learn(); "stats" -> stats(); "copy" -> copy(); "manage" -> manage(); else -> home()
+            "learn" -> learn(); "stats" -> stats(); "copy" -> copy(); "words" -> words(); "manage" -> manage(); else -> home()
         }
     }
 
@@ -67,6 +67,7 @@ class SettingsActivity : Activity() {
             go("touch", "フリック感度 ${prefs.flickSensitivity}・押し間違い補正 ${level(prefs.keyPower)}")
             go("convert", "文章の先読み ${level(prefs.ahead)}・英語の自動修正 ${onOff(prefs.enFix)}")
             go("layout", "日本語 ${if (prefs.qwertyJa) "ローマ字" else "フリック"}・英語 QWERTY")
+            go("words", "${prefs.words.size}語を登録")
             go("look", "高さ ${prefs.height}・横幅 ${prefs.wide}%・${HANDS[prefs.hand]}・振動 ${onOff(prefs.haptic)}")
         }
         card {
@@ -105,6 +106,7 @@ class SettingsActivity : Activity() {
             }) { prefs.ahead = it }
             note("続きは候補に出すだけで、選ばない限り入りません。")
         }
+        card("絵文字") { sw("言葉に合う絵文字を候補に出す", prefs.emojiWords, "ありがとう → 🙏、birthday → 🎂 など。") { prefs.emojiWords = it } }
         card("日本語") {
             sw("「確定」で漢字にする", prefs.enterKanji, "4文字以上のとき、自然な変換で確定します。3文字以下と、変換を取り消した直後は、打ったままです。") { prefs.enterKanji = it }
         }
@@ -131,6 +133,32 @@ class SettingsActivity : Activity() {
         card("英語") { note("QWERTY配列です。") }
         card("言語の切り替え") { note("左下の地球の印のキーで切り替えます。どの画面でも同じ場所です。最後に使った言語で始まります。") }
         trial("ここで打って試せます")
+    }
+
+    /** 単語の登録 */
+    private fun words() {
+        fun entry(h: String, t: String) = EditText(this).apply { hint = h; tag = t; isSingleLine = true; textSize = 17f; setTextColor(pal.ink); setHintTextColor(pal.sub) }
+        card("単語を登録する") {
+            val yomi = entry("よみ（例：めあど）", "yomi"); val word = entry("言葉（例：住所や名前、決まった文）", "word")
+            box.addView(yomi, LinearLayout.LayoutParams(-1, -2)); box.addView(word, LinearLayout.LayoutParams(-1, -2))
+            btn("登録する") {
+                val y = yomi.text.toString().trim().map { if (it in 'ァ'..'ヶ') it - 0x60 else it }.joinToString(""); val w = word.text.toString().trim().replace('\t', ' ')
+                val p = (y to w)
+                if (y.isEmpty() || w.isEmpty()) Toast.makeText(this, "よみと言葉の両方を入れてください", Toast.LENGTH_SHORT).show()
+                else if (y.any { it !in 'ぁ'..'ゖ' && it != 'ー' && it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' }) Toast.makeText(this, "よみは、ひらがなか英字で入れてください", Toast.LENGTH_LONG).show()
+                else { prefs.words = listOf(p) + prefs.words.filter { it != p }.take(999); build(); Toast.makeText(this, "登録しました", Toast.LENGTH_SHORT).show() }
+            }
+            note("よみを打つと候補に出ます。英字のよみは、英語のキーボードで出ます。この端末の中だけに置きます。")
+        }
+        val all = prefs.words
+        if (all.isNotEmpty()) card("登録した単語（${all.size}）") {
+            for (p in all) box.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; minimumHeight = (56 * dp).toInt()
+                addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply { text = p.second; textSize = 16f; setTextColor(pal.ink) }); addView(TextView(context).apply { text = p.first; textSize = 13f; setTextColor(pal.sub) }) }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(context).apply { text = "消す"; textSize = 15f; setTextColor(pal.accent); val q = (12 * dp).toInt(); setPadding(q, q, q, q); setOnClickListener { ask("「${p.second.take(20)}」を消しますか？") { prefs.words = prefs.words.filter { it != p }; build() } } })
+            })
+        }
     }
 
     private fun look() {
@@ -343,7 +371,7 @@ class SettingsActivity : Activity() {
     private fun ask(s: String, yes: String = "消す", done: String = "消しました", f: () -> Unit) = AlertDialog.Builder(this).setMessage(s).setPositiveButton(yes) { _, _ -> f(); Toast.makeText(this, done, Toast.LENGTH_SHORT).show() }.setNegativeButton("やめる", null).show()
 
     companion object {
-        private val PAGES = mapOf("touch" to "入力の感度", "convert" to "変換・予測", "layout" to "言語と配列", "look" to "見た目・操作", "learn" to "学習・精度", "stats" to "入力の正確さを測る", "copy" to "コピー・プライバシー", "manage" to "管理・リセット")
+        private val PAGES = mapOf("touch" to "入力の感度", "convert" to "変換・予測", "layout" to "言語と配列", "words" to "単語の登録", "look" to "見た目・操作", "learn" to "学習・精度", "stats" to "入力の正確さを測る", "copy" to "コピー・プライバシー", "manage" to "管理・リセット")
         private val HANDS = linkedMapOf("both" to "両手", "left" to "左手", "right" to "右手")
     }
 }

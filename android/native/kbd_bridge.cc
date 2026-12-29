@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <utility>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "base/system_util.h"
 #include "base/util.h"
 #include "data_manager/data_manager.h"
+#include "dictionary/user_dictionary_util.h"
 #include "engine/engine.h"
 #include "engine/modules.h"
 #include "kbd/kana_fix.h"
@@ -18,6 +20,7 @@
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
+#include "protocol/user_dictionary_storage.pb.h"
 #include "session/session_handler.h"
 
 namespace kbd {
@@ -316,6 +319,15 @@ std::string Bridge::Eval(const std::string& line) {
   if (f[0] == "clear") {  // 学習を全消去し、新しい入力欄にする
     m.ClearLearning();
     m.NewSession();
+    return "{}";
+  }
+  if (f[0] == "words") {  // 登録した単語を入れ替える: よみ, 言葉, よみ, 言葉, …
+    mozc::user_dictionary::UserDictionaryStorage st;
+    auto* d = st.add_dictionaries(); d->set_id(1); d->set_name("kbd");
+    for (size_t i = 1; i + 1 < f.size(); i += 2) { auto* e = d->add_entries(); e->set_key(f[i]); e->set_value(f[i + 1]); e->set_pos(mozc::user_dictionary::UserDictionary::NOUN); }
+    { std::ofstream o(mozc::user_dictionary::GetUserDictionaryFileName(), std::ios::binary | std::ios::trunc); st.SerializeToOstream(&o); }
+    m.CancelIfComposing();
+    Input in; in.set_type(Input::RELOAD_AND_WAIT); m.Run(in);
     return "{}";
   }
   if (f[0] == "new") {  // 新しい入力欄（学習は残す）

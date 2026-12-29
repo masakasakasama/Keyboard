@@ -34,8 +34,8 @@ class TestService : KbdService() {
     val info = EditorInfo()
     var oldAnswers = false
     var sent: android.view.inputmethod.InputContentInfo? = null
-    override fun getCurrentInputConnection() = conn
-    override fun getCurrentInputEditorInfo() = info
+    override fun hostConnection() = conn
+    override fun hostInfo() = info
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -45,6 +45,8 @@ class ScreenTest {
     private lateinit var s: TestService; private lateinit var root: View; private lateinit var kb: KeyboardView
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
     private fun all(v: View): List<View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+    /** 画面に付いていないので isShown の代わりに、親まで見えているかを見る */
+    private fun View.isShown0(): Boolean { var v: View? = this; while (v != null) { if (v.visibility != View.VISIBLE) return false; v = v.parent as? View }; return true }
     private fun lay() { idle(); root.measure(View.MeasureSpec.makeMeasureSpec(1236, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); root.layout(0, 0, 1236, root.measuredHeight); idle() }
     private fun shot(name: String) {
         lay(); val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888); root.draw(Canvas(b))
@@ -203,6 +205,20 @@ class ScreenTest {
         for (ro in listOf(false, true)) { Prefs(s).qwertyJa = ro; open(plain); val ja = if (ro) Layout.ROMAJI else Layout.KANA; assertEquals(ja, kb.layout)
             if (!ro) kana("あか"); corner(); assertEquals(Layout.ENGLISH, kb.layout); if (!ro) assertEquals("あか", text); tap("sym"); corner(); assertEquals("記号からは英語に戻る", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); corner(); assertEquals(ja, kb.layout); assertTrue(text, text.lowercase().endsWith("hi")); tap(if (ro) "sym" else "pad"); corner(); assertEquals("数字からは日本語に戻る", ja, kb.layout) }
         Prefs(s).qwertyJa = false; open(plain)
+        // 電卓：答えを文章に入れる
+        fun press(t: String) { lay(); all(root).first { it.tag == t && it.isShown0() }.performClick(); idle() }
+        fun texts() = all(root).filter { it.isShown0() }.filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+        open(plain); kana("あ"); press("calc"); assertEquals("あ", text); for (k in "1 2 0 0 × 3".split(' ')) press("calc$k"); shot("22_calc"); assertTrue(texts().toString(), "3,600" in texts() && "1,200×3" in texts()); press("calc入力"); assertEquals("あ3,600", text); assertTrue(texts().none { it == "入力" })
+        // 言葉に合う絵文字
+        open(plain); kana("ありか"); tap("゛"); kana("とう"); assertEquals("ありがとう", text); shot("23_emoji"); assertTrue(texts().toString(), "🙏" in texts())
+        Prefs(s).emojiWords = false; tap("back"); kana("う"); assertTrue("オフ", texts().take(12).none { it == "🥹" }); Prefs(s).emojiWords = true
+        // 辞書：欄に打った文字は、アプリには入らない
+        open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("look"); kana("たへ"); tap("゛"); kana("る"); assertEquals("朝。", text)
+        fun until(w: String) { val t = System.currentTimeMillis() + 15000; while (texts().none { w in it } && System.currentTimeMillis() < t) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200)) }; assertTrue(texts().toString(), texts().any { w in it }) }
+        until("to eat"); shot("24_dict"); tap("back"); tap("back"); tap("back"); assertEquals("朝。", text); kana("いぬ"); until("dog"); press("lookPut"); assertEquals("朝。dog", text); assertTrue(all(root).none { it is LookPanel && it.visibility == View.VISIBLE })
+        press("look"); tap("abc"); for (c in "meet") tap(c.toString()); until("出会う"); shot("24_dict_en"); assertEquals("朝。dog", text); press("lookClose"); assertEquals("朝。dog", text); tap("a"); assertEquals("閉じた後はアプリに入る", "朝。doga", text.lowercase()); tap("abc")
+        // 登録した単語
+        Prefs(s).words = listOf("めあど" to "taro@example.com"); open(plain); kana("めあ"); tap("た", dy = 90f); tap("゛"); assertEquals("めあど", text); assertTrue(texts().toString(), "taro@example.com" in texts()); Prefs(s).words = emptyList(); open(plain)
         // ^_^：顔文字
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
         Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
@@ -257,7 +273,7 @@ class ScreenTest {
         fun settings(page: String? = null) = Robolectric.buildActivity(SettingsActivity::class.java, android.content.Intent().apply { if (page != null) putExtra("page", page) }).setup().get().also { root = it.window.decorView }
         fun shows(t: String) = all(root).any { it is android.widget.TextView && t in it.text.toString() }
         for (night in listOf("+night", "+notnight")) { RuntimeEnvironment.setQualifiers(night)
-            for (g in listOf(null, "touch", "convert", "layout", "look", "learn", "stats", "copy", "manage")) { settings(g); shot("11_${g ?: "home"}_${night.drop(1)}") } }
+            for (g in listOf(null, "touch", "convert", "layout", "look", "learn", "stats", "copy", "words", "manage")) { settings(g); shot("11_${g ?: "home"}_${night.drop(1)}") } }
         val home = settings(); assertTrue("最初の画面にはスイッチやつまみを置かない", all(root).none { it is android.widget.Switch || it is android.widget.SeekBar }); assertTrue(shows("フリック感度 5・押し間違い補正 5")); assertTrue(shows("文章の先読み 10"))
         all(root).first { it.tag == "go-touch" }.performClick(); assertEquals("touch", shadowOf(home).nextStartedActivity.getStringExtra("page"))
         fun bar(id: String, min: Int, value: Int) { val b = all(root).first { it.tag == id } as android.widget.SeekBar; assertEquals(min, b.min); assertEquals(10, b.max); assertEquals(value, b.progress); assertEquals("$value / 10", (all(root).first { it.tag == "$id-value" } as android.widget.TextView).text.toString()); assertTrue((all(root).first { it.tag == "$id-effect" } as android.widget.TextView).text.isNotEmpty()) }
@@ -266,6 +282,7 @@ class ScreenTest {
         settings("convert"); bar("ahead", 0, 10); assertTrue("例が出る", shows("この端末でかかった時間"))
         (all(root).first { it is android.widget.Switch && it.text.contains("漢字") } as android.widget.Switch).performClick(); assertEquals(false, Prefs(s).enterKanji); Prefs(s).enterKanji = true
         settings("look"); assertTrue(all(root).any { it.tag == "height" } && all(root).any { it.tag == "wide" }); all(root).first { it.tag == "pick-left" }.performClick(); assertEquals("left", Prefs(s).hand); Prefs(s).hand = "both"
+        settings("words"); (all(root).first { it.tag == "yomi" } as EditText).setText("メアド"); (all(root).first { it.tag == "word" } as EditText).setText("taro@example.com"); all(root).first { it is android.widget.TextView && it.text == "登録する" }.performClick(); assertEquals(listOf("めあど" to "taro@example.com"), Prefs(s).words); assertTrue(shows("taro@example.com")); shot("11_words_added"); Prefs(s).words = emptyList()
         settings("layout"); all(root).first { it.tag == "pick-romaji" }.performClick(); assertTrue(Prefs(s).qwertyJa); Prefs(s).qwertyJa = false
     }
 }

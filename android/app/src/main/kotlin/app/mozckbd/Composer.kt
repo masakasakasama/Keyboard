@@ -36,6 +36,13 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 本人がよく書く続き・コピーした文にあった言葉 */
     var own: (String) -> List<String> = { emptyList() }
     var copied: (String) -> List<String> = { emptyList() }
+    /** 読みに合う絵文字。null なら、絵文字を前に出さない */
+    var emoji: ((String) -> List<String>)? = null
+    private fun mixed(list: List<String>, yomi: String): List<String> {
+        val f = emoji ?: return list; val hand = f(yomi); val e = (hand + list.filter(EmojiWords::isEmoji)).distinct().take(3); if (e.isEmpty()) return list
+        val w = list.filter { it !in e }; val n = if (hand.isEmpty()) 3 else 2
+        return w.take(n) + e + w.drop(n)
+    }
     /** 文の書き出しに出す言葉 */
     var starters: () -> List<String> = { emptyList() }
     private var more: Map<String, String> = emptyMap()  // 打っている途中に出す「1番目の候補＋続き」と、その1番目の候補
@@ -95,6 +102,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             more = (a.first.filter { it.length > 1 }.take(InputLevels.composingShort(ahead)) + a.second.take(InputLevels.composingLong(ahead))).map { top + it }.filter { it !in cands }.associateWith { top }
             cands = cands.take(3) + more.keys + cands.drop(3)
         }
+        if (post.isEmpty() && kana.length > 1) cands = mixed(cands, kana)
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
         onChange()
     }
@@ -146,7 +154,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             comp = rest.joinToString("") { questionWidth(it.key) } + tail
             if (converting) show(rest) else ed.compose(comp, null)
         }
-        if (!active && o.result != null) cands = follow(cands)
+        if (!active && o.result != null) cands = follow(cands).let { f -> emoji?.invoke(typed ?: yomi)?.let { e -> f.take(2) + e + f.drop(2) } ?: f }.distinct()
         onChange()
     }
 

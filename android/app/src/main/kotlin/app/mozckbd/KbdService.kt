@@ -31,6 +31,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private lateinit var en: EnglishComposer
     private var kb: KeyboardView? = null
     private var bar: CandidateBar? = null; private var root: LinearLayout? = null
+    private var calc: CalcPanel? = null; private var look: LookPanel? = null
+    @Volatile private var dict: Dict? = null
+    private var wordsGen = 0             // 変換エンジンに渡した、登録した単語の版
     private var panel: ClipPanel? = null; private var emoji: EmojiPanel? = null
     private lateinit var clips: Clips; private lateinit var habits: Habits; private val copy = CopyWords()
     private var pasted = ""                // 「さっきコピーしたもの」を、貼り付けたら出さないようにする
@@ -47,17 +50,43 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         clips = Clips.get(this)
         habits = Habits(File(filesDir, "habits.tsv"))
         clips.onChange = { panel?.fill(); render() }
-        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.copied = ::copied
-        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = ::copied; en.onAccuracy = { kb?.englishEvent(it) }
+        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.copied = ::copied; comp.emoji = { EmojiWords.ja(it) }
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiWords) EmojiWords.en(it) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
             Mozc.eval("fixdata", Engine.unpack(this, "kana", "kana.lm.xz").path)
             English.init(this)
-            main.post { if (!prefs.purged) { en.purge(); prefs.purged = true }; wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
+            EmojiWords.init(this)
+            main.post { giveWords(); if (!prefs.purged) { en.purge(); prefs.purged = true }; wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
     }
+
+    /** 登録した単語を変換エンジンに渡す */
+    private fun giveWords() {
+        if (!Mozc.ready || wordsGen == prefs.wordsGen || comp.active) return
+        wordsGen = prefs.wordsGen
+        Mozc.eval("words", *prefs.words.flatMap { listOf(it.first, it.second) }.toTypedArray())
+    }
+
+    // ---- 辞書の欄。開いている間は、打った文字がアプリではなくこの欄に入る ----
+    protected open fun hostConnection(): InputConnection? = super.getCurrentInputConnection()
+    protected open fun hostInfo(): EditorInfo? = super.getCurrentInputEditorInfo()
+    private val lookInfo = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_DONE }
+    private val looking get() = look?.visibility == View.VISIBLE
+    override fun getCurrentInputConnection(): InputConnection? = if (looking) look?.field?.ic else hostConnection()
+    override fun getCurrentInputEditorInfo(): EditorInfo? = if (looking) lookInfo else hostInfo()
+    private fun openLook() {
+        val l = look ?: return; if (secret) return
+        if (looking) { l.close(); return }
+        comp.submit(); en.finish(); comp.reset(); en.reset(); composed(); emoji?.close(); calc?.close(); panel?.close()
+        val start = hostConnection()?.getSelectedText(0)?.toString()?.trim()?.takeIf { it.length <= 60 } ?: ""
+        if (dict == null) thread { dict = Dict(Engine.unpack(this, "dict", "dict.tsv.xz")) }
+        l.open(start); bar?.lookOn = true; setField(lookInfo, false, kb?.layout == Layout.ENGLISH); render()
+    }
+    private fun lookClosed() { composed(); comp.reset(); en.reset(); bar?.lookOn = false; hostInfo()?.let { setField(it, false, kb?.layout == Layout.ENGLISH) }; render() }
+    private fun insert(s: String) { look?.close(); calc?.close(); habits.learn(); pasting = true; comp.submit(); en.finish(); comp.reset(); commit(s); pasting = false; render() }
 
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
@@ -71,16 +100,28 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }; panel = cp
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h + if (v === ep) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
+        val ca = CalcPanel(this, prefs, ::insert) { bar?.visibility = if (it) View.GONE else View.VISIBLE }; calc = ca
+        look?.close()
+        val lp = LookPanel(this, prefs, { dict?.look(it) }, { clips.items.firstOrNull()?.takeIf { prefs.clips && System.currentTimeMillis() - it.time < 600_000 }?.text }, ::insert,
+            { startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "words").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }, ::lookClosed) { o, n, cs, ce -> selected(o, o, n, n, cs, ce) }; look = lp
+        lp.moved0 = { composed(); comp.reset(); en.reset() }
+        b.calc = { comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = ::openLook
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
             setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
-            addView(b, LinearLayout.LayoutParams(-1, -2)); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
+            addView(lp, LinearLayout.LayoutParams(-1, -2)); addView(b, LinearLayout.LayoutParams(-1, -2)); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (looking) { if (restarting) return; look?.close() }
+        if (!restarting) calc?.close()
+        giveWords(); setField(info, restarting, null)
+    }
+    /** 欄の種類に合わせる。keep があれば、その言語（英語なら true）のまま */
+    private fun setField(info: EditorInfo, restarting: Boolean, keep: Boolean?) {
         val cls = info.inputType and InputType.TYPE_MASK_CLASS; val v = info.inputType and InputType.TYPE_MASK_VARIATION
         secret = (cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
             (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
@@ -101,7 +142,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         // 補助を断る欄でも、文章を書く欄（複数行・送信のある欄）なら、ふつうに直す。直ったものは ⌫ で戻せる
         en.light = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 && info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 && action() != EditorInfo.IME_ACTION_SEND
         plainKeys = numeric || latin
-        if (!restarting) { english = latin || prefs.english; latinField = latin; go(if (numeric) Layout.SYMBOL else base()) }
+        if (!restarting) { english = keep ?: (latin || prefs.english); latinField = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         if (k.layout == Layout.ENGLISH && editorEmpty()) resetEnglishAfterSend()
         render(); peek()
@@ -112,6 +153,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     override fun onFinishInputView(finishing: Boolean) {
         super.onFinishInputView(finishing)
+        look?.close(); calc?.close()
         if (comp.active || en.active) { finishComposing() }
         comp.reset(); en.reset(); kb?.saveTouches(); Mozc.eval("sync"); habits.learn(); habits.save()
     }
@@ -121,11 +163,14 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 利用者がカーソルを動かしたら、打っている途中のものを区切る */
     override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
+        if (!looking) selected(os, oe, ns, ne, cs, ce)
+    }
+    private fun selected(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         compFrom = cs; soon()
         if (kb?.layout == Layout.ENGLISH && ns == 0 && ne == 0 && cs < 0 && editorEmpty()) {
             resetEnglishAfterSend(); peek(); return
         }
-        if (SystemClock.uptimeMillis() - lastEdit < 400) return
+        if (!looking && SystemClock.uptimeMillis() - lastEdit < 400) return
         kb?.discardFlicks()
         if (en.active) {
             val stillHere = shown.isNotEmpty() && ns == ne && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() == shown.take(shownAt)
@@ -203,7 +248,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun render() {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
-        comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.smart = prefs.enterKanji && !secret && !plainKeys
+        comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emoji = if (prefs.emojiWords && !plainKeys && !looking) EmojiWords::ja else null; comp.smart = prefs.enterKanji && !secret && !plainKeys
         bar?.correctionNotice = if (!secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
@@ -284,7 +329,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     // ---- Editor ----
-    override fun commit(text: String) { if (prefs.habits && !noLearn && !plainKeys && !pasting) habits.add(text, before(30).removeSuffix(shown.take(shownAt))); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
+    override fun commit(text: String) { if (prefs.habits && !noLearn && !plainKeys && !pasting && !looking) habits.add(text, before(30).removeSuffix(shown.take(shownAt))); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
     override fun commitPart(text: String, rest: String) {
         val ic = currentInputConnection ?: return
         // 書き込んだ直後は古い位置を返すアプリがあるので、先に調べておく
