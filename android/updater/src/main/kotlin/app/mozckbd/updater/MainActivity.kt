@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import kotlin.concurrent.thread
@@ -26,8 +27,9 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("auto", on).apply(); Updater.daily(this@MainActivity, on) }
         }
         val note = TextView(this).apply { textSize = 14f; text = "自動更新は、Wi-Fiにつながっていて、端末を使っていないときに行います。\n\n通信するのはこのアプリだけです。GitHubの配布欄から新しい版を取ってくるだけで、キーボードで打った内容には触れられません。" }
-        setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad); fitsSystemWindows = true
-            for (v in listOf(now, state, go, auto, note)) addView(v, LinearLayout.LayoutParams(-1, -2)) })
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad)
+            for (v in listOf(now, state, go, auto, note)) addView(v, LinearLayout.LayoutParams(-1, -2)) }
+        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
         Updater.daily(this, auto.isChecked)
     }
     override fun onResume() { super.onResume(); Updater.screen = this; version() }
