@@ -13,3 +13,9 @@
 - `mozc/prediction.patch` 辞書の組み込みと、予測の設定値（減点の強さ・続きの候補の件数）。`dictionary_phrases.txt` という名前で `data/dictionary_oss/` に置いてビルドする
 - `eval/tune_pred.py` 調整用の文だけで設定を比べる。最終評価は `KBD_BIN` `KBD_DATA` `KBD_RESULTS` を指定して各 `eval_ja*.py` を実行
 - `phrases/build_next.py` 確定後の「次の語」の表（`phrases/next.def.gz`）。Mozc の `data/zero_query/zero_query.def` の末尾に足す。測定は `eval/eval_ja_next.py`
+
+## ウェブの言葉の結びつき（後から追加）
+
+「日本語を打つ」「本を売る」のような結びつきを日本語ウェブコーパス2010（100回以上）から約248万件作り、Mozc の collocation の仕組みに渡した（`phrases/build_colloc.py`）。
+`eval/eval_big.py`・`results/ja_web.json`。mozc＝元の Mozc、now＝その前の版、web＝追加後。途中の予測は変わらず、打ち終わった後の変換が良くなった。
+カタカナ語から英語のつづりを出す辞書は `phrases/build_loan.py`（UniDic と wordfreq、よく使う語の優先は自作の `loan_prefer.txt`）。

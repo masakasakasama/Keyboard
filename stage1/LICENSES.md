@@ -6,6 +6,8 @@
 | AJIMEE-Bench | 日本語の最終評価 200問 | CC BY-SA 3.0 |
 | jsut-label（JSUT basic5000） | 日本語の調整 100問・最終評価 200問 | CC BY-SA 3.0 / 4.0、CC BY 2.0 |
 | 日本語ウェブコーパス2010 形態素N-gram（頻度1000以上） | 予測用の言い回し・次の語の表 | 公式ページに「利用条件: 特にありません．二次配布も自由です．」と記載（https://www.s-yata.jp/corpus/nwc2010/ngrams/ の本文で 2026-12-29 に確認） |
+| 同 N-gram（頻度100以上） | 言葉どうしの結びつきの一覧（`phrases/colloc.txt.xz`） | 同上（同じ配布元・同じ利用条件） |
+| UD Japanese-GSD | 変換の比較用の問題を作るためだけに使用（アプリには入れない） | CC BY-SA 4.0（同梱の LICENSE.txt で確認） |
 | UniDic（unidic-lite） | 読みの作成・表記ゆれの判定 | BSD / LGPL / GPL から選択 |
 | Zinna-IME 3ae2cb2 | 比較用の修正（mozc/left-context-from-zinna.patch） | LICENSE は Unlicense または MIT-0、README/NOTICE は Apache 2.0 と記載が食い違う |
 | UD English-EWT | 英語: train は学習、dev/test は評価 | CC BY-SA 4.0 |

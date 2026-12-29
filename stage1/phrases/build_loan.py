@@ -4,7 +4,7 @@
 import sys, re, glob, os, difflib
 from collections import defaultdict
 import unidic_lite, wordfreq
-src, out = sys.argv[1:3]; DELTA = int(os.environ.get('DELTA', 700)); CAP = 250
+src, out = sys.argv[1:3]; DELTA = int(os.environ.get('DELTA', 1700)); CAP = 250
 s = open(os.path.dirname(unidic_lite.__file__) + '/dicdir/sys.dic', 'rb').read().decode('utf8', 'ignore')
 M = defaultdict(set)
 for x in set(re.findall(r"(?<![ァ-ヶー])[ァ-ヶー]{2,}-[A-Za-z][A-Za-z'-]+", s)):
