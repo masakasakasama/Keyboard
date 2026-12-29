@@ -15,7 +15,7 @@ import android.widget.TextView
 
 /** 候補の横1列と、それを広げた一覧。打っていないときは、左手・両手・右手の切り替えを出す。 */
 @SuppressLint("ViewConstructor")
-class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand: (String) -> Unit, private val expand: (Boolean) -> Unit, private val clip: () -> Unit, private val recent: () -> Unit, private val quiet: () -> Unit, private val emoji: () -> Unit) : LinearLayout(c) {
+class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand: (String) -> Unit, private val expand: (Boolean) -> Unit, private val clip: () -> Unit, private val recent: () -> Unit, private val quiet: () -> Unit, private val emoji: () -> Unit, private val settings: () -> Unit, private val undo: () -> Unit) : LinearLayout(c) {
     private val pal = Palette(c); private val dp = resources.displayMetrics.density
     private val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
     private val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
@@ -27,6 +27,8 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
 
     private val clipBtn = ImageView(c).apply { setImageResource(R.drawable.ic_clip); setColorFilter(pal.sub); scaleType = ImageView.ScaleType.CENTER; contentDescription = "コピーの履歴"; setOnClickListener { clip() } }
     private val emojiBtn = TextView(c).apply { text = "😀"; textSize = 19f; gravity = Gravity.CENTER; setTextColor(pal.ink); contentDescription = "絵文字"; setOnClickListener { emoji() } }
+    /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
+    var undoable: String? = null
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
@@ -50,6 +52,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         emojiBtn.visibility = if (secret || now == "-" || list.isNotEmpty()) View.GONE else View.VISIBLE
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
+        if (now != "-") undoable?.let { y -> row.addView(cell("↩ " + if (y.length > 6) y.take(6) + "…" else y, 14f) { undo() }.apply { setTextColor(pal.accent); tag = "undo"; contentDescription = "確定を取り消す" }, LayoutParams(-2, -1)) }
         if (list.isEmpty()) {
             if (open) open = false
             if (!secret && now != "-") fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(pal.accent) }, LayoutParams(-2, -1)) }
@@ -59,6 +62,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             if (!secret && now != "-") row.addView(cell(if (quietOn) "シークレット中" else "シークレット", 13f) { quiet() }.apply { tag = "quiet"
                 if (quietOn) { setTextColor(pal.accent); setTypeface(typeface, android.graphics.Typeface.BOLD) } else setTextColor(pal.sub)
             }, LayoutParams(-2, -1))
+            if (!secret && now != "-") row.addView(cell("⚙", 18f) { settings() }.apply { tag = "settings"; contentDescription = "設定"; setTextColor(pal.sub) }, LayoutParams(-2, -1))
             return
         }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {

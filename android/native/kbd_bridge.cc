@@ -120,6 +120,7 @@ struct Bridge::Impl {
     }
     Input in;
     in.set_type(Input::CREATE_SESSION);
+    in.mutable_capability()->set_text_deletion(mozc::commands::Capability::DELETE_PRECEDING_TEXT);  // 確定の取り消しに要る
     id = Run(in).id();
     // 携帯端末向けの設定。Zinna-IME / Mozc の FillMobileRequest と同じ値。
     Input req;
@@ -132,6 +133,9 @@ struct Bridge::Impl {
     r->set_kana_modifier_insensitive_conversion(true);
     r->set_auto_partial_suggestion(true);
     r->set_candidate_page_size(limit);
+    r->set_emoji_rewriter_capability(Request::ALL);  // 打っている途中の候補にも絵文字を出す
+    for (auto g : {Request::EMOJI_12_1, Request::EMOJI_13_0, Request::EMOJI_13_1, Request::EMOJI_14_0, Request::EMOJI_15_0, Request::EMOJI_15_1})
+      r->add_additional_renderable_character_groups(g);
     Run(req);
     context_set = false;
     context.clear();
@@ -334,6 +338,10 @@ std::string Bridge::Eval(const std::string& line) {
   }
   if (f[0] == "submit") {
     m.last = m.Cmd(SessionCommand::SUBMIT);
+    return m.Json(m.last);
+  }
+  if (f[0] == "undo") {  // 直前の確定の学習を取り消す。画面の文字は呼び出し側で戻す
+    m.last = m.Cmd(SessionCommand::UNDO);
     return m.Json(m.last);
   }
   if (f[0] == "cancel") {

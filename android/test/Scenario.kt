@@ -8,6 +8,7 @@ class FakeEditor : Editor {
     override fun commit(text: String) { this.text.append(text); comp = "" }
     var caret = -1
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString(); this.focus = focus; this.caret = caret }
+    override fun delete(n: Int) { text.setLength(text.length - n) }
     override fun before(n: Int) = text.takeLast(n).toString()
 }
 var bad = 0
@@ -51,11 +52,20 @@ fun main(a: Array<String>) {
     clear(); type("あ"); repeat(3) { c.move("left") }; c.backspace(); type("い"); check("先頭に入れる", e.comp, e.comp == "いあ")
     c.romaji = true; clear(); type("nihongo"); repeat(2) { c.move("left") }; type("no"); check("ローマ字で途中に", e.comp, e.comp == "にほのんご"); clear(); type("kau"); c.move("left"); type("k"); check("途中の英字", e.comp, e.comp == "かkう"); type("i"); check("途中の英字の続き", e.comp, e.comp == "かきう")
     clear(); type("ky"); check("途中の英字", e.comp, e.comp == "ky"); c.submit(); check("途中の英字を確定", e.text, e.text.toString() == "ky")
+    c.romaji = false
+    // 確定の取り消し（かなに戻り、学習も戻る）
+    clear(); type("きょうは"); c.convert(); c.submit(); val u0 = e.text.toString(); c.undo(); check("確定の取り消し", "$u0→${e.text}|${e.comp}", u0 == "今日は" && e.text.isEmpty() && e.comp == "きょうは" && c.active && c.cands.isNotEmpty())
+    c.convert(); c.submit(); check("取り消してからもう一度", e.text, e.text.toString() == "今日は"); c.backspace(); check("消した後は取り消せない", c.undoable, c.undoable == null)
+    clear(); type("いたりありょこう"); c.pick(c.cands.indexOf("イタリア旅行")); c.undo(); check("候補の取り消し", e.comp, e.comp == "いたりありょこう" && e.text.isEmpty())
+    clear(); type("あ"); c.submit(); c.undo(); check("かなの取り消し", e.comp, e.comp == "あ" && e.text.isEmpty()); clear()
+    Mozc.eval("clear")
+    for ((y, m) in listOf("わらい" to "😂", "ねこ" to "🐱", "びーる" to "🍺", "はーと" to "❤")) { clear(); type(y); check("絵文字 $y", c.cands.take(12), c.cands.any { m in it }) }
     // 学習と、学習しない欄
     c.romaji = false
     fun top(s: String): List<String> { clear(); type(s); return c.cands.take(3).also { clear() } }
     fun use(k: String, w: String) { clear(); type(k); c.convert(); var g = 0; while (e.comp != w && g++ < 40) c.convert(); check("$w を選ぶ", e.comp, e.comp == w); c.submit() }
     val b0 = top("こうしょう"); Mozc.eval("private", "1"); use("こうしょう", "鉱床"); Mozc.eval("private", "0"); check("学習しない欄", "$b0 → ${top("こうしょう")}", top("こうしょう") == b0)
+    run { val t0 = top("こうしょう"); use("こうしょう", "鉱床"); c.undo(); clear(); check("取り消したら学習も戻る", top("こうしょう"), top("こうしょう") == t0) }
     use("こうしょう", "鉱床"); check("学習", top("こうしょう"), top("こうしょう")[0] == "鉱床"); Mozc.eval("sync")
     Mozc.eval("clear"); c.reset(); check("学習の消去", top("こうしょう"), top("こうしょう") == b0)
     // 速さ（パソコン上の値）

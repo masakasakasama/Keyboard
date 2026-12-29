@@ -24,8 +24,14 @@ import java.io.File
 /** 入力欄を持たせたキーボード。実際のタッチの動きをそのまま送る。 */
 class TestService : KbdService() {
     val field by lazy { EditText(this) }
-    val conn by lazy { object : BaseInputConnection(field, true) { override fun getEditable() = field.text; override fun getExtractedText(r: android.view.inputmethod.ExtractedTextRequest?, f: Int) = android.view.inputmethod.ExtractedText().apply { text = field.text; selectionStart = field.selectionStart; selectionEnd = field.selectionEnd }; override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
+    val conn by lazy { object : BaseInputConnection(field, true) { override fun getEditable() = field.text; 
+        private var kept = 0; private var depth = 0
+        override fun beginBatchEdit(): Boolean { if (depth++ == 0) kept = field.selectionEnd; return true }
+        override fun endBatchEdit(): Boolean { depth--; return depth > 0 }
+        override fun getExtractedText(r: android.view.inputmethod.ExtractedTextRequest?, f: Int) = android.view.inputmethod.ExtractedText().apply { text = field.text; selectionStart = field.selectionStart; selectionEnd = if (oldAnswers && depth > 0) kept else field.selectionEnd }
+         override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
     val info = EditorInfo()
+    var oldAnswers = false
     var sent: android.view.inputmethod.InputContentInfo? = null
     override fun getCurrentInputConnection() = conn
     override fun getCurrentInputEditorInfo() = info
@@ -61,6 +67,18 @@ class ScreenTest {
         tap("space"); println("変換: $text"); assertEquals("今日は", text); shot("3_converted")
         tap("enter"); assertEquals("今日は", text); shot("4_next")
         tap("back"); assertEquals("今日", text)
+        // 確定の取り消しと、空白キーの滑らせ
+        val d1 = s.resources.displayMetrics.density
+        fun slide(dx: Float) { lay(); val (x, y) = kb.center("space"); ev(MotionEvent.ACTION_DOWN, x, y); ev(MotionEvent.ACTION_MOVE, x + dx * d1, y); idle(); ev(MotionEvent.ACTION_UP, x + dx * d1, y); idle() }
+        open(plain); tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); shot("4b_undo")
+        all(root).first { it.tag == "undo" }.performClick(); idle(); assertEquals("きょうは", text); shot("4c_undone"); tap("enter"); assertEquals("きょうは", text)
+        slide(-17f); assertEquals("きょうは", text); assertEquals(3, s.field.selectionEnd); s.field.setSelection(1); slide(17f); assertEquals(2, s.field.selectionEnd)
+        // 打っている途中の文字の中でも動く。書き込み中に古い位置を返す入力欄（Claude アプリなど）でもずれない
+        for (old in listOf(false, true)) { s.oldAnswers = old
+            open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("さ"); tap("left"); assertEquals("左へ1つ $old", 4, s.field.selectionEnd); tap("left"); assertEquals(3, s.field.selectionEnd); tap("right"); assertEquals(4, s.field.selectionEnd)
+            slide(-17f); assertEquals(3, s.field.selectionEnd); tap("た"); assertEquals("朝。あたかさ", text); assertEquals(4, s.field.selectionEnd); tap("back"); assertEquals("朝。あかさ", text); assertEquals(3, s.field.selectionEnd); tap("right"); tap("right"); assertEquals(5, s.field.selectionEnd); tap("enter"); assertEquals("朝。あかさ", text) }
+        s.oldAnswers = false
+        open(plain); shot("1b_settings"); assertEquals("設定", all(root).first { it.tag == "settings" }.contentDescription); tap("emoji"); (all(root).first { it is EmojiPanel } as EmojiPanel).let { assertEquals(View.VISIBLE, it.visibility); it.close() }
         // 打っている途中に戻って文字を入れる（◀キーと、文字の中のタップ）
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("left"); tap("さ"); assertEquals("朝。あさか", text); assertEquals(4, s.field.selectionEnd)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); s.field.setSelection(3); s.onUpdateSelection(4, 4, 3, 3, 2, 5); idle(); tap("た"); assertEquals("朝。あたさか", text); tap("enter"); assertEquals("朝。あたさか", text)

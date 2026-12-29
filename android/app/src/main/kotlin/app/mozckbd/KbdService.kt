@@ -64,7 +64,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
-            }, ::openEmoji); bar = b
+            }, ::openEmoji, ::openSettings, { comp.undo() }); bar = b
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -85,7 +85,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         wipeIfAsked()
         fieldQuiet = secret || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
         applyQuiet()
-        if (!restarting) { comp.reset(); en.reset() }
+        if (!restarting) { composed(); comp.reset(); en.reset() }
         val k = kb ?: return
         panel?.close(); emoji?.close(); clips.catchUp(); clips.scan()
         k.startField(); k.requestLayout()
@@ -106,7 +106,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     override fun onFinishInputView(finishing: Boolean) {
         super.onFinishInputView(finishing)
-        if (comp.active || en.active) { currentInputConnection?.finishComposingText() }
+        if (comp.active || en.active) { finishComposing() }
         comp.reset(); en.reset(); kb?.saveTouches(); Mozc.eval("sync")
     }
 
@@ -117,12 +117,12 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
         compFrom = cs
         if (SystemClock.uptimeMillis() - lastEdit < 400) return
-        if (en.active) { if (!(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); en.reset() }; return }
+        if (en.active) { if (!(ns == ne && ns == ce)) { finishComposing(); en.reset() }; return }
         if (kb?.layout == Layout.ENGLISH) { en.moved(); return }
         // 打っている途中の文字の中をタップしたら、そこにカーソルを移して続きを打てるようにする
         if (comp.active && ns == ne && cs >= 0 && ns in cs..ce) { if (ns != ce || comp.caret != comp.comp.length) comp.moveCaret(ns - cs); return }
-        if (comp.active && !(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); comp.reset() }
-        else if (!comp.active && comp.cands.isNotEmpty()) comp.reset()
+        if (comp.active && !(ns == ne && ns == ce)) { finishComposing(); comp.reset() }
+        else if (!comp.active && (comp.cands.isNotEmpty() || comp.undoable != null)) comp.reset()
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
@@ -155,6 +155,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun render() {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet
+        bar?.undoable = if (secret || k.layout == Layout.ENGLISH) null else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.active) "変換" else "空白"
         if (k.layout == Layout.ENGLISH) {
@@ -185,7 +186,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 "back" -> done = en.backspace()
                 "space" -> en.space()
                 "enter" -> { en.finish(); done = false }
-                "left", "right", "sym", "abc", "settings" -> { en.finish(); done = false }
+                "left", "right", "slideL", "slideR", "sym", "abc" -> { en.finish(); done = false }
                 else -> done = false
             }
             if (done) { autoShift(); return }
@@ -199,15 +200,22 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "sym" -> { comp.submit(); go(Layout.SYMBOL) }
             "abc" -> { comp.submit(); if (kb?.layout != Layout.SYMBOL) english = !english; go(base()) }
             "emoji" -> openEmoji()
-            "settings" -> { comp.submit(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            "slideL", "slideR" -> {  // 空白キーの滑らせ。文の端では止まる（ほかの欄へ飛ばない）
+                val l = a == "slideL"
+                if (!comp.move(if (l) "left" else "right")) {
+                    if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset()
+                    if ((if (l) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0))?.isEmpty() != true) key(if (l) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+                }
+            }
         }
     }
+    private fun openSettings() { comp.submit(); en.finish(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     private fun openEmoji() { comp.submit(); en.finish(); emoji?.let { if (it.visibility == View.VISIBLE) it.close() else { panel?.close(); it.open() } } }
     private fun key(c: Int) = sendDownUpKeyEvents(c)
     private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (!secret && (currentInputConnection?.getCursorCapsMode(currentInputEditorInfo?.inputType ?: 0) ?: 0) != 0) 1 else 0 }
 
     // ---- Editor ----
-    override fun commit(text: String) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1) }
+    override fun commit(text: String) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
     override fun delete(n: Int) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.deleteSurroundingText(n, 0) }
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) {
         lastEdit = SystemClock.uptimeMillis()
@@ -215,14 +223,22 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (s.isNotEmpty()) s.setSpan(UnderlineSpan(), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
         if (focus != null && !focus.isEmpty()) s.setSpan(BackgroundColorSpan(0x553B82F6), focus.first, focus.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
         val ic = currentInputConnection ?: return
+        val old = shown; val at = if (caret < 0) s.length else caret
+        // 途中の文字の始まりの位置。アプリから知らされた値を先に使う。書き込んだ直後は古い位置を返すアプリがあるので、書き込む前に調べる
+        val from = if (caret < 0 && old != s.toString()) -1 else if (compFrom >= 0) compFrom
+            else ic.getExtractedText(ExtractedTextRequest(), 0)?.let { it.startOffset + it.selectionEnd - shownAt } ?: -1
+        shown = s.toString(); shownAt = at
+        if (from >= 0 && focus == null && plainShown && old == shown && old.isNotEmpty()) { ic.setSelection(from + at, from + at); return }  // カーソルを動かすだけ
+        plainShown = focus == null
         ic.beginBatchEdit()
         ic.setComposingText(s, 1)
-        if (caret >= 0) {  // 末尾の位置から、途中の位置を計算する。位置を返さないアプリでは、知らされていた位置を使う
-            val t = ic.getExtractedText(ExtractedTextRequest(), 0)
-            val from = if (t != null) t.startOffset + t.selectionEnd - s.length else compFrom
-            if (from >= 0) ic.setSelection(from + caret, from + caret)
-        }
+        if (caret >= 0 && from >= 0) ic.setSelection(from + caret, from + caret)
         ic.endBatchEdit()
+        if (s.isEmpty()) composed()
     }
+    // 画面に出している、打っている途中の文字と、その中のカーソルの位置
+    private var shown = ""; private var shownAt = 0; private var plainShown = true
+    private fun finishComposing() { currentInputConnection?.finishComposingText(); composed() }
+    private fun composed() { shown = ""; shownAt = 0; compFrom = -1 }
     override fun before(n: Int) = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString()?.substringAfterLast('\n') ?: ""
 }

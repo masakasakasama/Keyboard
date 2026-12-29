@@ -25,15 +25,29 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     private var fixed: String? = null  // 1番目の候補が打ち間違いの直し案なら、その読み
     private var typed: String? = null  // 直した読みで変換している間、打ったままの文字を取っておく
     val active get() = comp.isNotEmpty()
+    private var last: Pair<String, String>? = null  // 直前に確定した 読み と 文字
+    /** 直前の確定を取り消せるなら、その読み */
+    val undoable get() = last?.first
+
+    /** 直前の確定を取り消して、かなに戻す。学習も取り消す */
+    fun undo() {
+        val (yomi, text) = last ?: return
+        last = null
+        if (active || ed.before(text.length) != text) { onChange(); return }
+        Mozc.eval("undo")
+        ed.delete(text.length); context = ed.before(60); comp = yomi; raw = ""
+        refresh()
+    }
 
     fun reset() {
-        comp = ""; converting = false; cands = emptyList(); context = ""
+        comp = ""; converting = false; cands = emptyList(); context = ""; last = null
         Mozc.eval("cancel"); Mozc.eval("new")
         onChange()
     }
 
     fun input(s: String) {
         if (converting) submit()
+        last = null
         if (!active) context = ed.before(60)
         raw = if (romaji && post.isEmpty() && (pre.isEmpty() || raw.isNotEmpty())) (if (pre.isEmpty()) s else raw + s) else ""
         pre = if (romaji) Romaji.convert(pre + s) else pre + s
@@ -52,7 +66,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** Mozc の返事を画面に反映する */
     private fun take(o: Mozc.Out, tail: String = "") {
-        o.result?.let { ed.commit(it); context = (context + it).takeLast(60); onCommit() }
+        val yomi = comp.removeSuffix(tail)
+        o.result?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
         cands = o.cands
         val rest = o.preedit
         if (rest.isEmpty()) {
@@ -120,12 +135,12 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         }
         val shown = comp
         val o = Mozc.eval("submit")
-        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); reset() } else take(o)
+        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); reset(); last = shown to shown; onChange() } else take(o)
         return true
     }
 
     fun backspace(): Boolean {
-        if (!active) { if (cands.isNotEmpty()) reset(); return false }
+        if (!active) { if (cands.isNotEmpty() || last != null) reset(); return false }
         if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1); while (raw.isNotEmpty() && Romaji.convert(raw) != pre) raw = raw.dropLast(1) } else typed?.let { comp = it }
         refresh()
         if (!active) onChange()
