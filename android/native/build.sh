@@ -1,0 +1,26 @@
+#!/bin/bash
+# Mozc を取得して修正を当て、Android 用のエンジンと辞書を作る。
+#   android/native/build.sh <作業フォルダ>
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$HERE/../.."; W="${1:-$ROOT/android/build-mozc}"
+COMMIT=$(cat "$HERE/MOZC_COMMIT")
+if [ ! -d "$W/.git" ]; then
+  git init -q "$W"; git -C "$W" fetch -q --depth 1 https://github.com/google/mozc.git "$COMMIT"; git -C "$W" checkout -q FETCH_HEAD
+  git -C "$W" apply "$HERE/mozc.patch"
+fi
+cd "$W/src"
+gzip -dc "$ROOT/stage1/phrases/phrases.txt.gz" > data/dictionary_oss/dictionary_phrases.txt
+git show HEAD:src/data/zero_query/zero_query.def > data/zero_query/zero_query.def
+gzip -dc "$ROOT/stage1/phrases/next.def.gz" >> data/zero_query/zero_query.def
+mkdir -p kbd; cp "$HERE"/kbd_*.cc "$HERE"/kbd_bridge.h "$HERE"/BUILD.bazel kbd/
+mkdir -p third_party/ndk; ln -sfn "$ANDROID_NDK_HOME" third_party/ndk/android-ndk-r30
+Q="--curses=no --show_progress_rate_limit=60"
+bazelisk build //kbd:kbdmozc.arm64 //kbd:kbdmozc.x86_64 --config oss_android --config release_build $Q
+A="$ROOT/android/app/src/main"; mkdir -p "$A/assets"
+for a in arm64:arm64-v8a x86_64:x86_64; do
+  f=$(bazelisk cquery "//kbd:kbdmozc.${a%%:*}" --config oss_android --config release_build --output=files 2>/dev/null | head -1)
+  mkdir -p "$A/jniLibs/${a##*:}"; cp -fL "$f" "$A/jniLibs/${a##*:}/libkbdmozc.so"
+done
+bazelisk build //data_manager/oss:mozc_dataset_for_oss --config oss_linux --config release_build $Q
+cp -fL bazel-bin/data_manager/oss/mozc.data "$A/assets/mozc.data"; chmod u+w "$A"/assets/mozc.data "$A"/jniLibs/*/*.so
+ls -la "$A"/assets "$A"/jniLibs/*

@@ -1,0 +1,23 @@
+name: Mozc for Android
+on:
+  push:
+    branches: ['claude/mozc-keyboard-android']
+    paths: ['android/native/**', 'stage1/phrases/*.gz', '.github/workflows/android-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ls "$ANDROID_HOME/ndk"; export ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          android/native/build.sh "$RUNNER_TEMP/mozc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native
+          path: |
+            android/app/src/main/jniLibs
+            android/app/src/main/assets/mozc.data
+          retention-days: 7

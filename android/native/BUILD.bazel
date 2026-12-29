@@ -1,0 +1,47 @@
+load("//:build_defs.bzl", "mozc_cc_binary", "mozc_cc_library")
+load("//android/jni:cross_build_binary.bzl", "cross_build_binary")
+
+mozc_cc_library(
+    name = "kbd_bridge",
+    srcs = ["kbd_bridge.cc"],
+    hdrs = ["kbd_bridge.h"],
+    deps = [
+        "//base:system_util",
+        "//base:util",
+        "//data_manager",
+        "//engine",
+        "//protocol:candidate_window_cc_proto",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//session:session_handler",
+    ],
+)
+
+mozc_cc_library(
+    name = "kbd_jni",
+    srcs = ["kbd_jni.cc"],
+    deps = [":kbd_bridge"],
+    alwayslink = 1,
+)
+
+mozc_cc_binary(
+    name = "kbdmozc",
+    srcs = [],
+    linkopts = ["-Wl,-z,max-page-size=16384"],
+    linkshared = 1,
+    deps = [":kbd_jni"],
+)
+
+cross_build_binary(
+    name = "kbdmozc.arm64",
+    cpu = "arm64-v8a",
+    platform = "//android/jni:arm64-v8a",
+    target = ":kbdmozc",
+)
+
+cross_build_binary(
+    name = "kbdmozc.x86_64",
+    cpu = "x86_64",
+    platform = "//android/jni:x86_64",
+    target = ":kbdmozc",
+)
