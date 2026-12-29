@@ -14,7 +14,7 @@ git show HEAD:src/data/zero_query/zero_query.def > data/zero_query/zero_query.de
 gzip -dc "$ROOT/stage1/phrases/next.def.gz" >> data/zero_query/zero_query.def
 mkdir -p kbd; cp "$HERE"/kbd_*.cc "$HERE"/kbd_bridge.h "$HERE"/BUILD.bazel kbd/
 mkdir -p third_party/ndk; ln -sfn "$ANDROID_NDK_HOME" third_party/ndk/android-ndk-r30
-Q="--curses=no --show_progress_rate_limit=60"
+Q="--check_visibility=false --curses=no --show_progress_rate_limit=60"
 bazelisk build //kbd:kbdmozc.arm64 //kbd:kbdmozc.x86_64 --config oss_android --config release_build $Q
 A="$ROOT/android/app/src/main"; mkdir -p "$A/assets"
 for a in arm64:arm64-v8a x86_64:x86_64; do
