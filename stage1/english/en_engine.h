@@ -35,7 +35,7 @@ struct Params {
   float first = 2.0f;     // 1文字目を直すときの追加
   float ahead = 0.25f;    // 補完で先に足す1字あたり
   float lm = 1.0f;        // 言葉の点数の重み
-  float oov = 16.0f;      // 辞書にない語とみなす点数
+  float oov = 13.0f;      // 辞書にない語とみなす点数
   float oov_len = 0.4f;   // その1字あたり
   float margin_known = 5.0f;    // 辞書にある語を直すのに必要な差
   float margin_unknown = 1.5f;  // 辞書にない語を直すのに必要な差
@@ -62,6 +62,7 @@ class Engine {
   int Find(const std::string& w) const;
   Ctx Context(const std::string& before) const;
   float Lm(const Ctx& c, int w) const;
+  float Backoff(const Ctx& c) const;
   const Head* FindHead(const std::vector<Head>& h, uint32_t a, uint32_t b) const;
   bool Lookup(const Head& h, int base, uint32_t w, float* cost) const;
   void Build();

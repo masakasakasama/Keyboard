@@ -1,0 +1,11 @@
+メール:mail フォン:phone アイドル:idol アート:art イン:in インチ:inch ウォール:wall オート:auto カラー:color カード:card カーブ:curve カール:curl キャッシュ:cash キャリア:career キング:king クイーン:queen クラウン:crown
+グリーン:green グレー:gray ケージ:cage ケース:case ケーブル:cable コーチ:coach コート:coat コード:code コール:call ゴール:goal サイズ:size サイン:sign サン:sun サンド:sand シック:chic シャーマン:shaman
+シュート:shoot シート:sheet シール:seal シーン:scene ジェリー:jelly スタッフ:staff セル:cell セール:sale ソロ:solo ソース:source タイガー:tiger タイム:time タフ:tough タブ:tab ターン:turn チップ:chip チャート:chart
+トラック:truck トランス:trans ドライ:dry ドラッグ:drug ナイト:night ネット:net ハート:heart バイト:byte バス:bus バック:back バン:van バード:bird バーン:burn パス:pass パー:par パース:perspective パート:part
+ビル:building ビーム:beam ビール:beer ピン:pin ピーク:peak ピース:piece ファン:fan フォーム:form フライ:fly フリー:free フレーム:frame フード:food ブラウン:brown ブロック:block ブース:booth プレーヤー:player プレイヤー:player
+ベスト:best ベル:bell ベルト:belt ベース:base ペット:pet ペース:pace ホワイト:white ホール:hall ボルト:bolt ボート:boat ポンド:pound ポーズ:pose ポール:pole マイナー:minor マウス:mouse マッチ:match マット:mat
+マン:man ミラー:mirror メジャー:major メートル:meter モール:mall ヤング:young ライター:writer ライト:light ラッシュ:rush ラップ:wrap ラベル:label ランチ:lunch ランド:land リスト:list リンク:link リーダー:leader
+リード:lead ルート:route レイ:ray レース:race レート:rate レーン:lane ロス:loss ロック:rock ロード:road ロール:roll ローン:loan ワイルド:wild アニメ:anime ケア:care パット:pat ニックネーム:nickname アイアン:iron キャンパー:camper
+パソコン:PC スマホ:smartphone スマートフォン:smartphone エアコン:AC コンビニ:convenience アプリ:app インスタ:Instagram ツイッター:Twitter フェイスブック:Facebook ユーチューブ:YouTube グーグル:Google アマゾン:Amazon アップル:Apple
+マイクロソフト:Microsoft ウィンドウズ:Windows アンドロイド:Android アイパッド:iPad マック:Mac ライン:LINE ズーム:Zoom スラック:Slack ノーション:Notion クロード:Claude ジェミニ:Gemini チャットジーピーティー:ChatGPT ネットフリックス:Netflix
+スポティファイ:Spotify ティックトック:TikTok ピクセル:Pixel サムスン:Samsung ソニー:Sony トヨタ:Toyota ホンダ:Honda ニッサン:Nissan マツダ:Mazda スバル:Subaru スズキ:Suzuki テスラ:Tesla ギットハブ:GitHub ワイファイ:Wi-Fi ブルートゥース:Bluetooth

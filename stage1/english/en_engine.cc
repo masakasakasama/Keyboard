@@ -138,6 +138,14 @@ float Engine::Lm(const Ctx& c, int w) const {
   return -std::log(p);
 }
 
+float Engine::Backoff(const Ctx& c) const {
+  // 前の語の後で一度も見たことがない語が来るときの、つながりの点数。辞書にない語にも同じだけ足す
+  float s = 0;
+  if (c.h1 >= 0) if (auto* h = FindHead(bh_, c.h1, 0)) s += h->bo * kUnit;
+  if (c.h1 >= 0 && c.h2 >= 0) if (auto* h = FindHead(th_, c.h2, c.h1)) s += h->bo * kUnit;
+  return s;
+}
+
 std::vector<Cand> Engine::Next(const std::string& before, int n) const {
   Ctx c = Context(before); std::vector<uint32_t> ids(top_);
   if (c.h1 >= 0) if (auto* h = FindHead(bh_, c.h1, 0)) ids.insert(ids.end(), bid_.begin() + h->pos, bid_.begin() + h->pos + h->n);
@@ -245,7 +253,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   if (!camel) for (auto& [c, w] : v) {
     if (!c.complete) continue;
     if (w == lit) break;
-    float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m);
+    float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m + p.lm * Backoff(ctx));
     float mg = (lit >= 0 ? p.margin_known : p.margin_unknown) + (midcap ? p.margin_cap : 0);
     std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
     if (a == low) {  // ' を補うだけ。dont → don't は直すが、its・well・games のようにそれ自体よく使う語は触らない

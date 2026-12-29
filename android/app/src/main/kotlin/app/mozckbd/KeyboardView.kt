@@ -103,7 +103,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     }
 
     override fun onDraw(cv: Canvas) {
-        cv.drawColor(pal.bg)
+        fill.color = pal.bg; cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)  // 拡大表示のため切り抜きを外してあるので、自分の範囲だけ塗る
         val gap = (if (layout == Layout.KANA) 3 else 2.5f).toFloat() * dp
         for (k in keys) {
             val p = presses.values.lastOrNull { it.key === k }
@@ -128,15 +128,6 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             cv.drawText(s, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
         }
         if (layout != Layout.KANA) for (p in presses.values) if (p.key.act == null) drawPopup(cv, p)
-        // フリックの行き先を、押している間だけ周りに出す
-        for (p in presses.values) if (p.key.chars.size == 5) for (d in 1..4) {
-            val r = RectF(p.key.rect).apply { inset(gap + 6 * dp, gap + 6 * dp); offset(if (d == 1) -p.key.rect.width() * .82f else if (d == 3) p.key.rect.width() * .82f else 0f, if (d == 2) -p.key.rect.height() * .82f else if (d == 4) p.key.rect.height() * .82f else 0f) }
-            if (r.top < 0) r.offset(0f, -r.top + dp); if (r.bottom > height) r.offset(0f, height - r.bottom - dp)
-            fill.color = if (p.dir == d) pal.accent else pal.func
-            cv.drawRoundRect(r, 8 * dp, 8 * dp, fill)
-            text.color = if (p.dir == d) pal.onAccent else pal.ink; text.textSize = 20 * dp
-            cv.drawText(p.key.chars[d], r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
-        }
     }
     private fun cell(p: Press) = p.key.rect.width().coerceAtLeast(30 * dp)
     private fun altLeft(p: Press) = (p.key.rect.centerX() - cell(p) / 2).coerceIn(4 * dp, (width - 4 * dp - cell(p) * p.key.alts.size).coerceAtLeast(4 * dp))
