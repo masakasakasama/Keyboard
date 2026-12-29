@@ -48,7 +48,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         habits = Habits(File(filesDir, "habits.tsv"))
         clips.onChange = { panel?.fill(); render() }
         comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.copied = ::copied
-        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = ::copied
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = ::copied; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
@@ -62,7 +62,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
-        val b = CandidateBar(this, { k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { k.saveTouches(); k.discardFlicks(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
+        val b = CandidateBar(this, { k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { k.saveTouches(); k.discardFlicks(); en.discardFeedback(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
@@ -181,7 +181,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** パスワード欄など、またはシークレットのときは、変換・英単語・指のずれのどれも覚えない */
     private fun applyQuiet() {
         val q = fieldQuiet || prefs.quiet
-        if (q != noLearn) { noLearn = q; Mozc.eval("private", if (q) "1" else "0") }
+        if (q != noLearn) { en.discardFeedback(); noLearn = q; Mozc.eval("private", if (q) "1" else "0") }
         en.learn = !q; kb?.secret = fieldQuiet; kb?.quiet = q
     }
 
