@@ -45,7 +45,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         prefs = Prefs(this)
         clips = Clips.get(this)
         clips.onChange = { panel?.fill(); render() }
-        comp = Composer(this, ::render) { kb?.confirmTouches() }
+        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters
         en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
@@ -65,11 +65,11 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
             }, ::openSettings, { comp.undo() }); bar = b
-        val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }); emoji = ep
+        val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }; panel = cp
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h).toInt())) }
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h + if (v === ep) (46 * h).toInt() else 0).toInt())) }
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
@@ -129,6 +129,15 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (ns == ne) peek()
     }
 
+    private fun starters(): List<String> {
+        if (action() == EditorInfo.IME_ACTION_SEARCH || action() == EditorInfo.IME_ACTION_GO) return emptyList()
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return listOf(if (h in 4..10) "おはようございます" else if (h in 11..17) "こんにちは" else "こんばんは", "お疲れ様です", "ありがとうございます", "了解です", "すみません", "今日は", "明日は", "今から")
+    }
+    private val peekSoon = Runnable { if (!comp.active && !en.active) peek() }
+    /** 操作が落ち着いたら、候補が消えたままにならないように続きを出す */
+    private fun soon() { kb?.let { it.removeCallbacks(peekSoon); it.postDelayed(peekSoon, 300) } }
+
     /** 先読み：文の末尾にカーソルがあれば、何も打っていなくても続きを出す */
     private fun peek() {
         val i = currentInputEditorInfo ?: return
@@ -137,9 +146,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (currentInputConnection?.getTextAfterCursor(1, 0)?.isEmpty() != true) return
         if (kb?.layout == Layout.ENGLISH) { if (action() != EditorInfo.IME_ACTION_SEARCH) en.peek(); return }
         if (kb?.layout?.sym == true) return
-        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        comp.peek(if (action() == EditorInfo.IME_ACTION_SEARCH || action() == EditorInfo.IME_ACTION_GO) emptyList()
-            else listOf(if (h in 4..10) "おはようございます" else if (h in 11..17) "こんにちは" else "こんばんは", "お疲れ様です", "ありがとうございます", "了解です", "すみません", "今日は", "明日は", "今から"))
+        comp.peek()
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
@@ -189,6 +196,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun label(e: Boolean = false) = if (e) when (action()) { EditorInfo.IME_ACTION_SEARCH -> "search"; EditorInfo.IME_ACTION_SEND -> "send"; EditorInfo.IME_ACTION_GO -> "go"; EditorInfo.IME_ACTION_NEXT -> "next"; EditorInfo.IME_ACTION_DONE -> "done"; else -> "return" } else when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
 
     override fun onText(s: String, x: Float, y: Float) {
+        soon()
         forgetIfEmptied()
         when (kb?.layout) {
             Layout.KANA, Layout.ROMAJI -> comp.input(s)
@@ -198,7 +206,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         }
     }
 
-    override fun onAction(a: String) {
+    override fun onAction(a: String) { act(a); soon() }
+    private fun act(a: String) {
         val ic = currentInputConnection ?: return
         forgetIfEmptied()
         if (kb?.layout == Layout.ENGLISH) {

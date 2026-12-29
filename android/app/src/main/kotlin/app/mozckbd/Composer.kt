@@ -22,6 +22,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var romaji = false
     /** 先読みの強さ。0 なし / 1 次の語だけ / 2 続きの言い回しも / 3 打っている途中や、書き始めでも */
     var ahead = 2
+    /** 文の書き出しに出す言葉 */
+    var starters: () -> List<String> = { emptyList() }
     private var more: Map<String, String> = emptyMap()  // 打っている途中に出す「1番目の候補＋続き」と、その1番目の候補
     private var context = ""
     private var raw = ""  // ローマ字入力で実際に打った英字。わからなくなったら空
@@ -77,18 +79,28 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     private fun follow(words: List<String>): List<String> {
         if (ahead == 0) return emptyList()
         if (ahead == 1) return words
-        val a = Mozc.ahead(context.ifEmpty { ed.before(60) }.takeLast(40), ahead)
+        val b = context.ifEmpty { ed.before(60) }
+        val a = Mozc.ahead(b.takeLast(40), ahead)
+        if (words.none { it !in MARKS } && a.first.isEmpty()) return (words + plain(b)).distinct()
         val w = ArrayDeque(words.ifEmpty { a.first }.let { x -> x.filter { it !in MARKS } + x.filter { it in MARKS } }); val l = ArrayDeque(a.second.filter { it !in w })
         val out = ArrayList<String>(); repeat(if (ahead >= 3) 2 else 3) { w.removeFirstOrNull()?.let(out::add) }
         while (w.isNotEmpty() || l.isNotEmpty()) { l.removeFirstOrNull()?.let(out::add); repeat(if (ahead >= 3) 1 else 2) { w.removeFirstOrNull()?.let(out::add) } }
         return out
     }
 
-    /** 何も打っていないときに、カーソルの前の文章から続きを出す。書き始めなら starters */
-    fun peek(starters: List<String> = emptyList()) {
+    /** 続きが見つからないときの、どこでも使える候補 */
+    private fun plain(b: String): List<String> = when (b.lastOrNull() ?: '\n') {
+        in "。！？!?\n" -> starters()
+        in 'ぁ'..'ゖ' -> listOf("。", "！", "？", "、", "ね", "よ", "けど", "から")
+        in '一'..'鿿', in 'ァ'..'ヺ', 'ー', '々' -> listOf("は", "が", "を", "の", "に", "です", "で", "も", "と", "。")
+        else -> listOf("。", "、", "です", "は", "が", "の")
+    }
+
+    /** 何も打っていないときに、カーソルの前の文章から続きを出す */
+    fun peek() {
         if (active || ahead < 2 || cands.isNotEmpty()) return
         val b = ed.before(60)
-        cands = if (b.isEmpty() || b.last() in "。！？!?\n") (if (ahead >= 3) starters else emptyList()) else { context = b; follow(emptyList()) }
+        cands = if (b.isEmpty()) (if (ahead >= 3) starters() else emptyList()) else if (b.last() in "。！？!?\n") starters() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
     }
 

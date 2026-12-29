@@ -101,12 +101,15 @@ class ScreenTest {
         for (p in 0..3) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
             fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
-            if (p == 3) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("ボタンに切り替わる", "シークレット" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
+            if (p == 3) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("ボタンに切り替わる", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
             tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 3) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
             if (p >= 2) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
                 s.onStartInputView(s.info, false); idle(); println("開き直し " + words().take(8)) }
         }
-        Prefs(s).ahead = 2; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        // 文が終わった後も、続きが見つからない言葉の後も、候補とアイコンを残す
+        Prefs(s).ahead = 2; open(plain); tap("た"); tap("な"); tap("、", dy = -90f); tap("enter"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); shot("20_after")
+        assertTrue("文の後も候補が残る", all(root).any { it is android.widget.TextView && it.text == "お疲れ様です" }); for (t in listOf("clip", "quiet", "tools")) assertEquals(View.VISIBLE, all(root).first { it.tag == t }.visibility)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         // アプリの送信ボタンで欄が空になったら、打ちかけの語を書き戻さない（欄の作り直しがある場合と、ない場合）
         for (again in listOf(true, false)) for (en in listOf(true, false)) {
             open(plain); if ((kb.layout == Layout.ENGLISH) != en) tap("abc")

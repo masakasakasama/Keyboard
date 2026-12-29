@@ -25,27 +25,32 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     var open = false
         set(v) { field = v; more.text = if (v) "▴" else "▾"; expand(v); if (v) fillGrid() }
 
-    private val clipBtn = ImageView(c).apply { setImageResource(R.drawable.ic_clip); setColorFilter(pal.sub); scaleType = ImageView.ScaleType.CENTER; contentDescription = "コピーの履歴"; setOnClickListener { clip() } }
+    // 打っていないときは、候補の左にいつも小さく並べる
+    private fun icon(res: Int, name: String, t: String, f: () -> Unit) = ImageView(context).apply { setImageResource(res); setColorFilter(pal.sub); scaleType = ImageView.ScaleType.CENTER; contentDescription = name; tag = t; setOnClickListener { f() } }
+    private val clipBtn = icon(R.drawable.ic_clip, "コピーの履歴", "clip") { clip() }
+    private val quietBtn = icon(R.drawable.ic_secret, "シークレット", "quiet") { quiet() }
+    private val handBtn = icon(R.drawable.ic_both, "左手・両手・右手", "tools") { toolsOpen = !toolsOpen; last?.invoke() }
+    private val icons = listOf(clipBtn, quietBtn, handBtn)
+    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub) }
     /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
     var undoable: String? = null
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
     var quietOn = false; set(v) { if (field != v) { field = v; pal = Palette(context, v)
-        setBackgroundColor(pal.bg); grid.setBackgroundColor(pal.bg); more.setTextColor(inkOnBar); tools.setTextColor(topSub); clipBtn.setColorFilter(topSub) } }
+        setBackgroundColor(pal.bg); grid.setBackgroundColor(pal.bg); more.setTextColor(inkOnBar); paint() } }
     /** 候補欄の地の上に書く字の色 */
     private val inkOnBar get() = if (quietOn) 0xFFFFFFFF.toInt() else pal.ink
     private val topSub get() = if (quietOn) 0xFFE0D2FF.toInt() else pal.sub
     private val topAccent get() = if (quietOn) 0xFFFFD866.toInt() else pal.accent
-    /** 先読みの候補が出ている間も、左手・シークレット・設定のボタンを出せるようにする */
+    /** 左手・両手・右手と設定を選んでいる */
     private var toolsOpen = false
-    private val tools = cell("⋯", 20f) { toolsOpen = !toolsOpen; last?.invoke() }.apply { tag = "tools"; contentDescription = "ボタンを出す"; setTextColor(pal.sub) }
     private var last: (() -> Unit)? = null
 
     init {
-        addView(clipBtn, LayoutParams((42 * dp).toInt(), -1))
+        for (v in icons) addView(v, LayoutParams((34 * dp).toInt(), -1))
         setBackgroundColor(pal.bg); gravity = Gravity.CENTER_VERTICAL
-        addView(tools, LayoutParams((40 * dp).toInt(), -1)); addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((44 * dp).toInt(), -1)); grid.addView(flow)
+        addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((38 * dp).toInt(), -1)); grid.addView(flow)
     }
 
     private fun cell(s: String, size: Float, on: (() -> Unit)?) = TextView(context).apply {
@@ -55,24 +60,23 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     }
 
     fun show(all: List<String>, now: String, secret: Boolean, strong: Int = -1) {
-        if (all.isEmpty() || now == "-") toolsOpen = false
+        if (now == "-" || secret) toolsOpen = false
         last = { show(all, now, secret, strong) }
-        tools.visibility = if (all.isEmpty() || now == "-" || secret) View.GONE else View.VISIBLE; tools.text = if (toolsOpen) "✕" else "⋯"
+        for (v in icons) v.visibility = if (now == "-" || secret) View.GONE else View.VISIBLE
+        handBtn.setImageResource(when (now) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
         val list = if (toolsOpen) emptyList() else all
-        clipBtn.visibility = if (secret || now == "-" || list.isNotEmpty()) View.GONE else View.VISIBLE
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
-        if (now != "-") undoable?.let { y -> row.addView(cell(if (list.isNotEmpty()) "↩" else "↩ " + if (y.length > 6) y.take(6) + "…" else y, if (list.isNotEmpty()) 18f else 14f) { undo() }.apply { setTextColor(topAccent); tag = "undo"; contentDescription = "確定を取り消す" }, LayoutParams(-2, -1)) }
+        fun gear() = row.addView(cell("⚙", 17f) { toolsOpen = false; settings() }.apply { tag = "settings"; contentDescription = "設定"; setTextColor(topSub) }, LayoutParams(-2, -1))
+        if (toolsOpen) {
+            if (open) open = false
+            for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) row.addView(cell(n, 13f) { toolsOpen = false; hand(id) }.apply { setTextColor(if (id == now) topAccent else topSub) }, LayoutParams(-2, -1))
+            gear(); return
+        }
+        if (now != "-") undoable?.let { y -> row.addView(cell("↩", 17f) { undo() }.apply { setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0); minWidth = 0; setTextColor(topAccent); tag = "undo"; contentDescription = "確定を取り消す（$y）" }, LayoutParams(-2, -1)) }
         if (list.isEmpty()) {
             if (open) open = false
-            if (!secret && now != "-") fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(topAccent) }, LayoutParams(-2, -1)) }
-            if (!secret && now != "-") for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) row.addView(cell(n, 13f) { hand(id) }.apply {
-                if (id == now) { setTextColor(topAccent) } else setTextColor(topSub)
-            }, LayoutParams(-2, -1))
-            if (!secret && now != "-") row.addView(cell(if (quietOn) "シークレット中" else "シークレット", 13f) { quiet() }.apply { tag = "quiet"
-                if (quietOn) { setTextColor(topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) } else setTextColor(topSub)
-            }, LayoutParams(-2, -1))
-            if (!secret && now != "-") row.addView(cell("⚙", 18f) { settings() }.apply { tag = "settings"; contentDescription = "設定"; setTextColor(topSub) }, LayoutParams(-2, -1))
+            if (!secret && now != "-") { fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(topAccent) }, LayoutParams(-2, -1)) }; gear() }
             return
         }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
