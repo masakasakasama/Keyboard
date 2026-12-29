@@ -86,8 +86,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         k.startField(); k.requestLayout()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
-        // メールやURL、アプリが候補を断っている欄では、直したり候補を出したりしない
-        en.plain = latin || cls != InputType.TYPE_CLASS_TEXT || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        // URL の欄と、アプリが入力の補助を断っている欄では、候補は出すが勝手には直さない。パスワードとメールの欄では何も出さない
+        val uri = cls == InputType.TYPE_CLASS_TEXT && v == InputType.TYPE_TEXT_VARIATION_URI
+        en.plain = latin && !uri || cls != InputType.TYPE_CLASS_TEXT
+        en.noFix = uri || info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         if (!restarting) { english = latin; go(if (numeric) Layout.SYMBOL else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         render()

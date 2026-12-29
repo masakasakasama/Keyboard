@@ -29,6 +29,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     e.text.clear(); c.reset(); type("thank "); check("次の語", c.labels, "you" in c.labels); c.pick(c.labels.indexOf("you")); check("次の語を選ぶ", e.text, e.text.toString() == "thank you ")
     e.text.clear(); c.reset(); type("Zinnabar"); c.pick(0); type("zinn"); check("覚えた語の補完", c.labels, c.labels.any { it.equals("Zinnabar", true) })
     e.text.clear(); c.reset(); c.learn = false; val w0 = st.enWords; type("Qwzzk"); c.pick(0); check("学習しない欄", st.enWords == w0, st.enWords == w0); c.learn = true
+    c.noFix = true; t("直さない欄", "teh ", "teh "); t("直さない欄の途中", "tomor", "tomor"); check("直さない欄でも候補は出る", c.labels, "tomorrow" in c.labels); c.noFix = false
     c.plain = true; t("候補なしの欄", "teh dont", "teh dont"); check("候補なし", c.labels, c.labels.isEmpty()); c.plain = false
     st.enFix = false; t("自動修正オフ", "teh ", "teh "); st.enFix = true
     t("語の途中に足す", "hello <s ", "hellos ")

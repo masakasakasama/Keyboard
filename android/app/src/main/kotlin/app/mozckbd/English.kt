@@ -32,6 +32,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     interface Store { var enWords: String; val enFix: Boolean }
 
     var plain = false      // 候補も修正もしない欄
+    var noFix = false      // 候補は出すが、自動では直さない欄
     var learn = true
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
@@ -83,7 +84,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val low = word.lowercase()
         val caps = word.length > 1 && word.all { it.isUpperCase() }
         fun fit(s: String) = if (caps) s.uppercase() else if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
-        auto = if (o == null || !prefs.enFix || caps || own.keys.any { it.lowercase() == low }) "" else o.auto
+        auto = if (o == null || !prefs.enFix || noFix || caps || own.keys.any { it.lowercase() == low }) "" else o.auto
         val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
         cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + mine.map(::fit) + (o?.cands ?: emptyList()).map(::fit)).distinct().take(8)
         onChange()
