@@ -4,6 +4,10 @@
     <!-- 設定で「スクリーンショットも履歴に入れる」をオンにしたときだけ、許可を求める -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- 翻訳の追加アプリを使えるのは、同じ署名のこのアプリだけ -->
+    <permission android:name="app.mozckbd.permission.TRANSLATE" android:protectionLevel="signature" />
+    <uses-permission android:name="app.mozckbd.permission.TRANSLATE" />
+    <queries><package android:name="app.mozckbd.translate" /><package android:name="app.mozckbd.updater" /></queries>
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"

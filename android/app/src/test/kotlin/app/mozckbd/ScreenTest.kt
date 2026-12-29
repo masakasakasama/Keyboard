@@ -217,6 +217,18 @@ class ScreenTest {
         fun until(w: String) { val t = System.currentTimeMillis() + 15000; while (texts().none { w in it } && System.currentTimeMillis() < t) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200)) }; assertTrue(texts().toString(), texts().any { w in it }) }
         until("to eat"); shot("24_dict"); tap("back"); tap("back"); tap("back"); assertEquals("朝。", text); kana("いぬ"); until("dog"); press("lookPut"); assertEquals("朝。dog", text); assertTrue(all(root).none { it is LookPanel && it.visibility == View.VISIBLE })
         press("look"); tap("abc"); for (c in "meet") tap(c.toString()); until("出会う"); shot("24_dict_en"); assertEquals("朝。dog", text); press("lookClose"); assertEquals("朝。dog", text); tap("a"); assertEquals("閉じた後はアプリに入る", "朝。doga", text.lowercase()); tap("abc")
+        // 翻訳：追加アプリが無いときは案内し、あるときは訳を文章に入れる（相手は偽物。訳の中身は翻訳アプリ側で確かめる）
+        fun pack(p: String) = shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = p; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = p } })
+        assertTrue(all(root).none { it.tag == "translate" && it.isShown0() }); Translator.offer = true
+        open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("translate"); kana("いぬ"); until("翻訳を追加する"); shot("25_translate_missing"); press("lookClose")
+        pack(Translator.PKG); val asked = ArrayList<String>(); var fail = false
+        val fake = android.os.Messenger(android.os.Handler(Looper.getMainLooper()) { m -> val d = m.data; val to = m.replyTo; asked += d.getString("to") + ":" + d.getString("text")
+            to.send(android.os.Message.obtain(null, 1, m.arg1, 0).apply { data = android.os.Bundle().apply { putString("wait", "1") } })
+            to.send(android.os.Message.obtain(null, 1, m.arg1, 0).apply { data = android.os.Bundle().apply { if (fail) putString("error", "x") else putString("text", if (d.getString("to") == "en") "A dog is here." else "犬がいます。") } }); true })
+        val sa = shadowOf(org.robolectric.RuntimeEnvironment.getApplication()); sa.setComponentNameAndServiceForBindService(android.content.ComponentName(Translator.PKG, Translator.PKG + ".TranslateService"), fake.binder)
+        press("translate"); kana("いぬ"); until("A dog is here."); assertEquals("朝。", text); assertTrue(asked.toString(), asked.last() == "en:いぬ"); shot("26_translate"); press("trPut"); assertEquals("朝。A dog is here.", text)
+        press("translate"); tap("abc"); for (c in "dog") tap(c.toString()); until("犬がいます。"); assertTrue(asked.toString(), asked.last().startsWith("ja:")); press("tabLook"); until("犬"); assertFalse(texts().any { it == "犬がいます。" }); press("tabTranslate"); until("犬がいます。"); fail = true; tap("s"); until("訳せませんでした"); fail = false; press("trAgain"); until("犬がいます。"); shot("26_translate_en"); press("lookClose"); tap("abc"); assertEquals("朝。A dog is here.", text)
+        s.field.setSelection(2, s.field.length()); press("translate"); until("犬がいます。"); assertEquals("選んだ文を訳す", "ja:A dog is here.", asked.last()); press("trPut"); assertEquals("選んだ文と入れ替わる", "朝。犬がいます。", text)
         // 登録した単語
         Prefs(s).words = listOf("めあど" to "taro@example.com"); open(plain); kana("めあ"); tap("た", dy = 90f); tap("゛"); assertEquals("めあど", text); assertTrue(texts().toString(), "taro@example.com" in texts()); Prefs(s).words = emptyList(); open(plain)
         // ^_^：顔文字

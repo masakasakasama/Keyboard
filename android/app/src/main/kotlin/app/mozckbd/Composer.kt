@@ -39,7 +39,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 読みに合う絵文字。null なら、絵文字を前に出さない */
     var emoji: ((String) -> List<String>)? = null
     private fun mixed(list: List<String>, yomi: String): List<String> {
-        val f = emoji ?: return list; val hand = f(yomi); val e = (hand + list.filter(EmojiWords::isEmoji)).distinct().take(3); if (e.isEmpty()) return list
+        val f = emoji ?: return list; val hand = f(yomi); val e = EmojiWords.shown((hand + list.filter(EmojiWords::isEmoji)).distinct()).take(3); if (e.isEmpty()) return list
         val w = list.filter { it !in e }; val n = if (hand.isEmpty()) 3 else 2
         return w.take(n) + e + w.drop(n)
     }

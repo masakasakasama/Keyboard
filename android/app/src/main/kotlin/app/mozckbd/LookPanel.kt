@@ -62,51 +62,93 @@ class InnerField(c: Context, private val changed: () -> Unit, private val enter:
     }
 }
 
-/** 候補の上に出す、辞書の画面 */
+/** 候補の上に出す、意味調べと翻訳の画面 */
 @SuppressLint("ViewConstructor")
-class LookPanel(c: Context, private val prefs: Prefs, private val look: (String) -> List<Dict.Entry>?, private val copied: () -> String?, private val put: (String) -> Unit, private val register: () -> Unit, private val closed: () -> Unit, moved: (Int, Int, Int, Int) -> Unit) : LinearLayout(c) {
+class LookPanel(c: Context, private val prefs: Prefs, private val host: Host) : LinearLayout(c) {
+    interface Host {
+        /** 辞書を引く。まだ準備中なら null */
+        fun look(q: String): List<Dict.Entry>?
+        fun copied(): String?
+        fun put(s: String)
+        fun register()
+        fun updater()
+        fun closed()
+        /** 欄の中身を外から入れ替えた */
+        fun replaced()
+        fun moved(old: Int, now: Int, from: Int, to: Int)
+    }
     private val dp = resources.displayMetrics.density; private var pal = Palette(c)
+    /** 翻訳の画面を開いている */
+    var translating = false; private set
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val soon = Runnable { fill() }
-    val field = InnerField(c, { removeCallbacks(soon); postDelayed(soon, 120) }, { first?.let(put) }, moved)
+    val field = InnerField(c, { main.removeCallbacks(soon); main.postDelayed(soon, if (translating) 450 else 120) }, { first?.let(host::put) }, host::moved)
     private var first: String? = null
+    private val tr = Translator(c) { s, t -> translated(s, t) }
     private val list = LinearLayout(c).apply { orientation = VERTICAL }
     private val scroll = ScrollView(c).apply { addView(list) }
     init { orientation = VERTICAL; visibility = View.GONE; isClickable = true }
 
+    private val m get() = (3 * dp).toInt()
     private fun round(col: Int) = GradientDrawable().apply { cornerRadius = 9 * dp; setColor(col) }
-    private fun chip(s: String, t: String, f: () -> Unit) = TextView(context).apply { text = s; tag = t; textSize = 13f; gravity = Gravity.CENTER; setTextColor(pal.ink); background = round(pal.func); val p = (10 * dp).toInt(); setPadding(p, 0, p, 0); isClickable = true; setOnClickListener { f() } }
-    fun open(start: String) {
-        pal = Palette(context, prefs.quiet); setBackgroundColor(pal.bg); removeAllViews(); val m = (3 * dp).toInt()
-        fun mp(w: Int, g: Float = 0f) = LayoutParams(w, -1, g).apply { setMargins(m, m, m, m) }
-        field.setTextColor(pal.ink); field.setHintTextColor(pal.sub); field.textSize = 17f; field.background = round(pal.key).apply { setStroke((1.5f * dp).toInt(), pal.accent) }; field.setPadding((12 * dp).toInt(), 0, (8 * dp).toInt(), 0); field.hintText = "日本語か英語を打つ"
-        addView(LinearLayout(context).apply {
-            addView(field, mp(0, 1f))
-            if (copied() != null) addView(chip("コピーした語", "lookCopy") { copied()?.let { field.set(it.trim().take(60)); moved0() } }, mp(-2))
-            addView(chip("✕", "lookClose") { close() }.apply { contentDescription = "辞書を閉じる" }, mp((44 * dp).toInt()))
-        }, LayoutParams(-1, (48 * dp).toInt()))
-        addView(scroll, LayoutParams(-1, (150 * dp).toInt()))
-        visibility = View.VISIBLE; field.set(start); fill()
+    private fun chip(s: String, t: String, on: Boolean = false, f: () -> Unit) = TextView(context).apply { text = s; tag = t; textSize = 13f; gravity = Gravity.CENTER; setTextColor(if (on) pal.onAccent else pal.ink); background = round(if (on) pal.accent else pal.func); val p = (12 * dp).toInt(); setPadding(p, 0, p, 0); isClickable = true; setOnClickListener { f() } }
+    fun open(start: String, translate: Boolean) {
+        translating = translate
+        pal = Palette(context, prefs.quiet); setBackgroundColor(pal.bg)
+        field.setTextColor(pal.ink); field.setHintTextColor(pal.sub); field.textSize = 17f; field.background = round(pal.key).apply { setStroke((1.5f * dp).toInt(), pal.accent) }; field.setPadding((12 * dp).toInt(), 0, (8 * dp).toInt(), 0)
+        build(); visibility = View.VISIBLE; field.set(start); fill()
     }
-    var moved0: () -> Unit = {}
-    fun close() { if (visibility == View.VISIBLE) { visibility = View.GONE; removeCallbacks(soon); list.removeAllViews(); closed() } }
+    private fun build() {
+        removeAllViews(); val m = m
+        fun mp(w: Int, g: Float = 0f) = LayoutParams(w, -1, g).apply { setMargins(m, m, m, m) }
+        field.hintText = if (translating) "日本語か英語を打つと、もう一方に訳します" else "日本語か英語を打つ"
+        fun tab(on: Boolean) { if (translating != on) { translating = on; tr.close(); build(); field.set(field.buf.toString()); host.replaced(); fill() } }
+        addView(LinearLayout(context).apply {
+            addView(chip("意味", "tabLook", !translating) { tab(false) }, mp(-2)); if (Translator.available(context)) addView(chip("翻訳", "tabTranslate", translating) { tab(true) }, mp(-2))
+            addView(View(context), LayoutParams(0, 1, 1f))
+            if (host.copied() != null) addView(chip("コピーした文", "lookCopy") { host.copied()?.let { field.set(it.trim().take(if (translating) MAX else 60)); host.replaced() } }, mp(-2))
+            addView(chip("✕", "lookClose") { close() }.apply { contentDescription = "閉じる" }, mp((44 * dp).toInt()))
+        }, LayoutParams(-1, (42 * dp).toInt()))
+        addView(field, LayoutParams(-1, -2).apply { setMargins(m, m, m, m) }); field.minHeight = (42 * dp).toInt()
+        addView(scroll, LayoutParams(-1, (if (translating) 120 * dp else 145 * dp).toInt()))
+    }
+    fun close() { if (visibility == View.VISIBLE) { visibility = View.GONE; main.removeCallbacks(soon); tr.close(); list.removeAllViews(); host.closed() } }
 
+    private fun say(s: String) = list.addView(TextView(context).apply { text = s; textSize = 14f; setTextColor(if (prefs.quiet) 0xFFFFFFFF.toInt() else pal.sub); setPadding(3 * m, 2 * m, 3 * m, 2 * m) })
+    private fun wide(s: String, t: String, f: () -> Unit) = list.addView(LinearLayout(context).apply { addView(chip(s, t, false, f).apply { minHeight = (38 * dp).toInt() }, LayoutParams(-2, -2).apply { setMargins(m, m, m, m) }) })
     private fun fill() {
         if (visibility != View.VISIBLE) return
-        list.removeAllViews(); scroll.scrollTo(0, 0); first = null; val q = field.buf.toString().trim(); val m = (3 * dp).toInt()
-        fun say(s: String) = list.addView(TextView(context).apply { text = s; textSize = 14f; setTextColor(if (prefs.quiet) 0xFFFFFFFF.toInt() else pal.sub); setPadding(3 * m, 2 * m, 3 * m, 2 * m) })
-        if (q.isEmpty()) { say("意味を調べます。右の言葉を押すと、文章に入ります。") }
+        val q = field.buf.toString().trim()
+        if (translating) {
+            if (q.isNotEmpty() && q.length <= MAX) { if (list.findViewWithTag<View>("trText") == null) { list.removeAllViews(); say("訳しています…") }; tr.ask(q); return }
+            list.removeAllViews(); first = null; say(if (q.isEmpty()) "訳は「入力」を押すと文章に入ります。訳すのはこの端末の中だけで、どこにも送りません。" else "長すぎます。${MAX}文字までにしてください。"); return
+        }
+        list.removeAllViews(); scroll.scrollTo(0, 0); first = null
+        if (q.isEmpty()) say("意味を調べます。右の言葉を押すと、文章に入ります。")
         else {
-            val r = look(q); if (r == null) { say("辞書を準備しています…"); postDelayed(soon, 500); return }
+            val r = host.look(q); if (r == null) { say("辞書を準備しています…"); main.postDelayed(soon, 500); return }
             if (r.isEmpty()) say("「${q.take(20)}」は見つかりませんでした。")
             first = r.firstOrNull()?.put
-            for (e in r) list.addView(LinearLayout(context).apply {
-                background = round(pal.key); setPadding(3 * m, 2 * m, 2 * m, 2 * m)
-                addView(TextView(context).apply { textSize = 14f; setTextColor(pal.ink); tag = "lookText"
-                    val h = if (e.english) e.put + "\n" else ""; val s = SpannableStringBuilder(h + e.text); val n = if (e.english) e.put.length else e.text.indexOf('\n').let { if (it < 0) e.text.length else it }
-                    s.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, n, 0); s.setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, n, 0); text = s }, LayoutParams(0, -2, 1f))
-                addView(chip(e.put.let { if (it.length > 14) it.take(13) + "…" else it }, "lookPut") { put(e.put) }.apply { minHeight = (36 * dp).toInt(); setTextColor(pal.accent) }, LayoutParams(-2, -2))
-            }, LayoutParams(-1, -2).apply { setMargins(m, 0, m, m) })
+            for (e in r) card(SpannableStringBuilder((if (e.english) e.put + "\n" else "") + e.text).also { s -> val n = if (e.english) e.put.length else e.text.indexOf('\n').let { if (it < 0) e.text.length else it }
+                s.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, n, 0); s.setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, n, 0) }, "lookText", e.put.let { if (it.length > 14) it.take(13) + "…" else it }, "lookPut", e.put, 14f)
         }
-        list.addView(LinearLayout(context).apply { addView(chip("＋ 単語を登録する", "lookAdd") { register() }.apply { minHeight = (38 * dp).toInt() }, LayoutParams(-2, -2).apply { setMargins(m, m, m, m) }) })
+        wide("＋ 単語を登録する", "lookAdd") { host.register() }
     }
+    private fun card(s: CharSequence, t: String, b: String, bt: String, put: String, size: Float) = list.addView(LinearLayout(context).apply {
+        background = round(pal.key); setPadding(3 * m, 2 * m, 2 * m, 2 * m)
+        addView(TextView(context).apply { textSize = size; setTextColor(pal.ink); tag = t; text = s }, LayoutParams(0, -2, 1f))
+        addView(chip(b, bt) { host.put(put) }.apply { minHeight = (40 * dp).toInt(); setTextColor(pal.accent) }, LayoutParams(-2, -2))
+    }, LayoutParams(-1, -2).apply { setMargins(m, 0, m, m) })
+
+    private fun translated(st: Translator.State, t: String) {
+        if (visibility != View.VISIBLE || !translating || field.buf.isBlank()) return
+        list.removeAllViews(); first = null
+        when (st) {
+            Translator.State.WAIT -> say("初めて使う準備をしています（1回だけ）…")
+            Translator.State.ERROR -> { say("訳せませんでした。${if ("空き" in t) t else ""}"); wide("もう一度", "trAgain") { fill() } }
+            Translator.State.MISSING -> { say("翻訳は、大きいので別に入れる形です（約75MB、最初の1回だけ）。更新アプリの「翻訳を追加する」を押してください。"); if (Translator.installed(context, Translator.UPDATER)) wide("更新アプリを開く", "trGet") { host.updater() } }
+            Translator.State.DONE -> { first = t; card(t, "trText", "入力", "trPut", t, 16f); say("機械の訳なので、間違うことがあります。") }
+        }
+    }
+    companion object { const val MAX = 1000 }
 }
