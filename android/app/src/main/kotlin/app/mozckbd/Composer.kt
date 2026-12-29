@@ -40,6 +40,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var emoji: ((String) -> List<String>)? = null
     var emojiLevel = 2
     private fun mixed(list: List<String>, yomi: String): List<String> {
+        if (emojiLevel == 0) return list.filterNot(EmojiWords::isEmoji)   // Mozc が自分で出す絵文字も出さない
         val f = emoji ?: return list; val hand = f(yomi); val e = EmojiWords.shown((hand + list.filter(EmojiWords::isEmoji)).distinct()).let { if (emojiLevel == 1) hand.filter(it::contains).take(1) else it.take(if (emojiLevel > 2) 6 else 3) }
         if (emojiLevel == 1) { val w = list.filterNot(EmojiWords::isEmoji); return w.take(4) + e + w.drop(4) }
         if (e.isEmpty()) return list

@@ -212,7 +212,7 @@ class ScreenTest {
         open(plain); kana("あ"); press("calc"); assertEquals("あ", text); for (k in "1 2 0 0 × 3".split(' ')) press("calc$k"); shot("22_calc"); assertTrue(texts().toString(), "3,600" in texts() && "1,200×3" in texts()); press("calc入力"); assertEquals("あ3,600", text); assertTrue(texts().none { it == "入力" })
         // 言葉に合う絵文字
         open(plain); kana("ありか"); tap("゛"); kana("とう"); assertEquals("ありがとう", text); shot("23_emoji"); assertTrue(texts().toString(), "🙏" in texts())
-        fun again(l: Int): Int { Prefs(s).emojiLevel = l; tap("back"); kana("う"); shot("23_emoji$l"); return texts().count(EmojiWords::isEmoji) - 1 }  // 1つは絵文字キー
+        fun again(l: Int): Int { Prefs(s).emojiLevel = l; tap("back"); kana("う"); shot("23_emoji$l"); return texts().count(EmojiWords::isEmoji) }
         val n = (0..3).map(::again); println("絵文字の段階ごとの数 $n"); assertEquals(0, n[0]); assertEquals(1, n[1]); assertTrue(n.toString(), n[2] > n[1] && n[3] >= n[2]); Prefs(s).emojiLevel = 2
         // 辞書：欄に打った文字は、アプリには入らない
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("look"); kana("たへ"); tap("゛"); kana("る"); assertEquals("朝。", text)
