@@ -32,9 +32,9 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
     var quietOn = false; set(v) { if (field != v) { field = v; pal = Palette(context, v)
-        setBackgroundColor(pal.bg); grid.setBackgroundColor(pal.bg); more.setTextColor(top); tools.setTextColor(topSub); clipBtn.setColorFilter(topSub) } }
+        setBackgroundColor(pal.bg); grid.setBackgroundColor(pal.bg); more.setTextColor(inkOnBar); tools.setTextColor(topSub); clipBtn.setColorFilter(topSub) } }
     /** 候補欄の地の上に書く字の色 */
-    private val top get() = if (quietOn) 0xFFFFFFFF.toInt() else pal.ink
+    private val inkOnBar get() = if (quietOn) 0xFFFFFFFF.toInt() else pal.ink
     private val topSub get() = if (quietOn) 0xFFE0D2FF.toInt() else pal.sub
     private val topAccent get() = if (quietOn) 0xFFFFD866.toInt() else pal.accent
     /** 先読みの候補が出ている間も、左手・シークレット・設定のボタンを出せるようにする */
@@ -49,7 +49,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     }
 
     private fun cell(s: String, size: Float, on: (() -> Unit)?) = TextView(context).apply {
-        text = s; textSize = size; setTextColor(top); gravity = Gravity.CENTER; maxLines = 1
+        text = s; textSize = size; setTextColor(inkOnBar); gravity = Gravity.CENTER; maxLines = 1
         setPadding((13 * dp).toInt(), 0, (13 * dp).toInt(), 0); minWidth = (40 * dp).toInt()
         if (on != null) { isClickable = true; setOnClickListener { on() }; val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)); background = a.getDrawable(0); a.recycle() }
     }
