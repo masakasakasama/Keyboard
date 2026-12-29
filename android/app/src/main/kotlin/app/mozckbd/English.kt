@@ -98,7 +98,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         apos = o != null && o.auto.lowercase().let { it.replace("'", "") == low.replace("'", "") && (it != low || it == "i" || it.startsWith("i'")) }
         doubt = o != null && o.auto.isNotEmpty()
         // ' を補うだけの直しは、わざわざ元に戻した語でないかぎり行う
-        val mineAlready = own.any { it.key.lowercase() == low && (it.value >= KEEP || !apos && (!doubt || it.value >= SURE)) }
+        val mineAlready = own.any { it.key.lowercase() == low && (it.value >= KEEP || !apos && !doubt) }
         auto = if (o == null || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready) "" else o.auto
         val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
         val seen = o?.cands ?: emptyList()
@@ -129,7 +129,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         ed.commit(out + tail)
         fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
         if (out == w && !apos && !doubt) remember(w, 1)
-        if (tail.isNotEmpty()) lookBack(out, tail)
+        back = ""; lookBack(out, tail)
         onCommit()
     }
 
@@ -148,7 +148,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var back = ""
     /** 前の版で「覚えた語」に入ってしまった打ち間違いを取り除く */
     fun purge() {
-        val m = all(); val n = m.filter { (w, c) -> c >= KEEP || English.word("", w, English.centers(w))?.auto?.isEmpty() != false }
+        val m = all(); val n = m.filter { (w, _) -> English.word("", w, English.centers(w))?.auto?.isEmpty() != false }
         if (n.size != m.size) prefs.enWords = n.entries.joinToString("\n") { "${it.key}\t${it.value}" }
     }
 
@@ -206,22 +206,39 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             if (active) refresh() else { cands = emptyList(); auto = ""; ed.compose("", null); onChange() }
             return true
         }
-        val f = fixed; fixed = null
-        if (f != null && ed.before(f.second.length) == f.second) {
-            ed.delete(f.second.length); ed.commit(f.first + f.second.last()); if (' ' in f.first && back.isNotEmpty()) { remember(back, KEEP); back = "" } else remember(f.first, if (f.second.dropLast(1).replace("'", "").equals(f.first, true)) KEEP else SURE); cands = emptyList(); onChange(); return true
-        }
+        // 直した直後の ⌫ は、ふつうに1字消すだけ。元の語には、候補の上の ↩ で戻す
+        fixed = fixed?.let { f -> if (ed.before(f.second.length) == f.second && !f.second.last().isLetterOrDigit()) f.first to f.second.dropLast(1) else null }
         if (cands.isNotEmpty()) { cands = emptyList(); onChange() }
         return false
     }
 
-    /** 直さずに、打ったまま確定する */
-    fun finish() { if (active) commitWord("", ""); cands = emptyList(); fixed = null; autoSpace = false; spaced = false; onChange() }
+    /** 直した語を元に戻せるなら、その元の語 */
+    val undoable get() = fixed?.first
+    /** 直したものを、打ったままに戻す。2回戻した語は、次から直さない */
+    fun undo() {
+        val f = fixed ?: return; fixed = null
+        if (ed.before(f.second.length) != f.second) { onChange(); return }
+        val tail = f.second.takeLastWhile { !it.isLetterOrDigit() }
+        ed.delete(f.second.length); ed.commit(f.first + tail)
+        if (back.isNotEmpty() && ' ' in f.first) remember(back, KEEP / 2) else remember(f.first, KEEP / 2)
+        back = ""; cands = emptyList(); onChange()
+    }
+
+    /** 打ち終える（改行・送信・123・絵文字・言語の切り替え）。空白を打ったときと同じように直す */
+    fun finish() { if (active) commitWord(auto, ""); cands = emptyList(); autoSpace = false; spaced = false; onChange() }
+    /** 記号の画面で打った字。候補の後に足した空白は詰める */
+    fun symbol(s: String) {
+        if (s in PUNCT && autoSpace && ed.before(1) == " ") ed.delete(1)
+        ed.commit(s); fixed = null; autoSpace = false; spaced = false; cands = emptyList(); onChange()
+    }
+    /** 手が止まったら、' を補うだけの直しは先に画面に出す。アプリの送信ボタンは押される前に分からないため */
+    fun settle() { if (active && apos && auto.isNotEmpty() && !plain) ed.compose(auto, null) }
 
     // ---- 辞書にない語を覚える（2回使うか、わざわざ選んだら本物とみなす） ----
     private fun all() = prefs.enWords.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap(LinkedHashMap())
     private fun users() = all().filterValues { it >= 2 }
     private fun remember(w: String, n: Int) {
-        if (!learn || plain || w.length < 2 || n < KEEP && English.word("", w, w.map { -1f to -1f })?.known != false) return
+        if (!learn || plain || w.length < 2 || n < KEEP / 2 && English.word("", w, w.map { -1f to -1f })?.known != false) return
         val m = all(); val c = (m.remove(w) ?: 0) + n; m[w] = c
         prefs.enWords = m.entries.toList().takeLast(2000).joinToString("\n") { "${it.key}\t${it.value}" }
     }
@@ -232,6 +249,5 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             "shouldn't it'll they'll who's hasn't you'd weren't he'll she'll we'd they've hadn't they'd where's how's he'd she'd that'll ain't").split(' ')
         private val BACK = mapOf("its" to "it's", "were" to "we're", "well" to "we'll", "your" to "you're", "hell" to "he'll", "shell" to "she'll", "id" to "I'd", "ill" to "I'll")
         private val PREV = Regex("(?<![\\w'])(its|were|well|your|hell|shell|id|ill) $", RegexOption.IGNORE_CASE)
-        private const val SURE = 4  // 打ち間違いらしい語は、この回数を超えて使っていれば本物とみなす
         private const val KEEP = 100; private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
 }

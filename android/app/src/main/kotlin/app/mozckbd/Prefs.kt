@@ -12,7 +12,7 @@ class Prefs(c: Context) : EnglishComposer.Store {
     /** 自分の言い回しを覚える / コピーした文の言葉を候補に出す */
     var habits: Boolean get() = sp.getBoolean("habits", true); set(v) = sp.edit().putBoolean("habits", v).apply()
     var copyWords: Boolean get() = sp.getBoolean("copyWords", true); set(v) = sp.edit().putBoolean("copyWords", v).apply()
-    var purged: Boolean get() = sp.getBoolean("purged", false); set(v) = sp.edit().putBoolean("purged", v).apply()
+    var purged: Boolean get() = sp.getBoolean("purged2", false); set(v) = sp.edit().putBoolean("purged2", v).apply()
     /** 先読みの強さ。0 なし / 1 小 / 2 中 / 3 大 */
     var ahead: Int get() = sp.getInt("ahead", 2); set(v) = sp.edit().putInt("ahead", v).apply()
     /** かなから数字を開いたとき、横並びにする（最後に使ったほう） */

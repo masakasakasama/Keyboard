@@ -121,7 +121,7 @@ class ScreenTest {
             tap(if (en) "a" else "さ"); assertEquals("送信の後 $again $en", if (en) "a" else "さ", text.lowercase()); tap("enter")
         }
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
-        tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("more"); shot("6_symbol2"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
+        tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); for (x in "dont") tap(x.toString()); tap("sym"); tap("?"); assertTrue("123 を押しても直る $text", text.endsWith("on't?")); shot("5f"); tap("abc"); for (x in "cant") tap(x.toString()); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); assertTrue("送信ボタンの前に直る $text", text.endsWith("an't")); tap("enter"); assertTrue("改行で直る", text.endsWith("an't\n")); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("more"); shot("6_symbol2"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
         // 絵文字
         tap("emoji"); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)
         // 横幅をせばめる

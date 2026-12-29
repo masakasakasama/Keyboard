@@ -65,7 +65,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
-            }, ::openSettings, { comp.undo() }); bar = b
+            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -135,6 +135,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         return listOf(if (h in 4..10) "おはようございます" else if (h in 11..17) "こんにちは" else "こんばんは", "お疲れ様です", "ありがとうございます", "了解です", "すみません", "今日は", "明日は", "今から")
     }
+    private val later = Handler(Looper.getMainLooper())
+    private val settleSoon = Runnable { if (kb?.layout == Layout.ENGLISH) en.settle() }
     private val peekSoon = Runnable { if (!comp.active && !en.active) { emptied(); if (kb?.layout == Layout.ENGLISH && kb?.shift == 0 && caps()) kb?.shift = 1; readCopy(); peek() } }
     /** 送信などで欄が空になったら、そこまでを1つの文として覚える */
     private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
@@ -147,7 +149,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         copy.set(t) { w -> Mozc.eval("cancel"); val o = Mozc.eval("reverse", w); Mozc.eval("cancel"); o?.preedit?.map { it.key to it.value } ?: emptyList() }
     }
     /** 操作が落ち着いたら、候補が消えたままにならないように続きを出す */
-    private fun soon() { kb?.let { it.removeCallbacks(peekSoon); it.postDelayed(peekSoon, 300) } }
+    private fun soon() { later.removeCallbacks(peekSoon); later.postDelayed(peekSoon, 300) }
 
     /** 先読み：文の末尾にカーソルがあれば、何も打っていなくても続きを出す */
     private fun peek() {
@@ -161,7 +163,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.padSwitch = base() == Layout.KANA && !plainKeys; kb?.layout = l; kb?.shift = 0; en.reset(); if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.padSwitch = base() == Layout.KANA && !plainKeys; kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private var latinField = false       // メールや URL など、英字で始める欄
@@ -192,7 +194,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead
-        bar?.undoable = if (secret || k.layout == Layout.ENGLISH) null else comp.undoable
+        bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.converting) "次候補" else if (comp.active) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
         if (k.layout == Layout.ENGLISH) {
@@ -211,9 +213,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         forgetIfEmptied()
         when (kb?.layout) {
             Layout.KANA, Layout.ROMAJI -> comp.input(s)
-            Layout.ENGLISH -> { en.input(s, x, y); autoShift() }
+            Layout.ENGLISH -> { en.input(s, x, y); autoShift(); later.removeCallbacks(settleSoon); later.postDelayed(settleSoon, 350) }
             // 時刻（10:30）のときは半角の : にする
-            else -> comp.direct(if (s == "：" && before(1).lastOrNull()?.let { it in '0'..'9' } == true) ":" else s)
+            else -> if (english) en.symbol(s) else comp.direct(if (s == "：" && before(1).lastOrNull()?.let { it in '0'..'9' } == true) ":" else s)
         }
     }
 
@@ -227,7 +229,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 "back" -> done = en.backspace()
                 "space" -> en.space()
                 "enter" -> { en.finish(); done = false }
-                "left", "right", "slideL", "slideR", "sym", "abc" -> { en.finish(); done = false }
+                "left", "right", "slideL", "slideR", "sym", "abc", "emoji" -> { en.finish(); done = false }
                 else -> done = false
             }
             if (done) { autoShift(); return }
