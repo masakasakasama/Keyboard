@@ -1,0 +1,1 @@
+{"before": {"n": 2292, "some": 0.4, "top3": 0.2, "top5": 0.2, "top5_long": 0.2, "chars": 0.01}, "after": {"n": 2292, "some": 96.2, "top3": 35.9, "top5": 42.8, "top5_long": 18.1, "chars": 0.73}}

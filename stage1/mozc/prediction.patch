@@ -19,6 +19,18 @@ index a55f71a..59ec908 100644
  # A set of word which won't be shown in suggestion/prediction
  ただしイケメンに限る
 +児童ポルノ
+diff --git a/src/prediction/BUILD.bazel b/src/prediction/BUILD.bazel
+index 9d1991e..d0281ef 100644
+--- a/src/prediction/BUILD.bazel
++++ b/src/prediction/BUILD.bazel
+@@ -607,6 +607,7 @@ mozc_cc_library(
+         "//base:japanese_util",
+         "//base:number_util",
+         "//base:util",
++        "//base/strings:unicode",
+         "//converter:attribute",
+         "//dictionary:dictionary_token",
+         "//engine:modules",
 diff --git a/src/prediction/dictionary_predictor.cc b/src/prediction/dictionary_predictor.cc
 index e23efb1..a418ac1 100644
 --- a/src/prediction/dictionary_predictor.cc
@@ -83,3 +95,137 @@ index 9caa5f0..2061625 100644
    if (std::distance(max_iter, results->end()) >= kDoNotDeleteNum) {
      std::partial_sort(max_iter, max_iter + kDoNotDeleteNum, results->end(),
                        ResultWCostLess());
+diff --git a/src/prediction/zero_query_decoder.cc b/src/prediction/zero_query_decoder.cc
+index 7599714..d5dd490 100644
+--- a/src/prediction/zero_query_decoder.cc
++++ b/src/prediction/zero_query_decoder.cc
+@@ -38,6 +38,7 @@
+ 
+ #include "absl/log/check.h"
+ #include "absl/strings/ascii.h"
++#include "absl/strings/match.h"
+ #include "absl/strings/str_cat.h"
+ #include "absl/strings/string_view.h"
+ #include "absl/time/civil_time.h"
+@@ -45,6 +46,7 @@
+ #include "base/date_util.h"
+ #include "base/japanese_util.h"
+ #include "base/number_util.h"
++#include "base/strings/unicode.h"
+ #include "base/util.h"
+ #include "converter/attribute.h"
+ #include "dictionary/dictionary_token.h"
+@@ -88,6 +90,25 @@ bool IsEmailPrefix(absl::string_view str) {
+   return str.ends_with('@') && mozc::Util::IsAscii(str);
+ }
+ 
++// `key` が語の途中から始まっていないかを文字の種類で見分ける。
++// `longer` は `key` の前に1字足したもの。
++// 「明日の」に「日の」を、「ですかね」に「ね」を当てないため。
++bool IsWordBoundary(absl::string_view longer, absl::string_view key) {
++  const Util::ScriptType before =
++      Util::GetScriptType(Util::Utf8SubString(longer, 0, 1));
++  const Util::ScriptType first =
++      Util::GetScriptType(Util::Utf8SubString(key, 0, 1));
++  if (first == Util::HIRAGANA) {
++    if (Util::CharsLen(key) > 1) return true;
++    constexpr absl::string_view kParticles = "はがをにのでともへや";
++    return absl::StrContains(kParticles, key);
++  }
++  if (before != first) return true;
++  // 漢字どうし: 「海外旅行」の「旅行」は認め、「明日の」の「日の」は認めない
++  return first == Util::KANJI && Util::CharsLen(key) >= 2 &&
++         Util::GetScriptType(Util::Utf8SubString(key, 1, 1)) == Util::KANJI;
++}
++
+ }  // namespace
+ 
+ ZeroQueryDecoder::ZeroQueryDecoder(const engine::Modules& modules)
+@@ -134,8 +155,7 @@ std::vector<Result> ZeroQueryDecoder::Decode(
+   // 4. Zero query dictionary (data/zero_query/zero_query.def)
+   // "あけまして" -> "おめでとうございます”
+   constexpr uint16_t kId = 0;  // EOS
+-  GetZeroQueryCandidatesForKey(request, history_value, zero_query_dict_, kId,
+-                               kId, &results);
++  AggregateNextPhrase(request, history_value, &results);
+ 
+   // Special treatment for email address.
+   // "user@" -> "google.com"
+@@ -150,6 +170,63 @@ std::vector<Result> ZeroQueryDecoder::Decode(
+   return results;
+ }
+ 
++// 直前の文章の末尾と一致する最も長い語句から順に、続きの候補を集める。
++// 絵文字は、直前に確定した語そのものに付いているものだけを後ろに足す。
++// 辞書の値は「表記」または「表記|読み」。
++void ZeroQueryDecoder::AggregateNextPhrase(const ConversionRequest& request,
++                                           absl::string_view history_value,
++                                           std::vector<Result>* results) const {
++  constexpr size_t kMaxKeyLen = 16;
++  constexpr size_t kMaxCandidates = 12;
++  std::string text(request.converter_history_value(-1));
++  const absl::string_view before = request.context().preceding_text();
++  if (before.ends_with(text)) {
++    text = std::string(before);
++  } else {
++    text = absl::StrCat(before, text);
++  }
++  std::vector<absl::string_view> words, emojis;
++  auto add = [](std::vector<absl::string_view>* v, absl::string_view x) {
++    if (std::find(v->begin(), v->end(), x) == v->end()) v->push_back(x);
++  };
++  const size_t len = std::min(kMaxKeyLen, Util::CharsLen(text));
++  for (size_t n = len; n > 0 && words.size() < kMaxCandidates; --n) {
++    const absl::string_view key = strings::Utf8SubstringFromEnd(text, n);
++    if (key.size() != text.size() && key != history_value &&
++        !IsWordBoundary(strings::Utf8SubstringFromEnd(text, n + 1), key)) {
++      continue;
++    }
++    for (const ZeroQueryEntry& e : zero_query_dict_.equal_range(key)) {
++      const absl::string_view value = zero_query_dict_.value(e);
++      const Util::ScriptType script =
++          Util::GetScriptType(Util::Utf8SubString(value, 0, 1));
++      if (value == "、" || value == "。" || value == "！" || value == "？" ||
++          (e.type == ZERO_QUERY_NONE && script != Util::UNKNOWN_SCRIPT &&
++           script != Util::EMOJI)) {
++        add(&words, zero_query_dict_.value(e));
++      } else if (key == history_value &&
++                 !(n == 1 && Util::GetScriptType(key) != Util::KANJI)) {
++        add(&emojis, zero_query_dict_.value(e));
++      }
++    }
++  }
++  words.insert(words.end(), emojis.begin(), emojis.end());
++  int cost = 0;
++  for (const absl::string_view w : words) {
++    const size_t bar = w.find('|');
++    Result result;
++    result.SetTypesAndTokenAttributes(SUFFIX, Token::NONE);
++    result.value = std::string(w.substr(0, bar));
++    result.key = bar == absl::string_view::npos ? result.value
++                                                : std::string(w.substr(bar + 1));
++    result.wcost = cost;
++    result.lid = 0;
++    result.rid = 0;
++    results->push_back(std::move(result));
++    cost += 10;
++  }
++}
++
+ bool ZeroQueryDecoder::AggregateWeekdayZeroQuery(
+     const ConversionRequest& request, std::vector<Result>* results) const {
+   DCHECK(results);
+diff --git a/src/prediction/zero_query_decoder.h b/src/prediction/zero_query_decoder.h
+index 2a438e2..15ee767 100644
+--- a/src/prediction/zero_query_decoder.h
++++ b/src/prediction/zero_query_decoder.h
+@@ -71,6 +71,9 @@ class ZeroQueryDecoder {
+   std::vector<Result> Decode(const ConversionRequest& request) const;
+ 
+  private:
++  void AggregateNextPhrase(const ConversionRequest& request,
++                           absl::string_view history_value,
++                           std::vector<Result>* results) const;
+   // Returns true if we add weekday zero query results.
+   bool AggregateWeekdayZeroQuery(const ConversionRequest& request,
+                                  std::vector<Result>* results) const;

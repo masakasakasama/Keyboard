@@ -5,7 +5,7 @@
 | google/mozc 83e3c2bc7dd9 | 変換エンジン・辞書 | BSD 3条項。辞書は IPAdic・沖縄辞書など（src/data/dictionary_oss/README.txt） |
 | AJIMEE-Bench | 日本語の最終評価 200問 | CC BY-SA 3.0 |
 | jsut-label（JSUT basic5000） | 日本語の調整 100問・最終評価 200問 | CC BY-SA 3.0 / 4.0、CC BY 2.0 |
-| 日本語ウェブコーパス2010 形態素N-gram（頻度1000以上） | 予測用の言い回し辞書 | 公式ページに「利用条件: 特にありません．二次配布も自由です．」と記載（検索結果で確認。通信制限によりページ本体は未閲覧。第2段階の前に再確認する） |
+| 日本語ウェブコーパス2010 形態素N-gram（頻度1000以上） | 予測用の言い回し・次の語の表 | 公式ページに「利用条件: 特にありません．二次配布も自由です．」と記載（検索結果で確認。通信制限によりページ本体は未閲覧。第2段階の前に再確認する） |
 | UniDic（unidic-lite） | 読みの作成・表記ゆれの判定 | BSD / LGPL / GPL から選択 |
 | Zinna-IME 3ae2cb2 | 比較用の修正（mozc/left-context-from-zinna.patch） | LICENSE は Unlicense または MIT-0、README/NOTICE は Apache 2.0 と記載が食い違う |
 | UD English-EWT | 英語（作業中）: train は学習、dev/test は評価 | CC BY-SA 4.0 |

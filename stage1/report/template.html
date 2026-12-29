@@ -39,12 +39,13 @@ ul{padding-left:1.3em;margin:0 0 12px}li{margin:4px 0;max-width:44em}
 <li>学習前に正しかった文のうち、学習後に間違えるようになったのは、前回版が<b><span data-v="oldW"></span>文</b>、Mozcが<b><span data-v="mozW"></span>文</b>（全560文）。</li>
 <li>濁点や小さい字を打ち忘れても正しい語が3位以内に出る割合は、前回版<span data-v="dakO"></span>％に対しMozc<b><span data-v="dakM"></span>％</b>。</li>
 <li><b>予測変換は直しました。</b>半分打って3位以内に出る割合が、最初のMozcの<span data-v="p1"></span>％から<b><span data-v="p2"></span>％</b>へ上がりました。</li>
+<li><b>確定した後の「次の語」も出るようにしました。</b>実際の続きが上位5件に入る割合は、<span data-v="n1"></span>％から<b><span data-v="n2"></span>％</b>へ。</li>
 <li>前の文章を渡しても、変換はほぼ良くなりません。</li>
 </ul></div></div>
 </section>
 <section id="try">
 <h2>打って試す</h2>
-<p>この画面の中で本物のMozcが動いています。入力した内容は、この画面の外へ送られません。キーは上下左右にフリックできます。候補を選ぶと、その場で学習します。</p>
+<p>この画面の中で本物のMozcが動いています。入力した内容は、この画面の外へ送られません。キーは上下左右にフリックできます。候補を選ぶと、その場で学習し、続けて<b>次の語の候補</b>が出ます。</p>
 <div class="two"><div class="phone">
 <div id="doc" aria-live="polite">読み込み中…</div><div id="cands"></div>
 <div id="pad"></div></div>
@@ -90,6 +91,11 @@ ul{padding-left:1.3em;margin:0 0 12px}li{margin:4px 0;max-width:44em}
 <p class="sub">「1回使った後」は同じ900語を一度ずつ選んで確定した後の値です。初めて使う語への効果ではありません。前の文節を続けて打った場合は、使い始めの割合が<span data-v="pc"></span>％になります。打鍵数は、かな1字を1回、濁点・小さい字はさらに1回、候補の選択を1回と数えました。</p>
 </section>
 <section>
+<h2>確定した後の「次の語」</h2>
+<p>Mozcの公開版には「次の語」のデータがほとんど無く、「今日」の後は候補が0件、「旅行」の後は絵文字だけでした。日本語ウェブコーパス2010の頻度から、続きやすい語句の表（約17万の語句に、計125万件）を作って入れました。</p>
+<div class="two"><div id="c7"></div><div><p class="sub">最終評価用の文の<span data-v="nn"></span>か所で、そこまでを確定し、次に続く文字列が候補に出たかを調べました。「の」「に」などの1文字だけの当たりも含みます。2文字以上の当たりは<span data-v="nl"></span>％です。意味を理解して選ぶのではなく、直前の数語に続きやすい順に出しています。</p></div></div>
+</section>
+<section>
 <h2>間違えた例</h2>
 <div class="row" style="margin-bottom:10px"><select id="fs" aria-label="絞り込み"><option value="m">Mozcが間違えた</option><option value="o">Mozcだけ間違えた</option><option value="w">Mozcだけ正解した</option><option value="l">学習でMozcが悪化した</option><option value="k">学習で前回版が悪化した</option></select><input id="fq" type="search" aria-label="言葉で探す" placeholder="言葉で探す"><span class="sub" id="fc"></span></div>
 <table class="stack"><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody></table>
@@ -117,6 +123,7 @@ const bars=(id,gs)=>$(id).innerHTML=gs.map(([t,rs])=>`<div class="g"><b>${E(t)}<
 const pair=a=>a.map(([t,o,m])=>[t,[['前回版',o,'old'],['Mozc',m,'mozc']]]);
 for(const k of['c1','c2','c3'])bars(k,pair(D[k]));
 for(const k of['c5','c6'])bars(k,D[k].map(([t,o,a,b])=>[t,[['前回版',o,'old'],['改良前',a,'mid'],['改良後',b,'mozc']]]));
+bars('c7',D.c7.map(([t,a,b])=>[t,[['改良前',a,'mid'],['改良後',b,'mozc']]]));
 bars('c4',[['変換キーで1位（前の文章がある260問）',D.c4.map(([n,v])=>[n,v,'mozc'])]]);
 $('lic').innerHTML=D.lic.map(r=>`<tr>${r.map(c=>`<td>${E(c)}</td>`).join('')}</tr>`).join('');
 // 間違えた例
@@ -154,7 +161,7 @@ function setComp(k){if(!M)return;if(conv){take(ev('submit'));conv=false;k=k.slic
  if($('ctx').checked)ev('context',text.slice(-80));else ev('new');const r=ev('type',k);pre=k;cs=r.cands;draw()}
 function pick(c){const r=ev('pick',c);if(r.error)return;take(r);conv=!!pre}
 function space(){if(!comp)return;take(ev('space'));conv=true}
-function enter(){if(!pre)return;take(ev('submit'));conv=false;cs=[];draw()}
+function enter(){if(!pre)return;take(ev('submit'));conv=false}
 function back(){if(conv){conv=false;ev('cancel');setComp(comp)}else if(comp){setComp(comp.slice(0,-1));$('kana').value=comp}else{text=[...text].slice(0,-1).join('');cs=[];draw()}}
 const add=c=>{setComp(comp+c);$('kana').value=comp};
 const KEYS=[['あいうえお'],['かきくけこ'],['さしすせそ'],['f','⌫',back],['たちつてと'],['なにぬねの'],['はひふへほ'],['f','変換',space],['まみむめも'],['や（ゆ）よ'],['らりるれろ'],['f','確定',enter],['f','゛゜小',()=>mod()],['わをんー～'],['、。？！…'],['f','空白',()=>{if(!pre){text+='　';draw()}else space()}]];
