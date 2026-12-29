@@ -23,19 +23,45 @@ class Prefs(c: Context) : EnglishComposer.Store {
     /** 最後に使っていたのが英語なら true。次に開いたときも同じ言語で始める */
     var english: Boolean get() = sp.getBoolean("english", false); set(v) = sp.edit().putBoolean("english", v).apply()
     var personal: Boolean get() = sp.getBoolean("personal", true); set(v) = sp.edit().putBoolean("personal", v).apply()
-    /** 新しい方向学習、入力統計は明示的にオンにしたときだけ使う。 */
-    var flickAdaptive: Boolean get() = sp.getBoolean("flickAdaptive", false); set(v) { sp.edit().putBoolean("flickAdaptive", v).apply() }
-    var inputStats: Boolean get() = sp.getBoolean("inputStats", false); set(v) { sp.edit().putBoolean("inputStats", v).putInt("statsGen", statsGen + 1).apply() }
+    /** 文字や入力先を保存しない計測・方向学習・自動調整。設定で停止できる。 */
+    var flickAdaptive: Boolean get() = sp.getBoolean("flickAdaptive", true); set(v) { sp.edit().putBoolean("flickAdaptive", v).apply() }
+    var autoTune: Boolean get() = sp.getBoolean("autoTune", true); set(v) { sp.edit().putBoolean("autoTune", v).apply() }
+    override var contextFix: Boolean get() = sp.getBoolean("contextFix", true); set(v) { sp.edit().putBoolean("contextFix", v).apply() }
+    var inputStats: Boolean get() = sp.getBoolean("inputStats", true); set(v) { sp.edit().putBoolean("inputStats", v).putInt("statsGen", statsGen + 1).apply() }
     val statsGen get() = sp.getInt("statsGen", 0)
-    fun counters() = InputCounters(sp.getLong("stats.keys", 0), sp.getLong("stats.deletes", 0), sp.getLong("stats.candidates", 0), sp.getLong("stats.adjusted", 0))
-    fun addCounters(v: InputCounters, generation: Int) {
+    private fun statKey(group: String, field: String) = if (group.isEmpty()) "stats.$field" else "stats.$group.$field"
+    fun counters(group: String = "") = InputCounters.from { sp.getLong(statKey(group, InputCounters.fields[it]), 0) }
+    fun addCounters(v: InputCounters, generation: Int, group: String = "") {
         if (!inputStats || generation != statsGen) return
-        val all = counters() + v
-        sp.edit().putLong("stats.keys", all.keys).putLong("stats.deletes", all.deletes)
-            .putLong("stats.candidates", all.candidates).putLong("stats.adjusted", all.adjusted).apply()
+        val e = sp.edit()
+        for (g in listOf("", group).distinct()) {
+            val all = (counters(g) + v).values()
+            InputCounters.fields.forEachIndexed { i, field -> e.putLong(statKey(g, field), all[i]) }
+        }
+        e.apply()
     }
-    fun clearCounters() = sp.edit().remove("stats.keys").remove("stats.deletes").remove("stats.candidates")
-        .remove("stats.adjusted").putInt("statsGen", statsGen + 1).apply()
+    fun clearCounters() = sp.edit().apply {
+        sp.all.keys.filter { it.startsWith("stats.") || it.startsWith("practice.") }.forEach { remove(it) }
+        putInt("statsGen", statsGen + 1)
+    }.apply()
+    fun practice(lang: String) = PracticeScore(sp.getLong("practice.$lang.chars", 0), sp.getLong("practice.$lang.errors", 0), sp.getLong("practice.$lang.trials", 0))
+    fun addPractice(lang: String, result: PracticeScore) {
+        if (!inputStats || quiet) return
+        val all = practice(lang) + result
+        sp.edit().putLong("practice.$lang.chars", all.characters).putLong("practice.$lang.errors", all.errors).putLong("practice.$lang.trials", all.trials).apply()
+    }
+    fun contextTuner(hand: String = this.hand) = DecisionTuner(sp.getString("tune.context.$hand", "")!!)
+    override val contextMargin get() = if (autoTune) contextTuner().contextMargin else 0.0
+    fun observeContext(accepted: Boolean) {
+        if (!autoTune || quiet) return
+        val t = contextTuner(); t.observe(accepted); sp.edit().putString("tune.context.$hand", t.save()).apply()
+    }
+    fun resetTuning() = sp.edit().apply {
+        sp.all.keys.filter { it.startsWith("tune.context.") }.forEach { remove(it) }
+        // 方向の学習は維持したまま、調整履歴だけを初期状態にする。
+        sp.all.keys.filter { it.startsWith("flick.") }.forEach { k -> putString(k, sp.getString(k, "")!!.substringBefore('|')) }
+        putInt("touchGen", touchGen + 1)
+    }.apply()
     fun flick(hand: String) = sp.getString("flick." + hand, "")!!
     fun saveFlick(hand: String, data: String) = sp.edit().putString("flick." + hand, data).apply()
     override var enFix: Boolean get() = sp.getBoolean("enFix", true); set(v) = sp.edit().putBoolean("enFix", v).apply()
@@ -59,7 +85,7 @@ class Prefs(c: Context) : EnglishComposer.Store {
     fun saveTouch(hand: String, kind: String, v: String) = sp.edit().putString("touch.$hand.$kind", v).apply()
     fun clearTouch(hand: String?) = sp.edit().apply {
         sp.all.keys.filter { it.startsWith("touch." + (hand ?: "")) }.forEach { remove(it) }
-        sp.all.keys.filter { it.startsWith("flick." + (hand ?: "")) }.forEach { remove(it) }
+        sp.all.keys.filter { it.startsWith("flick." + (hand ?: "")) || it.startsWith("tune.context." + (hand ?: "")) }.forEach { remove(it) }
         putInt("touchGen", sp.getInt("touchGen", 0) + 1)
     }.apply()
     val touchGen get() = sp.getInt("touchGen", 0)

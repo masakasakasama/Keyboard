@@ -69,7 +69,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var keys = build(layout)
     private val models = HashMap<String, TouchModel>()
     private val flicks = HashMap<String, FlickProfile>()
-    private var counters = InputCounters()
+    private val counters = HashMap<String, InputCounters>()
     private var statsGeneration = prefs.statsGen
     private var gen = prefs.touchGen
     private val priors = HashMap<Layout, KeyPrior>()
@@ -190,17 +190,29 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         return flicks.getOrPut(prefs.hand) { FlickProfile(prefs.flick(prefs.hand)) }
     }
     private fun learnFlick() = layout == Layout.KANA && prefs.flickAdaptive && !secret && !quiet && !stay
-    private fun count(v: InputCounters) {
-        if (statsGeneration != prefs.statsGen) { counters = InputCounters(); statsGeneration = prefs.statsGen }
+    private fun count(v: InputCounters, kind: String = layout.kind) {
+        if (statsGeneration != prefs.statsGen) { counters.clear(); statsGeneration = prefs.statsGen }
         if (!prefs.inputStats || secret || quiet || stay || layout.sym) return
-        counters += v
-        if (counters.keys + counters.deletes + counters.candidates >= 20) saveCounters()
+        val group = "${prefs.hand}.$kind"
+        counters[group] = (counters[group] ?: InputCounters()) + v
+        if (counters.values.sumOf { it.keys + it.deletes + it.candidates + it.words } >= 20) saveCounters()
     }
     fun countCandidate() = count(InputCounters(candidates = 1))
+    fun englishEvent(event: EnglishInputEvent) {
+        if (secret || quiet || stay) return
+        when (event) {
+            EnglishInputEvent.WORD -> count(InputCounters(words = 1), "english")
+            EnglishInputEvent.FIX -> count(InputCounters(fixes = 1), "english")
+            EnglishInputEvent.CONTEXT_FIX -> count(InputCounters(contextFixes = 1), "english")
+            EnglishInputEvent.UNDO -> count(InputCounters(undoFixes = 1), "english")
+            EnglishInputEvent.CONTEXT_UNDO -> { count(InputCounters(undoFixes = 1, contextUndo = 1), "english"); prefs.observeContext(false) }
+            EnglishInputEvent.CONTEXT_ACCEPTED -> prefs.observeContext(true)
+        }
+    }
     fun discardFlicks() = flicks.values.forEach { it.discard() }
     fun saveCounters() {
-        if (counters != InputCounters()) prefs.addCounters(counters, statsGeneration)
-        counters = InputCounters(); statsGeneration = prefs.statsGen
+        for ((group, value) in counters) prefs.addCounters(value, statsGeneration, group)
+        counters.clear(); statsGeneration = prefs.statsGen
     }
     private fun prior(): ((String) -> Float)? {
         if (prefs.keyPower == 0 || secret || layout.sym) return null
@@ -239,10 +251,20 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                     val dx = e.getX(n) - p.x; val dy = e.getY(n) - p.y
                     p.dx = dx; p.dy = dy
                     p.dir = if (learnFlick() && p.key.act == null)
-                        flickModel().direction(dx, dy, 15 * dp, true) else FlickProfile.baseline(dx, dy, 15 * dp)
+                        flickModel().direction(dx, dy, 15 * dp, true, prefs.autoTune) else FlickProfile.baseline(dx, dy, 15 * dp)
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> release(id)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                presses[id]?.let { p ->
+                    if (p.alt < 0 && (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA)) {
+                        p.dx = e.getX(i) - p.x; p.dy = e.getY(i) - p.y
+                        p.dir = if (learnFlick() && p.key.act == null)
+                            flickModel().direction(p.dx, p.dy, 15 * dp, true, prefs.autoTune)
+                        else FlickProfile.baseline(p.dx, p.dy, 15 * dp)
+                    }
+                }
+                release(id)
+            }
             MotionEvent.ACTION_CANCEL -> flush()
         }
         invalidate()
@@ -252,13 +274,16 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         val p = presses.remove(id) ?: return
         p.tick?.let(main::removeCallbacks)
         p.hold?.let(main::removeCallbacks)
-        if (p.alt >= 0) { count(InputCounters(keys = 1)); if (!secret && !quiet && !layout.sym) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); listener.onText(c, -1f, -1f); if (shift == 1) shift = 0 }
+        if (p.alt >= 0) { count(InputCounters(keys = 1)); if (learnFlick()) flickModel().neutral(); if (!secret && !quiet && !layout.sym) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); listener.onText(c, -1f, -1f); if (shift == 1) shift = 0 }
         else if (p.key.id == "abc" && p.dir == 2) listener.onAction("sym")  // ABC を上へフリックすると ☆123
         else if (!p.repeated && !p.slide) {
             if (p.key.act == null) {
                 val adjusted = if (layout == Layout.KANA && p.dir != FlickProfile.baseline(p.dx, p.dy, 15 * dp)) 1L else 0L
-                count(InputCounters(keys = 1, adjusted = adjusted))
-                if (learnFlick() && p.key.chars.size == 5) flickModel().typed(p.dx, p.dy, 15 * dp, p.dir)
+                count(InputCounters(keys = 1, adjusted = adjusted, flicks = if (layout == Layout.KANA && p.dir != 0 && p.key.chars.size == 5) 1 else 0))
+                if (learnFlick()) {
+                    if (p.key.chars.size == 5) flickModel().typed(p.dx, p.dy, 15 * dp, p.dir, prefs.autoTune)
+                    else flickModel().neutral()
+                }
             }
             fire(p.key, p.dir, p.x, p.y)
         }
@@ -269,7 +294,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var shiftAt = 0L
     private fun fire(k: Key, dir: Int, x: Float = 0f, y: Float = 0f) {
         if (k.act != null) {
-            when (k.act) { "back" -> { count(InputCounters(deletes = 1)); if (learnFlick()) flickModel().deleted(); if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "rev", "left", "right", "slideL", "slideR" -> { discardFlicks(); prev.clear() }; "more" -> { page = 1 - page; keys = build(layout); place(); return }; "shift" -> {  // 1回で次の1字、すばやく2回で固定
+            when (k.act) { "back" -> { count(InputCounters(deletes = 1)); if (learnFlick() && flickModel().deleted()) count(InputCounters(flickRejected = 1)); if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "rev", "left", "right", "slideL", "slideR" -> { discardFlicks(); prev.clear() }; "more" -> { page = 1 - page; keys = build(layout); place(); return }; "shift" -> {  // 1回で次の1字、すばやく2回で固定
                     val t = SystemClock.uptimeMillis(); shift = if (shift == 2) 0 else if (t - shiftAt < 350) 2 else 1 - shift; shiftAt = t; return
                 }; else -> prev.clear() }
             listener.onAction(k.act)

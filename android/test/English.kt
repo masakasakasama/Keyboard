@@ -12,7 +12,7 @@ class EnEditor : Editor {
         delete(text.length); comp = text; return true
     }
 }
-class Mem : EnglishComposer.Store { override var enWords = ""; override var enFix = true }
+class Mem : EnglishComposer.Store { override var enWords = ""; override var enFix = true; override var contextFix = true; override var contextMargin = 0.0 }
 object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     var bad = 0; fun check(n: String, got: Any?, ok: Boolean) { println((if (ok) "OK  " else "NG  ") + n + " → " + got); if (!ok) bad++ }
     System.load(a[0]); val t0 = System.nanoTime(); English.load(File(a[1]).readBytes()); println("読み込み ${(System.nanoTime() - t0) / 1000000} ms")
@@ -79,5 +79,22 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     st.enWords = ""
     t("正しい meat は残す", "I like meat and potatoes ", "I like meat and potatoes ")
     t("正しい meet は残す", "I will meet you ", "I will meet you ")
+    val observed = ArrayList<EnglishInputEvent>(); c.onAccuracy = { observed += it }
+    t("文脈補正の計測", "I will meat you ", "I will meet you ")
+    check("自動再変換を記録", observed, observed.count { it == EnglishInputEvent.CONTEXT_FIX } == 1)
+    c.undo(); check("取消の計測", observed, observed.count { it == EnglishInputEvent.CONTEXT_UNDO } == 1)
+    st.enWords = ""; observed.clear()
+    st.contextFix = false
+    t("文脈補正だけ無効", "I will meat you ", "I will meat you ")
+    t("通常補正は有効", "teh ", "the "); st.contextFix = true; observed.clear()
+    st.contextMargin = 100.0
+    t("自動調整で条件を厳しくする", "I will meat you ", "I will meat you ")
+    st.contextMargin = 0.0; observed.clear()
+    t("再修正後に続けて入力", "I will meat you tomorrow ", "I will meet you tomorrow ")
+    check("継続の計測", observed, observed.count { it == EnglishInputEvent.CONTEXT_ACCEPTED } == 1)
+    observed.clear()
+    c.learn = false
+    t("学習禁止で記録されない", "teh ", "the ")
+    check("禁止欄の計測", observed, observed.isEmpty()); c.learn = true
     println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
 } }

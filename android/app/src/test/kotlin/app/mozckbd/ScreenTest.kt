@@ -135,11 +135,21 @@ class ScreenTest {
         }
         assertEquals("口語を壊さない", "Yes cuz I'd like to ", text)
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        kb.saveTouches()
+        val beforeStats = Prefs(s).counters("both.english")
         for (c in "i will meat you ") {
             if (c == ' ') tap("space") else tap(c.toString())
         }
         assertEquals("後続語から再変換", "I will meet you ", text)
         assertTrue("修正表示", all(root).any { it is android.widget.TextView && it.text.toString().contains("meat → meet") })
+        all(root).first { it.tag == "undo" }.performClick(); idle()
+        assertEquals("I will meat you ", text)
+        kb.saveTouches()
+        val afterStats = Prefs(s).counters("both.english")
+        assertEquals(beforeStats.contextFixes + 1, afterStats.contextFixes)
+        assertEquals(beforeStats.contextUndo + 1, afterStats.contextUndo)
+        assertTrue(afterStats.keys > beforeStats.keys)
+
         // アプリの送信ボタンで欄が空になったら、打ちかけの語を書き戻さない（欄の作り直しがある場合と、ない場合）
         for (again in listOf(true, false)) for (en in listOf(true, false)) {
             open(plain); if ((kb.layout == Layout.ENGLISH) != en) tap("abc")
@@ -188,11 +198,11 @@ class ScreenTest {
         cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://com.example.shot/10")))); waitFor { clips.problem != null }
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); shot("16_clip_problem"); all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle()
         // シークレット：学習もコピーの履歴も増えない
-        s.info.contentMimeTypes = arrayOf("image/*"); open(plain); kb.saveTouches(); val t0 = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }
+        s.info.contentMimeTypes = arrayOf("image/*"); open(plain); kb.saveTouches(); val t0 = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }; val privateStats = Prefs(s).counters()
         fun quiet() { all(root).first { it.tag == "quiet" }.performClick(); idle() }
         quiet(); assertTrue(Prefs(s).quiet); shot("14_quiet"); tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("space"); shot("15_quiet_typing"); tap("enter")
         cm.setPrimaryClip(android.content.ClipData.newPlainText("", "nokosanai")); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
-        open(plain); kb.saveTouches(); assertEquals(t0, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }); quiet(); assertEquals(false, Prefs(s).quiet)
+        open(plain); kb.saveTouches(); assertEquals(t0, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }); assertEquals(privateStats, Prefs(s).counters()); quiet(); assertEquals(false, Prefs(s).quiet)
         clips.remove(image); waitFor { clips.items.size == 1 && !clips.file(image).exists() }; clips.clear(); waitFor { clips.items.isEmpty() }
         // 片手
         Prefs(s).hand = "right"; open(plain); kb.place(); shot("8_right"); Prefs(s).hand = "both"; kb.place()

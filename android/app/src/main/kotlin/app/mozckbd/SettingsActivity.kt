@@ -37,7 +37,9 @@ class SettingsActivity : Activity() {
 
         head("入力")
         sw("日本語をローマ字（QWERTY）で打つ", prefs.qwertyJa) { prefs.qwertyJa = it }
-        sw("英語の打ち間違いを、空白を押したときに自動で直す", prefs.enFix) { prefs.enFix = it }
+        sw("英語の打ち間違いを空白・確定時に自動で直す", prefs.enFix) { prefs.enFix = it }
+        sw("英語の前後の文脈で確定した語も見直す", prefs.contextFix) { prefs.contextFix = it }
+        note("入力済みの語も後続の最大2語から見直します。変更は赤色で表示し、↩で元に戻せます。")
         sw("キーを押したときに振動する", prefs.haptic) { prefs.haptic = it }
         note("キーの高さ"); bar(44, 70, prefs.height) { prefs.height = it }
         note("キーボードの横幅（左がせまい）"); bar(60, 100, prefs.wide) { prefs.wide = it }
@@ -51,16 +53,22 @@ class SettingsActivity : Activity() {
         })
         note("大きいほど隣のキーを押しにくくなり、珍しい言葉では外しやすくなります。境目が動くのは最大でキー幅の 小8%・中15%・大27% です。")
         sw("自分の指のずれに合わせる", prefs.personal) { prefs.personal = it }
-        sw("フリック方向も自分の指に合わせる（試験機能）", prefs.flickAdaptive) { prefs.flickAdaptive = it }
+        sw("フリック方向も自分の指に合わせる", prefs.flickAdaptive) { prefs.flickAdaptive = it }
         note("確定した、はっきりした方向のフリックを左右・両手別に覚えます。十分な回数が集まってから境界だけを最大12度補正します。中央タップの距離は従来どおりです。")
+        sw("補正の強さを自動調整する", prefs.autoTune) { prefs.autoTune = it; refreshCounters() }
+        note("方向補正と英語の文脈補正を、確定前の削除・取消などの結果から24件ずつ別々に評価し、弱めたり元の強さに戻したりします。設定した上限を超えません。")
+        btn("自動調整を初期状態に戻す") { ask("補正の強さを初期状態に戻しますか？") { prefs.resetTuning(); refreshCounters() } }
         for ((id, n) in listOf("both" to "両手", "right" to "右手", "left" to "左手")) btn("指のずれの学習を消す（$n）") { ask("$n の指のずれの学習を消しますか？") { prefs.clearTouch(id) } }
 
         head("入力の計測")
-        sw("入力の回数を端末に記録する", prefs.inputStats) { prefs.inputStats = it; refreshCounters() }
+        sw("入力精度の計測を端末に記録する", prefs.inputStats) { prefs.inputStats = it; refreshCounters() }
         note("文字・座標・入力先は記録しません。シークレットと学習禁止の欄は対象外です。削除回数は誤入力率ではなく、訂正の参考値です。")
         counterView = TextView(this).apply { textSize = 15f; box.addView(this) }
         refreshCounters()
         btn("計測を更新") { refreshCounters() }
+        note("指定文テストは入力結果をその場で照合し、挿入・削除・置換による文字誤り率（CER）を測ります。文章は保存しません。普段の入力指標とは別です。")
+        btn("日本語の入力精度を測定") { practice("ja", "今日は天気がいいので、駅まで歩いて行きます。") }
+        btn("英語の入力精度を測定") { practice("en", "Yes cuz I'd like to meet you tomorrow morning.") }
         btn("計測データを消す") { ask("入力の計測データを消しますか？") { prefs.clearCounters(); refreshCounters() } }
 
         head("先読み（次の言葉の予測）")
@@ -96,7 +104,54 @@ class SettingsActivity : Activity() {
         btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
     }
     private var counterView: TextView? = null
-    private fun refreshCounters() { counterView?.text = prefs.counters().summary() }
+    private fun refreshCounters() {
+        val hands = listOf("both" to "両手", "right" to "右手", "left" to "左手")
+        val kinds = listOf("kana" to "かなフリック", "romaji" to "ローマ字", "english" to "英語")
+        counterView?.text = buildString {
+            append(prefs.counters().summary())
+            append("\n\n指定文の測定\n日本語：").append(prefs.practice("ja").summary())
+            append("\n英語：").append(prefs.practice("en").summary())
+            for ((h, title) in hands) {
+                val f = FlickProfile(prefs.flick(h))
+                val c = prefs.contextTuner(h)
+                append("\n\n$title：方向の学習 ${f.sampleCount()}件")
+                append("\n方向：${f.tuner.label}（${f.tuner.observed}/${DecisionTuner.WINDOW}件）")
+                append("　文脈：${c.label}（${c.observed}/${DecisionTuner.WINDOW}件）")
+                for ((k, name) in kinds) {
+                    val count = prefs.counters("$h.$k")
+                    if (count != InputCounters()) {
+                        append("\n$name：${count.keys}キー、削除${count.deletes}、候補${count.candidates}")
+                        if (k == "kana") append("、方向補正${count.adjusted}（削除${count.flickRejected}）")
+                        if (k == "english") append("、文脈補正${count.contextFixes}（取消${count.contextUndo}）")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun practice(lang: String, reference: String) {
+        val pad = (16 * dp).toInt()
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0) }
+        content.addView(TextView(this).apply { text = reference; textSize = 18f; setTextIsSelectable(false) })
+        val entry = EditText(this).apply {
+            hint = "上の文章をコピーせず入力"; minLines = 2; isSaveEnabled = false
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            filters = arrayOf(android.text.InputFilter.LengthFilter(PracticeScore.MAX_LENGTH))
+        }
+        content.addView(entry)
+        AlertDialog.Builder(this).setTitle("入力精度テスト").setView(content)
+            .setNegativeButton("閉じる", null).setPositiveButton("結果を見る") { _, _ ->
+                val result = PracticeScore.measure(reference, entry.text.toString())
+                entry.text.clear()
+                if (result != null) {
+                    prefs.addPractice(lang, result)
+                    refreshCounters()
+                    AlertDialog.Builder(this).setTitle("入力結果")
+                        .setMessage(result.summary() + if (!prefs.inputStats || prefs.quiet) "\n計測停止中のため保存しません。" else "\n文字数と誤り数だけを保存しました。")
+                        .setPositiveButton("閉じる", null).show()
+                }
+            }.show()
+    }
     override fun onResume() { super.onResume(); refreshCounters() }
     private var shots: Switch? = null
     override fun onRequestPermissionsResult(code: Int, p: Array<String>, r: IntArray) {
