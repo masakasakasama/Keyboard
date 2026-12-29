@@ -120,7 +120,7 @@ class SettingsActivity : Activity() {
         val t = android.os.SystemClock.elapsedRealtimeNanos()
         val a = Mozc.ahead("今日は", InputLevels.japaneseDepth(level)); val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t) / 1e6
         val list = if (level <= 2) a.first.take(4) else (a.first.take(2) + a.second.take(3)).distinct()
-        return "\n\n例「今日は」の続き：${list.joinToString("、")}\nこの端末でかかった時間：%.0fミリ秒".format(ms)
+        return "\n\n例「今日は」の続き：${list.joinToString("、")}\nこの端末でかかった時間：${if (ms < 1) "1ミリ秒未満" else "%.0fミリ秒".format(ms)}"
     }
 
     private fun layouts() {
