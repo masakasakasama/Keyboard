@@ -88,7 +88,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             jaSymbols -> row("［］#&_*+=＜＞", 1, 0f) + row("；～『』【】※", 2, 1.5f)
             page == 0 -> row("-/:;()¥%@\"", 1, 0f) + row(".,?!'_~", 2, 1.5f)
             else -> row("[]{}#&^*+=", 1, 0f) + row("\\|<>$€°", 2, 1.5f)
-        }) + f("more", if (page == 0) "他の記号" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
+        }) + f("more", if (page == 0) "記号" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
             f("abc", "戻る", 0f, 3, 2f) + f("emoji", "😀", 2f, 3, 1.5f) + f("space", "空白", 3.5f, 3, 4.5f) + f("enter", "↵", 8f, 3, 2f)
     }
     private fun k(id: String, col: Float, r: Int, s: String) = Key(id, id, col, r, chars = s.map { it.toString() })
@@ -133,6 +133,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             }
             val big = k.act == null && s.length == 1
             text.textSize = (if (big) (if (p != null) 27f else 23f) else if (s.length == 1) 20f else 14f) * dp
+            val tw = text.measureText(s); if (tw > r.width() - 4 * dp) text.textSize *= (r.width() - 4 * dp) / tw  // せまくしても、はみ出さない
             cv.drawText(s, r.centerX(), r.centerY() - (text.ascent() + text.descent()) / 2, text)
         }
         if (layout != Layout.KANA) for (p in presses.values) if (p.key.act == null) drawPopup(cv, p)
