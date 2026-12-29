@@ -19,7 +19,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     fun t(name: String, keys: String, want: String) { e.text.clear(); c.reset(); type(keys); val got = e.text.toString() + e.comp; check("$name [$keys]", got, got == want) }
     t("打ち間違い", "teh ", "the "); t("綴り間違い", "I will recieve it ", "I will receive it ")
     t("' を補う", "I dont know ", "I don't know "); t("I", "i think im late ", "I think I'm late ")
-    t("よく使う語は触らない", "well its good games ", "well its good games ")
+    t("よく使う語は触らない", "well the team lost its games i want ", "well the team lost its games I want ")
     t("名前は残す", "I met Kawamura ", "I met Kawamura "); t("全部大文字", "the NTSB ", "the NTSB ")
     t("句読点", "hello, teh.", "hello, the."); t("空白2回", "hello  ", "hello. "); t("元に戻す", "teh <", "teh ")
     check("戻した語を覚える", st.enWords.trim(), "teh" in st.enWords); t("覚えた語は直さない", "teh ", "teh "); st.enWords = ""
@@ -43,6 +43,11 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     // よくあるつづり間違いと、最後の1字の抜け。直しを切っている間に打った間違いを、覚えた語にしない
     t("つづり", "exemples recieve definately seperate becuase wierd equivalen ", "examples receive definitely separate because weird equivalent ")
     st.enFix = false; repeat(3) { t("直さないで打つ", "becuase ", "becuase ") }; st.enFix = true; t("間違いは覚えない", "becuase ", "because "); st.enWords = ""
+    // ' の抜け。どんなつなぎでも直す
+    for ((k, w) in listOf("cant" to "can't", "wont" to "won't", "wasnt" to "wasn't", "lets" to "let's", "hes" to "he's", "whats" to "what's", "didnt" to "didn't", "youre" to "you're", "ive" to "I've")) { t("' の抜け", "$k ", "$w "); t("' の抜け", "i think $k ", "I think $w ") }
+    t("uou", "uou ", "you "); t("uou", "how are uou ", "how are you "); t("次の語で決まる", "i think its going well ", "I think it's going well "); t("次の語で決まる", "the dog and its owner ", "the dog and its owner ")
+    t("次の語で決まる", "your welcome ", "you're welcome "); t("次の語で決まる", "were going home ", "we're going home "); t("そのまま", "they were happy with your work ", "they were happy with your work ")
+    t("⌫で戻す", "your welcome <", "your welcome "); t("戻した後は直さない", "your welcome ", "your welcome "); st.enWords = "uou\t7\nKawamura\t3\nim\t100"; c.purge(); check("覚え間違いの掃除", st.enWords.replace('\n', ' '), "uou" !in st.enWords && "Kawamura" in st.enWords && "im" in st.enWords); st.enWords = ""
     // 先読み
     for (p in 0..3) { c.ahead = p; e.text.clear(); c.reset(); type("thank "); println("先読み$p " + c.labels); check("先読み$p", c.labels.size, when (p) { 0 -> c.labels.isEmpty(); 1 -> c.labels.none { ' ' in it }; else -> c.labels.any { ' ' in it } }) }
     e.text.clear(); c.reset(); c.peek(); check("書き始め", c.labels, c.labels.isNotEmpty()); c.ahead = 2

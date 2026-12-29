@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** 候補の横1列と、それを広げた一覧。打っていないときは、左手・両手・右手の切り替えを出す。 */
+/** 上がアイコンの行、下が候補の横1列。候補を広げた一覧も持つ。打っていないときは、左手・両手・右手の切り替えを出す。 */
 @SuppressLint("ViewConstructor")
 class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand: (String) -> Unit, private val expand: (Boolean) -> Unit, private val clip: () -> Unit, private val recent: () -> Unit, private val quiet: () -> Unit, private val settings: () -> Unit, private val undo: () -> Unit) : LinearLayout(c) {
     private var pal = Palette(c); private val dp = resources.displayMetrics.density
@@ -31,7 +31,10 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private val quietBtn = icon(R.drawable.ic_secret, "シークレット", "quiet") { quiet() }
     private val handBtn = icon(R.drawable.ic_both, "左手・両手・右手", "tools") { toolsOpen = !toolsOpen; last?.invoke() }
     private val icons = listOf(clipBtn, quietBtn, handBtn)
-    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub) }
+    private val gear = cell("⚙", 17f) { toolsOpen = false; settings() }.apply { tag = "settings"; contentDescription = "設定" }
+    private val extra = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }  // 確定の取り消し・貼り付け・左右の選択
+    private var side = "both"
+    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); gear.setTextColor(topSub) }
     /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
     var undoable: String? = null
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
@@ -47,10 +50,16 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private var toolsOpen = false
     private var last: (() -> Unit)? = null
 
+    companion object { const val TOOLS = 36; const val WORDS = 42 }  // 行の高さ
     init {
-        for (v in icons) addView(v, LayoutParams((34 * dp).toInt(), -1))
-        setBackgroundColor(pal.bg); gravity = Gravity.CENTER_VERTICAL
-        addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((38 * dp).toInt(), -1)); grid.addView(flow)
+        setBackgroundColor(pal.bg); orientation = VERTICAL
+        addView(LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL
+            for (v in icons) addView(v, LayoutParams((44 * dp).toInt(), -1))
+            addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(extra, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
+            addView(gear, LayoutParams((44 * dp).toInt(), -1))
+        }, LayoutParams(-1, (TOOLS * dp).toInt()))
+        addView(LinearLayout(c).apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
+        grid.addView(flow)
     }
 
     private fun cell(s: String, size: Float, on: (() -> Unit)?) = TextView(context).apply {
@@ -59,26 +68,24 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (on != null) { isClickable = true; setOnClickListener { on() }; val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)); background = a.getDrawable(0); a.recycle() }
     }
 
-    fun show(all: List<String>, now: String, secret: Boolean, strong: Int = -1) {
-        if (now == "-" || secret) toolsOpen = false
-        last = { show(all, now, secret, strong) }
-        for (v in icons) v.visibility = if (now == "-" || secret) View.GONE else View.VISIBLE
-        handBtn.setImageResource(when (now) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
-        val list = if (toolsOpen) emptyList() else all
+    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1) {
+        val typing = now == "-"; if (!typing) side = now
+        if (typing || secret) toolsOpen = false
+        last = { show(list, now, secret, strong) }
+        for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
+        handBtn.setImageResource(when (side) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
+        extra.removeAllViews()
+        fun put(t: String, c: Int, f: () -> Unit) = cell(t, 13f, f).apply { setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0); setTextColor(c) }.also { extra.addView(it, LayoutParams(-2, -1)) }
+        if (!secret) {
+            if (toolsOpen) for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) put(n, if (id == side) topAccent else topSub) { toolsOpen = false; hand(id) }
+            else if (!typing) {
+                undoable?.let { y -> put("↩ " + if (y.length > 6) y.take(6) + "…" else y, topAccent) { undo() }.apply { tag = "undo"; contentDescription = "確定を取り消す" } }
+                fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
+            }
+        }
         cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
-        fun gear() = row.addView(cell("⚙", 17f) { toolsOpen = false; settings() }.apply { tag = "settings"; contentDescription = "設定"; setTextColor(topSub) }, LayoutParams(-2, -1))
-        if (toolsOpen) {
-            if (open) open = false
-            for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) row.addView(cell(n, 13f) { toolsOpen = false; hand(id) }.apply { setTextColor(if (id == now) topAccent else topSub) }, LayoutParams(-2, -1))
-            gear(); return
-        }
-        if (now != "-") undoable?.let { y -> row.addView(cell("↩", 17f) { undo() }.apply { setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0); minWidth = 0; setTextColor(topAccent); tag = "undo"; contentDescription = "確定を取り消す（$y）" }, LayoutParams(-2, -1)) }
-        if (list.isEmpty()) {
-            if (open) open = false
-            if (!secret && now != "-") { fresh?.let { f -> row.addView(cell("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 12) it.take(12) + "…" else it }, 14f) { recent() }.apply { setTextColor(topAccent) }, LayoutParams(-2, -1)) }; gear() }
-            return
-        }
+        if (list.isEmpty()) { if (open) open = false; return }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
             setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0)
             if (i == strong) { setTextColor(topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる

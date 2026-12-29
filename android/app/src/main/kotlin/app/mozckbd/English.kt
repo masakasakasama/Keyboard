@@ -23,6 +23,11 @@ object English {
         val o = eval("tap", before, literal, pos.joinToString(" ") { "%.3f %.3f".format(java.util.Locale.ROOT, it.first, it.second) })
         return Out(o.getBoolean("known"), o.getString("auto"), words(o, "cands"))
     }
+    /** 前の文章の後に、その語が来る出にくさ */
+    fun lm(before: String, w: String) = if (ready) eval("lm", before, w).getDouble("lm") else 0.0
+    private val ROWS = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
+    /** 各キーの真ん中を押したときの位置 */
+    fun centers(w: String) = w.lowercase().map { c -> val r = ROWS.indexOfFirst { c in it.first }; if (r < 0) -1f to -1f else ROWS[r].second + ROWS[r].first.indexOf(c) + .5f to (r + .5f) * 1.4f }
     fun next(before: String): List<String> = if (ready) words(eval("next", before), "next") else emptyList()
 }
 
@@ -35,6 +40,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     var noFix = false      // 候補は出すが、自動では直さない欄
     var light = false      // アプリが入力の補助を断っている欄。im → I'm のような ' と I だけは直す
     var learn = true
+    var own: (String) -> List<String> = { emptyList() }     // 本人がよく書く続き
+    var copied: (String) -> List<String> = { emptyList() }  // コピーした文にあった言葉
     var ahead = 2          // 先読みの強さ（Composer と同じ）
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
@@ -99,7 +106,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (joined != null && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
         val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
-        cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + short.map(::fit) + seen.map(::fit)).distinct().take(10)
+        cands = (listOf(word) + listOf(auto).filter { it.isNotEmpty() } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + copied(word) + short.map(::fit) + seen.map(::fit)).distinct().take(10)
         onChange()
     }
 
@@ -122,12 +129,35 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         ed.commit(out + tail)
         fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
         if (out == w && !apos && !doubt) remember(w, 1)
+        if (tail.isNotEmpty()) lookBack(out, tail)
         onCommit()
+    }
+
+    /** 次の語が決まってから、前の語の ' を補う（its going → it's going）。its・your・were などは、それだけでは決められない */
+    private fun lookBack(w: String, tail: String) {
+        if (!prefs.enFix || noFix || light) return
+        val m = PREV.find(before) ?: return; val p = m.groupValues[1]; val q = BACK[p.lowercase()] ?: return
+        if (all()[p.lowercase()]?.let { it >= KEEP } == true) return
+        val h = before.dropLast(p.length + 1)
+        val d = English.lm(h, p) + English.lm("$h$p ", w) - English.lm(h, q) - English.lm("$h$q ", w)
+        if (!(p.equals("your", true) && w == "welcome") && d < (if (p.lowercase() == "its") 3 else 2)) return
+        val now = "$p $w$tail"; if (ed.before(now.length) != now) return
+        val r = if (p[0].isUpperCase()) q.replaceFirstChar { it.uppercase() } else q
+        ed.delete(now.length); ed.commit("$r $w$tail"); fixed = now.dropLast(tail.length) to "$r $w$tail"; back = p.lowercase()
+    }
+    private var back = ""
+    /** 前の版で「覚えた語」に入ってしまった打ち間違いを取り除く */
+    fun purge() {
+        val m = all(); val n = m.filter { (w, c) -> c >= KEEP || English.word("", w, English.centers(w))?.auto?.isEmpty() != false }
+        if (n.size != m.size) prefs.enWords = n.entries.joinToString("\n") { "${it.key}\t${it.value}" }
     }
 
     /** 次の語と、その続きまでつないだもの */
     private fun follow(): List<String> {
         val b = ed.before(80); if (ahead == 0) return emptyList()
+        return (own(b) + general(b)).distinct()
+    }
+    private fun general(b: String): List<String> {
         val w = English.next(b); if (ahead == 1) return w
         val long = w.take(if (ahead >= 3) 3 else 2).mapNotNull { x ->
             val y = English.next("$b$x ").firstOrNull { it != x } ?: return@mapNotNull null
@@ -139,8 +169,9 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
     /** 何も打っていないときに、続きを出す */
     fun peek() {
-        if (active || plain || ahead < 3 || cands.isNotEmpty()) return
-        val b = ed.before(2); if (b.isNotEmpty() && b.last() != ' ' && b.last() != '\n') return
+        if (active || plain || ahead < 2 || cands.isNotEmpty()) return
+        val b = ed.before(2); if (b.isEmpty() && ahead < 3) { cands = own(b); if (cands.isNotEmpty()) onChange(); return }
+        if (b.isNotEmpty() && b.last() != ' ' && b.last() != '\n') return
         cands = follow(); if (cands.isNotEmpty()) onChange()
     }
 
@@ -177,7 +208,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         }
         val f = fixed; fixed = null
         if (f != null && ed.before(f.second.length) == f.second) {
-            ed.delete(f.second.length); ed.commit(f.first + f.second.last()); remember(f.first, if (f.second.dropLast(1).replace("'", "").equals(f.first, true)) KEEP else SURE); cands = emptyList(); onChange(); return true
+            ed.delete(f.second.length); ed.commit(f.first + f.second.last()); if (' ' in f.first && back.isNotEmpty()) { remember(back, KEEP); back = "" } else remember(f.first, if (f.second.dropLast(1).replace("'", "").equals(f.first, true)) KEEP else SURE); cands = emptyList(); onChange(); return true
         }
         if (cands.isNotEmpty()) { cands = emptyList(); onChange() }
         return false
@@ -199,6 +230,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         /** よく使う順の、' の付く形 */
         private val SHORT = ("I'm don't it's I'll that's can't you're I've I'd didn't doesn't let's we're isn't there's they're he's what's she's won't you'll we'll wasn't couldn't haven't wouldn't you've aren't we've here's " +
             "shouldn't it'll they'll who's hasn't you'd weren't he'll she'll we'd they've hadn't they'd where's how's he'd she'd that'll ain't").split(' ')
+        private val BACK = mapOf("its" to "it's", "were" to "we're", "well" to "we'll", "your" to "you're", "hell" to "he'll", "shell" to "she'll", "id" to "I'd", "ill" to "I'll")
+        private val PREV = Regex("(?<![\\w'])(its|were|well|your|hell|shell|id|ill) $", RegexOption.IGNORE_CASE)
         private const val SURE = 4  // 打ち間違いらしい語は、この回数を超えて使っていれば本物とみなす
         private const val KEEP = 100; private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
 }

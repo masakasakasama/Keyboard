@@ -9,6 +9,10 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var smartKeys: Boolean get() = sp.getBoolean("smartKeys", true); set(v) = sp.edit().putBoolean("smartKeys", v).apply()
     /** 次に来やすいキーを押しやすくする強さ。0 なし / 1 小 / 2 中 / 3 大 */
     var keyPower: Int get() = sp.getInt("keyPower", if (smartKeys) 2 else 0); set(v) = sp.edit().putInt("keyPower", v).apply()
+    /** 自分の言い回しを覚える / コピーした文の言葉を候補に出す */
+    var habits: Boolean get() = sp.getBoolean("habits", true); set(v) = sp.edit().putBoolean("habits", v).apply()
+    var copyWords: Boolean get() = sp.getBoolean("copyWords", true); set(v) = sp.edit().putBoolean("copyWords", v).apply()
+    var purged: Boolean get() = sp.getBoolean("purged", false); set(v) = sp.edit().putBoolean("purged", v).apply()
     /** 先読みの強さ。0 なし / 1 小 / 2 中 / 3 大 */
     var ahead: Int get() = sp.getInt("ahead", 2); set(v) = sp.edit().putInt("ahead", v).apply()
     /** かなから数字を開いたとき、横並びにする（最後に使ったほう） */

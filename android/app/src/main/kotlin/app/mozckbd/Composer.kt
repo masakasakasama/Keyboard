@@ -22,6 +22,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var romaji = false
     /** 先読みの強さ。0 なし / 1 次の語だけ / 2 続きの言い回しも / 3 打っている途中や、書き始めでも */
     var ahead = 2
+    /** 本人がよく書く続き・コピーした文にあった言葉 */
+    var own: (String) -> List<String> = { emptyList() }
+    var copied: (String) -> List<String> = { emptyList() }
     /** 文の書き出しに出す言葉 */
     var starters: () -> List<String> = { emptyList() }
     private var more: Map<String, String> = emptyMap()  // 打っている途中に出す「1番目の候補＋続き」と、その1番目の候補
@@ -66,6 +69,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
         else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
         more = emptyMap()
+        if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
         if (ahead >= 3 && post.isEmpty() && kana.length > 1 && kana == pre) cands.firstOrNull()?.let { top ->
             val a = Mozc.ahead((context + top).takeLast(40), 2)
             more = (a.first.filter { it.length > 1 }.take(1) + a.second.take(2)).map { top + it }.filter { it !in cands }.associateWith { top }
@@ -78,6 +82,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 確定した後の候補に、続きの言い回しを混ぜる。上の3つ（大では2つ）は次の語のまま */
     private fun follow(words: List<String>): List<String> {
         if (ahead == 0) return emptyList()
+        return (own(ed.before(60)) + general(words)).distinct()
+    }
+    private fun general(words: List<String>): List<String> {
         if (ahead == 1) return words
         val b = context.ifEmpty { ed.before(60) }
         val a = Mozc.ahead(b.takeLast(40), ahead)
@@ -99,8 +106,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 何も打っていないときに、カーソルの前の文章から続きを出す */
     fun peek() {
         if (active || ahead < 2 || cands.isNotEmpty()) return
+        val mine = own(ed.before(60))
         val b = ed.before(60)
-        cands = if (b.isEmpty()) (if (ahead >= 3) starters() else emptyList()) else if (b.last() in "。！？!?\n") starters() else { context = b; follow(emptyList()) }
+        cands = if (b.isEmpty()) (mine + if (ahead >= 3) starters() else emptyList()).distinct() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
     }
 

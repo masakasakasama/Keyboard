@@ -35,6 +35,17 @@ bool Alike(char a, char b) {
   for (const char* k : kSets) if (strchr(k, a) && strchr(k, b)) return true;
   return false;
 }
+// ' を省いただけの形（dont・wasnt・hes・lets）。省いた形がふつうの語でもあるもの（its・were・well など）は入れない
+bool Contraction(const std::string& w) {
+  const size_t i = w.find('\''); if (i == std::string::npos) return false;
+  const std::string h = w.substr(0, i), t = w.substr(i + 1); std::string a = h + t;
+  for (const char* x : {"its", "were", "well", "ill", "id", "wed", "hell", "shell", "shed", "hed"}) if (a == x) return false;
+  if (t == "t") { for (const char* x : {"don", "doesn", "didn", "can", "won", "isn", "aren", "wasn", "weren", "haven", "hasn", "hadn", "wouldn", "couldn", "shouldn", "mustn", "ain", "mightn", "needn"}) if (h == x) return true; return false; }
+  if (t == "m") return h == "i";
+  if (t == "re" || t == "ve" || t == "ll" || t == "d") { for (const char* x : {"i", "you", "he", "she", "it", "we", "they", "that", "there", "what", "who", "would", "could", "should"}) if (h == x) return true; return false; }
+  if (t == "s") for (const char* x : {"that", "what", "he", "she", "there", "here", "who", "where", "how", "let"}) if (h == x) return true;
+  return false;
+}
 bool Vowel(char c) { return c && strchr("aeiou", c); }
 std::string Lower(std::string s) { for (char& c : s) c = Low(c); return s; }
 }  // namespace
@@ -255,6 +266,12 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     auto x = best[w]; float s = Lm(ctx, w), u = uni_[w] * kUnit;
     v.push_back({{disp_[w].empty() ? words_[w] : disp_[w], x.first + x.second * p.ahead + p.lm * s, u, s - u, x.first, x.second == 0}, w});
   }
+  // ' を省いただけの形は、ほかのどの直し方よりも優先する
+  int quote = -1;
+  for (int w : pool) if (Contraction(words_[w])) {
+    std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
+    if (a == low) { quote = w; for (auto& x : v) if (x.second == w) x.first.score = -1; }
+  }
   std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first.score < b.first.score; });
 
   // 自動修正: 打ったままの語より十分に良いときだけ直す
@@ -262,7 +279,8 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   const bool midcap = upper && ctx.h1 != n_;
   std::vector<std::pair<float, int>> full;
   for (int w : pool) if (auto h = whole.find(w); h != whole.end()) full.push_back({h->second + p.lm * Lm(ctx, w), w});
-  if (!camel && !full.empty()) do {
+  if (!camel && quote >= 0 && !(midcap && low[0] != 'i')) r.autocorrect = words_[quote][0] == 'i' ? disp_[quote] : words_[quote];
+  else if (!camel && !full.empty()) do {
     const auto [score, w] = *std::min_element(full.begin(), full.end());
     if (w == lit) break;
     float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m + p.oov_long * std::max(0, m - 5) + p.lm * Backoff(ctx));
@@ -319,6 +337,9 @@ std::string Engine::Eval(const std::string& line) {
     }
     Result r = Suggest(f[1], t, 8);
     return "{\"literal\":" + q(r.literal) + ",\"known\":" + (r.literal_known ? "true" : "false") + ",\"auto\":" + q(r.autocorrect) + ",\"cands\":" + list(r.cands) + "}";
+  }
+  if (f[0] == "lm" && f.size() > 2) {  // 前の文章の後に、その語が来る出にくさ
+    const int w = Find(Lower(f[2])); char b[32]; snprintf(b, sizeof b, "{\"lm\":%.2f}", w < 0 ? 99.f : Lm(Context(f[1]), w)); return b;
   }
   if (f[0] == "known" && f.size() > 1) return Known(f[1]) ? "true" : "false";
   return "{\"error\":\"unknown\"}";

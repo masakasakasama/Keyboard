@@ -90,5 +90,18 @@ fun main(a: Array<String>) {
         }
         println("模擬の指・$label・$mode: 押し間違い %.1f%%（%d回）".format(100.0 * miss / n, n))
     }
+    // 本人の言い回し
+    val hf = File.createTempFile("habits", ".tsv"); hf.delete(); var h = Habits(hf)
+    fun say(vararg u: String) { var b = ""; for (x in u) { h.add(x, b); b += x }; h.learn() }
+    say("お世話に", "なっております", "。"); check("1回では出さない", h.next(""), h.next("").isEmpty()); say("お世話に", "なっております", "。")
+    check("書き始め", h.next(""), h.next("").firstOrNull()?.startsWith("お世話になっております") == true); check("続き", h.next("お世話に"), h.next("お世話に") == listOf("なっております。") || h.next("お世話に") == listOf("なっております"))
+    repeat(2) { h.add("今から", ""); h.add("帰ろ", "今から"); h.cut(2); h.add("行くね", "今から"); h.learn() }; check("消した言葉は覚えない", h.next("今から"), h.next("今から") == listOf("行くね"))
+    repeat(3) { say("番号は", "12345678") }; check("番号は覚えない", h.next("番号は"), h.next("番号は").isEmpty())
+    repeat(2) { say("how ", "are ", "you ") }; check("英語", h.next("how "), h.next("how ") == listOf("are you"))
+    h.save(); h = Habits(hf); check("保存と読み込み", h.next("今から"), h.next("今から") == listOf("行くね")); h.clear(); check("消去", h.next("今から"), h.next("今から").isEmpty() && !hf.exists())
+    // コピーした文の言葉
+    val cw = CopyWords(); cw.set("土曜18:30に八重洲口の叙々苑で、Zinnia と田中さんも来るって") { w -> Mozc.eval("cancel"); val o = Mozc.eval("reverse", w); Mozc.eval("cancel"); o!!.preedit.map { it.key to it.value } }
+    println(cw.words.map { it.text + "/" + it.yomi }); check("コピー", cw.match("やえす"), cw.match("やえす") == listOf("八重洲口")); check("コピー", cw.match("じょじょ"), cw.match("じょじょ") == listOf("叙々苑")); check("コピー", cw.match("zin"), cw.match("zin") == listOf("Zinnia")); check("コピー", cw.match("どよう"), cw.match("どよう") == listOf("土曜"))
+    clear(); c.copied = { cw.match(it) }; type("じょじょ"); check("候補に出る", c.cands.take(4), "叙々苑" in c.cands.take(3)); c.pick(c.cands.indexOf("叙々苑")); check("選ぶ", e.text, e.text.toString() == "叙々苑"); c.copied = { emptyList() }
     println(if (bad == 0) "全部OK" else "NG $bad 件"); prof.deleteRecursively(); System.exit(if (bad == 0) 0 else 1)
 }

@@ -60,8 +60,13 @@ class SettingsActivity : Activity() {
         })
         note("小：確定した後に、次の1語を出します。\n中：続きの言い回し（例：今日は→朝から雨）も混ぜ、書きかけの文を開いたときにも出します。\n大：言い回しを増やし、打っている途中や、何も書いていないときにも出します。")
 
+        head("自分に合わせた予測")
+        sw("自分の言い回しを覚えて、続きを先に出す", prefs.habits) { prefs.habits = it }
+        sw("コピーした文の言葉を候補に出す（10分間）", prefs.copyWords) { prefs.copyWords = it }
+        note("2回以上書いた言い回しを、次から先に出します。端末の中だけに置き、シークレット中・パスワード欄・4けた以上の数字・メールアドレスは覚えません。下の「全部消す」で一緒に消えます。")
+
         head("変換の学習")
-        btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.enWords = ""; prefs.wipeMozc = prefs.wipeMozc + 1; if (Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } } }
+        btn("変換と予測の学習を全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。") { prefs.enWords = "";  prefs.wipeMozc = prefs.wipeMozc + 1; if (Mozc.ready) { Mozc.eval("clear"); Mozc.eval("sync"); prefs.wipeDone = prefs.wipeMozc } } }
         note("パスワード欄と、アプリが学習を断っている欄では学習しません。通信する権限が無いので、入力した内容が外に送られることはありません。")
 
         head("コピーの履歴")
