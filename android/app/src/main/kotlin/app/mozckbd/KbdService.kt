@@ -266,7 +266,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             bar?.show(if (secret) emptyList() else en.labels, if (en.active) "-" else prefs.hand, secret, en.strong, if (en.strong > 0) en.strong else -1)
             return
         }
-        if (k.layout.sym) k.enterLabel = label()
+        if (k.layout.sym) { k.enterLabel = label(english && !plainKeys); if (english && !plainKeys) k.spaceLabel = "space" }
         bar?.show(if (secret) emptyList() else comp.labels, if (comp.active) "-" else prefs.hand, secret)
         if (k.layout != Layout.ENGLISH && !k.layout.sym) k.enterLabel = if (comp.active) "確定" else k.enterLabel.takeIf { it != "確定" } ?: label()
     }

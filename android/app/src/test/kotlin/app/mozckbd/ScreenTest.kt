@@ -204,7 +204,7 @@ class ScreenTest {
         open(plain); val spot = kb.width / 20f
         fun corner() { lay(); val y = kb.height * 7 / 8f; ev(MotionEvent.ACTION_DOWN, spot, y); ev(MotionEvent.ACTION_UP, spot, y); idle() }
         for (ro in listOf(false, true)) { Prefs(s).qwertyJa = ro; open(plain); val ja = if (ro) Layout.ROMAJI else Layout.KANA; assertEquals(ja, kb.layout)
-            if (!ro) kana("あか"); corner(); assertEquals(Layout.ENGLISH, kb.layout); if (!ro) assertEquals("あか", text); tap("sym"); corner(); assertEquals("記号からは英語に戻る", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); corner(); assertEquals(ja, kb.layout); assertTrue(text, text.lowercase().endsWith("hi")); tap(if (ro) "sym" else "pad"); corner(); assertEquals("数字からは日本語に戻る", ja, kb.layout) }
+            if (!ro) kana("あか"); corner(); assertEquals(Layout.ENGLISH, kb.layout); if (!ro) assertEquals("あか", text); tap("sym"); assertEquals("return", kb.enterLabel); corner(); assertEquals("記号からも、左下は言語の切り替え", ja, kb.layout); corner(); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("abc"); assertEquals("記号からは英語に戻る", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); corner(); assertEquals(ja, kb.layout); assertTrue(text, text.lowercase().endsWith("hi")); tap(if (ro) "sym" else "pad"); if (ro) tap("abc") else corner(); assertEquals("数字からは日本語に戻る", ja, kb.layout) }
         Prefs(s).qwertyJa = false; open(plain)
         // 電卓：答えを文章に入れる
         fun press(t: String) { lay(); all(root).first { it.tag == t && it.isShown0() }.performClick(); idle() }

@@ -340,7 +340,9 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     const float own = lit >= 0 ? p.lm * Lm(ctx, lit) : 12.0f;
     if (t[0].x >= 0 && own - std::min(C(0, *o), 4.0f) - p.lm * Lm(ctx, w) > 3.0f && !(midcap && *o == 'a')) { r.autocorrect = *o == 'i' ? "I" : "a"; break; }
   }
-  if (lit < 0 && !camel && quote < 0 && m >= 4) {
+  // 打っている途中の普通の語（tomor → tomorrow）は分けない
+  bool half = false; for (auto& x : v) if (begins(x.second) && uni_[x.second] * kUnit < 11.5f) half = true;
+  if (lit < 0 && !camel && quote < 0 && m >= 4 && !half) {
     float ss, single = Unknown(ctx, m) + dl - p.margin_unknown;
     for (auto& x : full) single = std::min(single, x.first);
     std::string sp = Split(ctx, t, low, midcap, &ss);
