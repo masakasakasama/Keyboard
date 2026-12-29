@@ -5,3 +5,6 @@ local.properties
 app/src/main/jniLibs/
 app/src/main/assets/mozc.data*
 build-host/
+/translate/libs/
+/translate/raw/
+/translate/src/main/assets/*.xz

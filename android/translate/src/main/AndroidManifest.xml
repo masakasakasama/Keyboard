@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通信の権限（INTERNET）は、意図して入れていない。翻訳はこの端末の中だけで行う -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/icon"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <!-- 使えるのは、同じ署名の指キーボードだけ（許可はキーボード側で定義） -->
+        <service android:name=".TranslateService" android:exported="true" android:permission="app.mozckbd.permission.TRANSLATE" />
+    </application>
+</manifest>

@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <queries><package android:name="app.mozckbd" /></queries>
+    <queries><package android:name="app.mozckbd" /><package android:name="app.mozckbd.translate" /></queries>
     <application
         android:allowBackup="false"
         android:icon="@drawable/icon"
