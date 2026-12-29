@@ -6,7 +6,8 @@ import java.util.Random
 class FakeEditor : Editor {
     val text = StringBuilder(); var comp = ""; var focus: IntRange? = null
     override fun commit(text: String) { this.text.append(text); comp = "" }
-    override fun compose(text: CharSequence, focus: IntRange?) { comp = text.toString(); this.focus = focus }
+    var caret = -1
+    override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString(); this.focus = focus; this.caret = caret }
     override fun before(n: Int) = text.takeLast(n).toString()
 }
 var bad = 0
@@ -32,6 +33,13 @@ fun main(a: Array<String>) {
     clear(); c.romaji = true; type("kyouhaiitenki"); check("ローマ字", e.comp, e.comp == "きょうはいいてんき"); c.convert(); check("ローマ字変換", e.comp, e.comp == "今日はいい天気")
     clear(); type("hon"); c.submit(); check("最後のn", e.text, e.text.toString() == "ほん")
     clear(); type("kannji"); check("nn", e.comp, e.comp == "かんじ"); clear(); type("shuppatsusyasha"); check("拗音・促音", e.comp, e.comp == "しゅっぱつしゃしゃ")
+    c.romaji = false
+    clear(); type("きょうてんき"); repeat(3) { c.move("left") }; type("はいい"); check("途中に入れる", "${e.comp} 位置${e.caret}", e.comp == "きょうはいいてんき" && e.caret == 6)
+    check("途中に入れた候補", c.cands.take(3), "今日はいい天気" in c.cands.take(5)); c.pick(c.cands.indexOf("今日はいい天気")); check("それを確定", e.text, e.text.toString() == "今日はいい天気" && !c.active)
+    clear(); type("わたはし"); c.move("left"); c.backspace(); check("途中を消す", e.comp, e.comp == "わたし"); c.move("right"); c.convert(); check("続けて変換", e.comp, e.comp == "私"); c.moveCaret(0); check("変換中に戻る", e.comp, e.comp == "わたし" && !c.converting)
+    clear(); type("かっこう"); repeat(3) { c.move("left") }; c.modify(); check("途中に濁点", e.comp, e.comp == "がっこう"); c.submit(); check("途中で確定", e.text, e.text.toString() == "がっこう" && !c.active)
+    clear(); type("あ"); repeat(3) { c.move("left") }; c.backspace(); type("い"); check("先頭に入れる", e.comp, e.comp == "いあ")
+    c.romaji = true; clear(); type("nihongo"); repeat(2) { c.move("left") }; type("no"); check("ローマ字で途中に", e.comp, e.comp == "にほのんご"); clear(); type("kau"); c.move("left"); type("k"); check("途中の英字", e.comp, e.comp == "かkう"); type("i"); check("途中の英字の続き", e.comp, e.comp == "かきう")
     clear(); type("ky"); check("途中の英字", e.comp, e.comp == "ky"); c.submit(); check("途中の英字を確定", e.text, e.text.toString() == "ky")
     // 学習と、学習しない欄
     c.romaji = false

@@ -44,6 +44,8 @@ jobs:
         with: { name: native-host, path: /tmp/n2 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3', cache-read-only: false }
+      - uses: actions/cache@v4
+        with: { path: ~/.m2/repository/org/robolectric, key: robolectric-15-13954326-i7 }
       - name: Build and test
         working-directory: android
         run: |
@@ -52,7 +54,7 @@ jobs:
           export JAVA_HOME=$JAVA_HOME_21_X64 VC=$(git rev-list --count HEAD)
           gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:assembleRelease :updater:assembleRelease
           t() { gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:testDebugUnitTest :updater:testDebugUnitTest 2>&1 | tee /tmp/t.log; return ${PIPESTATUS[0]}; }
-          t || { grep -q 'status code 429' /tmp/t.log && sleep 90 && t; }
+          t || { grep -qE 'status code 429|Failed to fetch maven' /tmp/t.log && sleep 90 && t; }
       - if: always()
         uses: actions/upload-artifact@v4
         with:

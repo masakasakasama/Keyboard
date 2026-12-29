@@ -60,6 +60,9 @@ class ScreenTest {
         tap("space"); println("変換: $text"); assertEquals("今日は", text); shot("3_converted")
         tap("enter"); assertEquals("今日は", text); shot("4_next")
         tap("back"); assertEquals("今日", text)
+        // 打っている途中に戻って文字を入れる（◀キーと、文字の中のタップ）
+        open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("left"); tap("さ"); assertEquals("朝。あさか", text); assertEquals(4, s.field.selectionEnd)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); s.field.setSelection(3); s.onUpdateSelection(4, 4, 3, 3, 2, 5); idle(); tap("た"); assertEquals("朝。あたさか", text); tap("enter"); assertEquals("朝。あたさか", text)
         // 隙間・端を押しても必ず何かが反応する
         for (x in 0..1235 step 7) for (y in 0 until kb.height step 7) kb.hit(x.toFloat(), y.toFloat())
         // 英字・ローマ字・記号

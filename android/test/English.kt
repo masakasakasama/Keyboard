@@ -4,7 +4,7 @@ import java.io.File
 class EnEditor : Editor {
     val text = StringBuilder(); var comp = ""
     override fun commit(text: String) { this.text.append(text); comp = "" }
-    override fun compose(text: CharSequence, focus: IntRange?) { comp = text.toString() }
+    override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString() }
     override fun before(n: Int) = text.takeLast(n).toString()
     override fun delete(n: Int) { text.setLength(text.length - n) }
 }

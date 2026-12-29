@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import java.io.File
@@ -94,6 +95,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (SystemClock.uptimeMillis() - lastEdit < 400) return
         if (en.active) { if (!(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); en.reset() }; return }
         if (kb?.layout == Layout.ENGLISH) { en.moved(); return }
+        // 打っている途中の文字の中をタップしたら、そこにカーソルを移して続きを打てるようにする
+        if (comp.active && ns == ne && cs >= 0 && ns in cs..ce) { if (ns != ce || comp.caret != comp.comp.length) comp.moveCaret(ns - cs); return }
         if (comp.active && !(ns == ne && ns == ce)) { currentInputConnection?.finishComposingText(); comp.reset() }
         else if (!comp.active && comp.cands.isNotEmpty()) comp.reset()
     }
@@ -154,12 +157,18 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     // ---- Editor ----
     override fun commit(text: String) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1) }
     override fun delete(n: Int) { lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.deleteSurroundingText(n, 0) }
-    override fun compose(text: CharSequence, focus: IntRange?) {
+    override fun compose(text: CharSequence, focus: IntRange?, caret: Int) {
         lastEdit = SystemClock.uptimeMillis()
         val s = SpannableString(text)
         if (s.isNotEmpty()) s.setSpan(UnderlineSpan(), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
         if (focus != null && !focus.isEmpty()) s.setSpan(BackgroundColorSpan(0x553B82F6), focus.first, focus.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
-        currentInputConnection?.setComposingText(s, 1)
+        val ic = currentInputConnection ?: return
+        ic.beginBatchEdit()
+        ic.setComposingText(s, 1)
+        if (caret >= 0) ic.getExtractedText(ExtractedTextRequest(), 0)?.let { t ->  // 末尾の位置から、途中の位置を計算する
+            val p = t.startOffset + t.selectionEnd - s.length + caret; ic.setSelection(p, p)
+        }
+        ic.endBatchEdit()
     }
     override fun before(n: Int) = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString()?.substringAfterLast('\n') ?: ""
 }

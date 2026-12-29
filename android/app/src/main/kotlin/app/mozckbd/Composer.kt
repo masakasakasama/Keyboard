@@ -3,14 +3,20 @@ package app.mozckbd
 /** 入力欄への操作。画面部品に依存させず、パソコン上でも試せるようにする。 */
 interface Editor {
     fun commit(text: String)
-    fun compose(text: CharSequence, focus: IntRange?)
+    /** caret は、打っている途中の文字の中でのカーソルの位置。-1 なら末尾 */
+    fun compose(text: CharSequence, focus: IntRange?, caret: Int = -1)
     fun before(n: Int): String
     fun delete(n: Int) {}
 }
 
 /** 打っている途中の文字・変換中の状態・候補を管理する。変換と学習はすべて Mozc に任せる。 */
 class Composer(private val ed: Editor, private val onChange: () -> Unit, private val onCommit: () -> Unit) {
-    var comp = ""; private set
+    private var pre = ""    // カーソルより前の、打っている途中の文字
+    private var post = ""   // カーソルより後ろ
+    var comp: String
+        get() = pre + post
+        private set(v) { pre = v; post = "" }
+    val caret get() = pre.length
     var converting = false; private set
     var cands: List<String> = emptyList(); private set
     var romaji = false
@@ -26,16 +32,16 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun input(s: String) {
         if (converting) submit()
         if (!active) context = ed.before(60)
-        comp = if (romaji) Romaji.convert(comp + s) else comp + s
+        pre = if (romaji) Romaji.convert(pre + s) else pre + s
         refresh()
     }
 
     private fun refresh() {
         converting = false
-        val kana = comp.dropLast(Romaji.tail(comp))
+        val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
         else { Mozc.eval("context", context); cands = Mozc.eval("type", kana)?.cands ?: emptyList() }
-        ed.compose(comp, null)
+        ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
         onChange()
     }
 
@@ -62,7 +68,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     fun pick(i: Int) {
         val c = cands.getOrNull(i) ?: return
-        val tail = if (converting) "" else comp.takeLast(Romaji.tail(comp))
+        val tail = if (converting || post.isNotEmpty()) "" else pre.takeLast(Romaji.tail(pre))
         if (!active) context = context.ifEmpty { ed.before(60) }
         val o = Mozc.eval("pick", c)
         if (o == null) { val t = c; comp = ""; ed.commit(t); reset() } else take(o, tail)
@@ -72,7 +78,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun convert(): Boolean {
         if (!active) return false
         if (!converting) {
-            comp = Romaji.finish(comp)
+            comp = Romaji.finish(pre) + post
             Mozc.eval("context", context); Mozc.eval("type", comp)
         }
         val o = Mozc.eval("space") ?: return true
@@ -82,17 +88,29 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     fun move(cmd: String): Boolean {
-        if (!converting) return active
+        if (!converting) {
+            if (active) moveCaret(caret + if (cmd == "left") -1 else 1)
+            return active
+        }
         Mozc.eval("key", cmd)?.let { take(it) }
         return true
+    }
+
+    /** 打っている途中の文字の中でカーソルを動かす。変換中なら、かなに戻す */
+    fun moveCaret(to: Int) {
+        if (!active) return
+        if (converting) { refresh(); return }
+        val all = Romaji.finish(pre) + post; val p = to.coerceIn(0, all.length)
+        if (p == pre.length && all == comp) return
+        pre = all.take(p); post = all.drop(p); refresh()
     }
 
     /** 今の表示のまま確定する。打っていなければ false */
     fun submit(): Boolean {
         if (!active) return false
         if (!converting) {
-            val f = Romaji.finish(comp)
-            if (f != comp || Romaji.tail(comp) > 0) { comp = f; Mozc.eval("context", context); Mozc.eval("type", comp) }
+            val f = Romaji.finish(pre) + post
+            if (f != comp || post.isNotEmpty() || Romaji.tail(comp) > 0) { comp = f; Mozc.eval("context", context); Mozc.eval("type", comp) }
         }
         val shown = comp
         val o = Mozc.eval("submit")
@@ -102,7 +120,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     fun backspace(): Boolean {
         if (!active) { if (cands.isNotEmpty()) reset(); return false }
-        if (!converting) comp = comp.dropLast(1)
+        if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1) }
         refresh()
         if (!active) onChange()
         return true
@@ -111,8 +129,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** ゛゜小：最後の1字を 濁点→半濁点→小さい字 の順に切り替える */
     fun modify() {
         if (!active || converting) return
-        val c = comp.last(); val g = CYCLE.firstOrNull { c in it } ?: return
-        comp = comp.dropLast(1) + g[(g.indexOf(c) + 1) % g.length]
+        val c = pre.lastOrNull() ?: return; val g = CYCLE.firstOrNull { c in it } ?: return
+        pre = pre.dropLast(1) + g[(g.indexOf(c) + 1) % g.length]
         refresh()
     }
 
