@@ -229,3 +229,80 @@ index 2a438e2..15ee767 100644
    // Returns true if we add weekday zero query results.
    bool AggregateWeekdayZeroQuery(const ConversionRequest& request,
                                   std::vector<Result>* results) const;
+diff --git a/src/rewriter/collocation_rewriter.cc b/src/rewriter/collocation_rewriter.cc
+index 0f7c283..46c513d 100644
+--- a/src/rewriter/collocation_rewriter.cc
++++ b/src/rewriter/collocation_rewriter.cc
+@@ -191,6 +191,31 @@ void ResolveCompoundSegment(const absl::string_view top_value,
+   }
+ }
+ 
++// 「打ってる」→「~打っ」、「送信」→「~送信」。漢字で始まらなければ空
++std::string StemKey(absl::string_view content) {
++  std::string key = "~";
++  for (const char32_t c : Utf8AsChars32(content)) {
++    const Util::ScriptType t = Util::GetScriptType(c);
++    if (t != Util::KANJI && (key.size() == 1 || t != Util::HIRAGANA)) break;
++    Util::CodepointToUtf8Append(c, &key);
++    if (t != Util::KANJI) break;
++  }
++  return key.size() == 1 ? "" : key;
++}
++
++// 先頭の漢字より後ろの部分
++absl::string_view Okurigana(absl::string_view value) {
++  size_t n = 0;
++  for (const char32_t c : Utf8AsChars32(value)) {
++    if (Util::GetScriptType(c) != Util::KANJI) break;
++    ++n;
++  }
++  return Util::Utf8SubString(value, n, std::string::npos);
++}
++
++// 自作の一覧で入れ替えるときに許す費用の差
++constexpr int kMaxStemCost = 2000;
++
+ // Generates strings for looking up collocation target for |cand|.
+ // Returns true if |cand| is valid for collocation look up.
+ // strings in |output| will be normalized for look up method.
+@@ -231,6 +256,16 @@ bool GenerateLookupTokens(const converter::Candidate& cand,
+     }
+   }
+ 
++  // 自作の一覧（build_colloc.py）用の見出し：「~」＋先頭の漢字＋送りがな1字
++  if (type == RIGHT) {
++    const std::string key = StemKey(content);
++    if (!key.empty()) {
++      output->push_back(key);
++      // 「売ってる」と「打っ＋てる」のように切れ目だけが違うものも入れ替えられるようにする
++      if (Okurigana(value) == Okurigana(top_value)) return true;
++    }
++  }
++
+   // we don't rewrite NUMBER to others and vice versa
+   if (ContainsNumber(value) != ContainsNumber(top_value)) {
+     return false;
+@@ -585,6 +620,10 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+     }
+ 
+     for (absl::string_view cur : curs) {
++      if (cur.starts_with("~") &&
++          seg->candidate(i).cost > seg->candidate(0).cost + kMaxStemCost) {
++        continue;
++      }
+       if (collocation_filter_.Exists(prev, cur)) {
+         if (i != 0) {
+           MOZC_VLOG(3) << prev << cur << " " << seg->candidate(0).value << "->"
+@@ -654,6 +693,12 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
+         }
+ 
+         for (absl::string_view next : nexts[j]) {
++          if (next.starts_with("~") &&
++              seg->candidate(i).cost + next_seg->candidate(j).cost >
++                  seg->candidate(0).cost + next_seg->candidate(0).cost +
++                      kMaxStemCost) {
++            continue;
++          }
+           if (collocation_filter_.Exists(cur, next)) {
+             DCHECK(VerifyNaturalContent(next_seg->candidate(j),
+                                         next_seg->candidate(0), RIGHT))
