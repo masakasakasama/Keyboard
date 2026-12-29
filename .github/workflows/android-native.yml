@@ -2,10 +2,12 @@ name: Android
 on:
   push:
     branches: ['claude/mozc-keyboard-android']
+  pull_request:
+    branches: ['claude/mozc-keyboard-android']
 permissions:
   contents: read
 # 1つずつ順に行う（同時に終わって、古い版が新しい版を上書きするのを防ぐ）
-concurrency: { group: android, cancel-in-progress: false }
+concurrency: { group: 'android-${{ github.event_name }}-${{ github.ref }}', cancel-in-progress: false }
 jobs:
   native:
     strategy: { matrix: { kind: [android, host] } }
@@ -66,7 +68,7 @@ jobs:
             android/app/build/shots
           retention-days: 14
       - name: Draft release (private to the owner)
-        if: always()
+        if: always() && github.event_name == 'push'
         working-directory: android
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
@@ -76,7 +78,7 @@ jobs:
       # コミット文に [公開] と書いた版だけを、試験に全部通ったときに限って配る。
       # prerelease にするのは、前回版の自動更新（「最新」を見る）に拾わせないため
       - name: Publish for the updater
-        if: success() && contains(github.event.head_commit.message, '[公開]')
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[公開]')
         working-directory: android
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |

@@ -51,7 +51,17 @@ class SettingsActivity : Activity() {
         })
         note("大きいほど隣のキーを押しにくくなり、珍しい言葉では外しやすくなります。境目が動くのは最大でキー幅の 小8%・中15%・大27% です。")
         sw("自分の指のずれに合わせる", prefs.personal) { prefs.personal = it }
+        sw("フリック方向も自分の指に合わせる（試験機能）", prefs.flickAdaptive) { prefs.flickAdaptive = it }
+        note("確定した、はっきりした方向のフリックを左右・両手別に覚えます。十分な回数が集まってから境界だけを最大12度補正します。中央タップの距離は従来どおりです。")
         for ((id, n) in listOf("both" to "両手", "right" to "右手", "left" to "左手")) btn("指のずれの学習を消す（$n）") { ask("$n の指のずれの学習を消しますか？") { prefs.clearTouch(id) } }
+
+        head("入力の計測")
+        sw("入力の回数を端末に記録する", prefs.inputStats) { prefs.inputStats = it; refreshCounters() }
+        note("文字・座標・入力先は記録しません。シークレットと学習禁止の欄は対象外です。削除回数は誤入力率ではなく、訂正の参考値です。")
+        counterView = TextView(this).apply { textSize = 15f; box.addView(this) }
+        refreshCounters()
+        btn("計測を更新") { refreshCounters() }
+        btn("計測データを消す") { ask("入力の計測データを消しますか？") { prefs.clearCounters(); refreshCounters() } }
 
         head("先読み（次の言葉の予測）")
         box.addView(RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL
@@ -85,6 +95,9 @@ class SettingsActivity : Activity() {
         note("版：" + packageManager.getPackageInfo(packageName, 0).versionName + "（更新は別アプリ「指キーボードの更新」で行います）")
         btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
     }
+    private var counterView: TextView? = null
+    private fun refreshCounters() { counterView?.text = prefs.counters().summary() }
+    override fun onResume() { super.onResume(); refreshCounters() }
     private var shots: Switch? = null
     override fun onRequestPermissionsResult(code: Int, p: Array<String>, r: IntArray) {
         if (!Clips.allowed(this)) { shots?.isChecked = false; Toast.makeText(this, "許可がないため、オフにしました", Toast.LENGTH_SHORT).show() }

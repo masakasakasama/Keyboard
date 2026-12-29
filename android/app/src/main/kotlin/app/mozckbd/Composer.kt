@@ -7,6 +7,15 @@ interface Editor {
     fun compose(text: CharSequence, focus: IntRange?, caret: Int = -1)
     fun before(n: Int): String
     fun delete(n: Int) {}
+    /** 英語の打ち直し専用。カーソルより前の既存の語を選んで編集する。 */
+    fun reopenBefore(text: String): Boolean = false
+    fun after(n: Int): String = ""
+    fun deleteAfter(expected: String): Boolean = false
+    fun replaceBefore(expected: String, replacement: String): Boolean {
+        if (before(expected.length) != expected) return false
+        delete(expected.length); commit(replacement); return true
+    }
+    fun previewCorrection(text: String) = compose(text, null)
 }
 
 /** 打っている途中の文字・変換中の状態・候補を管理する。変換と学習はすべて Mozc に任せる。 */
