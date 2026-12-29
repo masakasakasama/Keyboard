@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>日本語変換の精度測定</title>
+<meta name="claude:search" content="日本語かな漢字変換エンジンの精度測定レポート。Mozcと自作エンジンの正解率、予測、学習後の変化を棒グラフで比べ、間違えた例を検索できる。画面のフリックキーボードで文字を打ち、本物のMozcの候補を試せる。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef0f2);--sub:light-dark(#525b66,#a9b2bd);--line:light-dark(#d5dae0,#343c46);--pad:light-dark(#eceff2,#1b2129);--key:light-dark(#fff,#2c343f);--mozc:light-dark(#2a78d6,#3987e5);--old:light-dark(#eb6834,#d95926);--hi:light-dark(#ffd84a,#6b5600)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif;overflow-x:clip}
+section{max-width:1080px;margin:auto;padding:28px max(16px,3vw)}
+section+section{border-top:1px solid var(--line)}
+h1{font-size:clamp(26px,5vw,42px);line-height:1.3;margin:0 0 12px;text-wrap:balance}h2{font-size:23px;line-height:1.4;margin:0 0 8px}h3{font-size:17px;margin:24px 0 6px}
+p{margin:0 0 12px;max-width:44em}small,.sub{color:var(--sub);font-size:14px}
+mark{background:var(--hi);color:inherit;padding:0 .2em}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px 40px}
+.key{display:flex;gap:18px;font-size:14px;margin:8px 0 12px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
+.g{margin:0 0 14px}.g>b{font-size:15px;font-weight:600}.r{display:grid;grid-template-columns:5.5em 1fr;align-items:center;gap:8px;font-size:14px;line-height:1.5}
+.t{display:flex;align-items:center;gap:8px}.t i{height:16px;border-radius:0 4px 4px 0;flex:none}
+.phone{max-width:430px;margin:auto;background:var(--pad);border-radius:18px;padding:12px;display:grid;gap:8px}
+#doc{min-height:84px;background:var(--bg);border-radius:10px;padding:10px 12px;font-size:19px;overflow-wrap:anywhere}#doc u{text-decoration-color:var(--mozc);text-decoration-thickness:2px;text-underline-offset:4px}
+#cands{display:flex;gap:6px;overflow-x:auto;min-height:48px}#cands button{flex:none;font-size:17px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);background:var(--key);border-radius:8px;min-height:44px;padding:4px 12px}
+input,select{font-size:16px}button{cursor:pointer}:focus-visible{outline:3px solid var(--mozc);outline-offset:1px}
+#pad{display:grid;grid-template-columns:repeat(3,1fr) 1.05fr;gap:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad button{height:58px;font-size:22px;padding:0;position:relative;border:0;touch-action:none}#pad button.f{font-size:15px;background:var(--line)}#pad button.on{background:var(--mozc);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ex button{font-size:14px}
+label.c{display:flex;gap:8px;align-items:center;min-height:44px}label.c input{min-height:0;width:20px;height:20px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--sub);font-weight:600}
+.scroll{overflow-x:auto}.ok::before{content:"○ ";color:var(--mozc)}.ng::before{content:"× ";color:var(--old)}
+@media(max-width:640px){.stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0 2px 6em;position:relative}.stack td::before{position:absolute;left:0;color:var(--sub)}.stack td[data-l]::before{content:attr(data-l)}}
+ul{padding-left:1.3em;margin:0 0 12px}li{margin:4px 0;max-width:44em}
+</style></head><body>
+<section>
+<h1>Mozcは、使い続けても変換が崩れなかった</h1>
+<p>変換キーで正しい表記が出た割合です。<b>約900〜970回の学習のあと、前回版は<span data-v="oldA"></span>％まで落ち、Mozcは<mark><span data-v="mozA"></span>％</mark>を保ちました。</b>学習前の差は小さく、前回版の弱点は変換そのものより「覚え方」でした。</p>
+<div class="key"><span><i style="background:var(--old)"></i>前回版</span><span><i style="background:var(--mozc)"></i>Mozc</span></div>
+<div class="two"><div id="c1"></div><div>
+<ul>
+<li>学習前に正しかった文のうち、学習後に間違えるようになったのは、前回版が<b><span data-v="oldW"></span>文</b>、Mozcが<b><span data-v="mozW"></span>文</b>（全560文）。</li>
+<li>濁点や小さい字を打ち忘れても正しい語が3位以内に出る割合は、前回版<span data-v="dakO"></span>％に対しMozc<b><span data-v="dakM"></span>％</b>。</li>
+<li><b>期待より弱かった点が2つ</b>あります。Mozcに前の文章を渡しても変換はほぼ変わらず、使い始めの予測も前回版と大差ありません。</li>
+</ul></div></div>
+</section>
+<section id="try">
+<h2>打って試す</h2>
+<p>この画面の中で本物のMozcが動いています。入力した内容は、この画面の外へ送られません。キーは上下左右にフリックできます。候補を選ぶと、その場で学習します。</p>
+<div class="two"><div class="phone">
+<div id="doc" aria-live="polite">読み込み中…</div><div id="cands"></div>
+<div id="pad"></div></div>
+<div>
+<label for="kana">パソコンから打つ（ローマ字・ひらがな）</label>
+<input id="kana" style="width:100%" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例: kyounokaigi">
+<label class="c"><input type="checkbox" id="ctx" checked> 前の文章をMozcに渡す</label>
+<div class="row"><button id="wipe">文章を消す</button><button id="forget">学習を消す</button></div>
+<h3>例を入れてみる</h3><div class="row ex" id="ex"></div>
+<p class="sub" id="ms" style="margin-top:14px"></p>
+</div></div>
+</section>
+<section>
+<h2>変換の正解率：文の種類別</h2>
+<p>短い話し言葉・仕事・技術の文は8〜10割、長い一般文は6割、Wikipediaの難しい文は5割台です。1文が丸ごと正しいときだけ正解とし、漢字とかなの書き分けだけの違いは正解にしています。</p>
+<div class="key"><span><i style="background:var(--old)"></i>前回版</span><span><i style="background:var(--mozc)"></i>Mozc</span></div>
+<div class="two"><div><h3>変換キーで1位</h3><div id="c2"></div></div><div><h3>入力中の候補で5位以内</h3><div id="c3"></div><p class="sub">前回版は25字以上の文を入力中に変換しない作りのため、長い文で低くなります。</p></div></div>
+</section>
+<section>
+<h2>前の文章を渡す効果は、ほとんどなかった</h2>
+<p>前の文章がある260問で比べました。Mozcは、渡された文章の末尾が数字か英字のときしか使わない作りです（ソースで確認）。続けて打っている場合は直前の語の品詞も使いますが、「写真を」の後の「とる」を「撮る」にするような意味の判断はしません。</p>
+<div id="c4"></div>
+<p>Zinna-IMEが入れている「前の文章を活かす修正」も試しましたが、改善しませんでした。</p>
+</section>
+<section>
+<h2>予測は、使うほど大きく良くなる</h2>
+<p>1字ずつ打ち、目的の語が候補の3位以内に出るかを900語で調べました。使い始めは「お世話になっております」のような定型句が、最後まで打たないと出ません。一度使うと早く出ます。</p>
+<div class="key"><span><i style="background:var(--old)"></i>前回版</span><span><i style="background:var(--mozc)"></i>Mozc</span></div>
+<div class="two"><div><h3>半分打った時点で3位以内</h3><div id="c5"></div></div><div><h3>減らせた打鍵数</h3><div id="c6"></div></div></div>
+<p class="sub">「1回使った後」は同じ900語を一度ずつ選んで確定した後の値です。初めて使う語への効果ではありません。前の文節を続けて打った場合は、使い始めの割合が<span data-v="pc"></span>％になります。打鍵数は、かな1字を1回、濁点・小さい字はさらに1回、候補の選択を1回と数えました。</p>
+</section>
+<section>
+<h2>間違えた例</h2>
+<div class="row" style="margin-bottom:10px"><select id="fs" aria-label="絞り込み"><option value="m">Mozcが間違えた</option><option value="o">Mozcだけ間違えた</option><option value="w">Mozcだけ正解した</option><option value="l">学習でMozcが悪化した</option><option value="k">学習で前回版が悪化した</option></select><input id="fq" type="search" aria-label="言葉で探す" placeholder="言葉で探す"><span class="sub" id="fc"></span></div>
+<table class="stack"><thead><tr id="fh"></tr></thead><tbody id="fb"></tbody></table>
+<p style="margin-top:12px"><button id="more">さらに表示</button></p>
+</section>
+<section>
+<h2>測り方と限界</h2>
+<ul>
+<li>最終評価は560問。公開データ400問（AJIMEE-Bench 200、JSUT 200）と自作160問（日常・仕事のメール・IT自動車・日英混在を各40）です。調整用の180問とは分けました。Mozcの設定は評価結果を見て変えていません。</li>
+<li>自作問題はClaudeが作りました。日英混在は「英語の後に続く日本語」だけを測ったもので、両エンジンとも満点になるほど易しく、差は分かりません。</li>
+<li>学習は、調整用の文を文節ごとに打って正しい表記を選んだ約900回と、同じ読みの多い語84件です。前回版は前回ブランチの最終コミットを、中身を変えずに動かしました。</li>
+<li>試せる欄とLinux版は、2,892回の照合で変換結果と上位3候補がすべて一致しました（6回は4位以下の順番だけ違いました）。</li>
+<li>次は<b>未測定</b>です：英語の補完・自動修正・次の単語、Galaxy S26 Ultraでの速度と電池、本人の指での打ち間違い、Wikipedia由来の単語を足した効果。</li>
+</ul>
+<h3>使ったデータとライセンス</h3>
+<div class="scroll"><table><thead><tr><th>名前</th><th>用途</th><th>ライセンス</th></tr></thead><tbody id="lic"></tbody></table></div>
+</section>
+<script>/*DATA*/</script>
+/*ENGINE*/
+<script>{
+const $=i=>document.getElementById(i),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.querySelectorAll('[data-v]').forEach(e=>e.textContent=D.v[e.dataset.v]);
+const bars=(id,gs)=>$(id).innerHTML=gs.map(([t,rs])=>`<div class="g"><b>${E(t)}</b>${rs.map(([n,v,c])=>`<div class="r" title="${E(t)} ${E(n)} ${v}％"><span>${E(n)}</span><div class="t"><i style="width:calc((100% - 4.6em) * ${v/100});background:var(--${c})"></i>${v.toFixed(1)}％</div></div>`).join('')}</div>`).join('');
+const pair=a=>a.map(([t,o,m])=>[t,[['前回版',o,'old'],['Mozc',m,'mozc']]]);
+for(const k of['c1','c2','c3','c5','c6'])bars(k,pair(D[k]));
+bars('c4',[['変換キーで1位（前の文章がある260問）',D.c4.map(([n,v])=>[n,v,'mozc'])]]);
+$('lic').innerHTML=D.lic.map(r=>`<tr>${r.map(c=>`<td>${E(c)}</td>`).join('')}</tr>`).join('');
+// 間違えた例
+let lim=30;const learnView=()=>'lk'.includes($('fs').value);
+function list(){const f=$('fs').value,q=$('fq').value.trim(),L=learnView();
+ let r=L?D.worse[f==='l'?'mozc':'old'].map(x=>[x.read,x.gold,x.before,x.after]):D.rows.filter(x=>f==='m'?!x[5]:f==='o'?!x[5]&&x[7]:x[5]&&!x[7]);
+ if(q)r=r.filter(x=>x.join(' ').includes(q));
+ const H=L?['読み','正解','学習前','学習後']:['前の文章','読み','正解','Mozc','前回版'];
+ $('fh').innerHTML=H.map(h=>`<th>${h}</th>`).join('');$('fc').textContent=r.length+'件';
+ $('fb').innerHTML=r.slice(0,lim).map(x=>{const g=s=>E(s.split('|')[0]),c=L?[E(x[0]),g(x[1]),`<span class="ok">${E(x[2])}</span>`,`<span class="ng">${E(x[3])}</span>`]:[E(x[1]||'（なし）'),E(x[2]),g(x[3]),`<span class="${x[5]?'ok':'ng'}">${E(x[4])}</span>`,`<span class="${x[7]?'ok':'ng'}">${E(x[6])}</span>`];return'<tr>'+c.map((v,i)=>`<td data-l="${H[i]}">${v}</td>`).join('')+'</tr>'}).join('');
+ $('more').hidden=r.length<=lim}
+$('fs').onchange=$('fq').oninput=()=>{lim=30;list()};$('more').onclick=()=>{lim+=60;list()};list();
+document.head.insertAdjacentHTML('beforeend','<style>@media(min-width:641px){.stack .ok,.stack .ng{white-space:normal}}</style>');
+
+// ---- 打って試す（本物の Mozc）----
+let M,text='',comp='',pre=null,cs=[];
+const ev=(...a)=>{const t=performance.now(),r=JSON.parse(M.ccall('kbd_eval','string',['string'],[a.join('\t')]));if(a[0]==='type'||a[0]==='space')$('ms').textContent=`直近の計算時間 ${(performance.now()-t).toFixed(0)}ミリ秒（この端末で実測。候補は40件まで表示）`;return r};
+function draw(){$('doc').innerHTML=E(text)+(pre?'<u>'+E(pre)+'</u>':'')||'<span class="sub">ここに文章が入ります</span>';
+ $('cands').replaceChildren(...cs.map(c=>{const b=document.createElement('button');b.textContent=c;b.onclick=()=>pick(c);return b}));$('cands').scrollLeft=0}
+function take(r){if(r.result)text+=r.result;pre=(r.preedit||[]).map(s=>s[1]).join('')||null;cs=r.cands||[];if(!pre){comp='';$('kana').value=''}draw()}
+let conv=false;
+function setComp(k){if(!M)return;if(conv){take(ev('submit'));conv=false;k=k.slice(-1)}comp=k;if(!k){ev('cancel');pre=null;cs=[];return draw()}
+ if($('ctx').checked)ev('context',text.slice(-80));else ev('new');const r=ev('type',k);pre=k;cs=r.cands;draw()}
+function pick(c){const r=ev('pick',c);if(r.error)return;take(r);conv=!!pre}
+function space(){if(!comp)return;take(ev('space'));conv=true}
+function enter(){if(!pre)return;take(ev('submit'));conv=false;cs=[];draw()}
+function back(){if(conv){conv=false;ev('cancel');setComp(comp)}else if(comp){setComp(comp.slice(0,-1));$('kana').value=comp}else{text=[...text].slice(0,-1).join('');cs=[];draw()}}
+const add=c=>{setComp(comp+c);$('kana').value=comp};
+const KEYS=[['あいうえお'],['かきくけこ'],['さしすせそ'],['f','⌫',back],['たちつてと'],['なにぬねの'],['はひふへほ'],['f','変換',space],['まみむめも'],['や（ゆ）よ'],['らりるれろ'],['f','確定',enter],['f','゛゜小',()=>mod()],['わをんー～'],['、。？！…'],['f','空白',()=>{if(!pre){text+='　';draw()}else space()}]];
+const CY=['かが','きぎ','くぐ','けげ','こご','さざ','しじ','すず','せぜ','そぞ','ただ','ちぢ','つっづ','てで','とど','はばぱ','ひびぴ','ふぶぷ','へべぺ','ほぼぽ','あぁ','いぃ','うぅゔ','えぇ','おぉ','やゃ','ゆゅ','よょ','わゎ'];
+function mod(){if(!comp||conv)return;const l=comp.slice(-1),y=CY.find(s=>s.includes(l));if(y){setComp(comp.slice(0,-1)+y[(y.indexOf(l)+1)%y.length]);$('kana').value=comp}}
+for(const k of KEYS){const b=document.createElement('button');b.type='button';
+ if(k[0]==='f'){b.className='f';b.textContent=k[1];b.onclick=k[2]}
+ else{b.textContent=k[0][0];b.setAttribute('aria-label',[...k[0]].join(' '));let s=null,i=0;
+  b.onpointerdown=e=>{s=[e.clientX,e.clientY];i=0;b.setPointerCapture(e.pointerId);b.classList.add('on')};
+  b.onpointermove=e=>{if(!s)return;const x=e.clientX-s[0],y=e.clientY-s[1];i=Math.hypot(x,y)<18?0:Math.abs(x)>Math.abs(y)?(x<0?1:3):(y<0?2:4);b.textContent=k[0][i]};
+  b.onpointerup=()=>{if(s)add(k[0][i]);s=null;b.textContent=k[0][0];b.classList.remove('on')};
+  b.onpointercancel=()=>{s=null;b.textContent=k[0][0];b.classList.remove('on')};
+  b.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add(k[0][0])}}}
+ $('pad').append(b)}
+// ローマ字 → ひらがな
+const R={};{const V='aiueo',T={'':'あいうえお',k:'かきくけこ',s:'さしすせそ',t:'たちつてと',n:'なにぬねの',h:'はひふへほ',m:'まみむめも',r:'らりるれろ',g:'がぎぐげご',z:'ざじずぜぞ',d:'だぢづでど',b:'ばびぶべぼ',p:'ぱぴぷぺぽ',x:'ぁぃぅぇぉ',l:'ぁぃぅぇぉ'};for(const c in T)[...T[c]].forEach((h,i)=>R[c+V[i]]=h);
+ Object.assign(R,{ya:'や',yu:'ゆ',yo:'よ',wa:'わ',wo:'を',nn:'ん',shi:'し',chi:'ち',tsu:'つ',fu:'ふ',ji:'じ',xtu:'っ',ltu:'っ',xtsu:'っ',xya:'ゃ',xyu:'ゅ',xyo:'ょ',vu:'ゔ','-':'ー',',':'、','.':'。','?':'？','!':'！',fa:'ふぁ',fi:'ふぃ',fe:'ふぇ',fo:'ふぉ',thi:'てぃ',dhi:'でぃ',wi:'うぃ',we:'うぇ',va:'ゔぁ',vi:'ゔぃ',ve:'ゔぇ',vo:'ゔぉ',she:'しぇ',che:'ちぇ',je:'じぇ'});
+ for(const[c,h]of Object.entries({ky:'き',sy:'し',sh:'し',ty:'ち',ch:'ち',cy:'ち',ny:'に',hy:'ひ',my:'み',ry:'り',gy:'ぎ',j:'じ',jy:'じ',zy:'じ',dy:'ぢ',by:'び',py:'ぴ'}))Object.assign(R,{[c+'a']:h+'ゃ',[c+'u']:h+'ゅ',[c+'o']:h+'ょ'})}
+function kana(s){let o='',i=0;s=s.toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt()-96));while(i<s.length){let n=4;for(;n;n--)if(R[s.substr(i,n)]&&i+n<=s.length)break;if(n){o+=R[s.substr(i,n)];i+=n}else if(/[b-df-hj-mp-tv-z]/.test(s[i])&&s[i]===s[i+1]){o+='っ';i++}else if(s[i]==='n'&&i+1<s.length&&!/[aiueoyn]/.test(s[i+1])){o+='ん';i++}else o+=s[i++]}return o}
+let ime=false;const kin=()=>{const v=kana($('kana').value);if(v!==$('kana').value)$('kana').value=v;setComp(v.replace(/[^ぁ-ゖー、。？！ゔ]/g,''))};
+$('kana').addEventListener('compositionstart',()=>ime=true);$('kana').addEventListener('compositionend',()=>{ime=false;kin()});
+$('kana').oninput=e=>{if(!ime&&!e.isComposing)kin()};$('kana').onkeydown=e=>{if(ime||e.isComposing)return;if(e.key===' '){e.preventDefault();space()}if(e.key==='Enter'){e.preventDefault();enter()}};
+const reset=()=>{ev('new');text='';comp='';pre=null;cs=[];conv=false;$('kana').value='';draw()};
+$('wipe').onclick=()=>M&&reset();$('forget').onclick=()=>{if(M){ev('clear');reset();$('ms').textContent='学習を消しました'}};$('ctx').onchange=()=>comp&&!conv&&setComp(comp);
+$('ex').replaceChildren(...[['この本は','あつくておもい'],['写真を','とる'],['','おせわになっております'],['お手数ですが、','ごかくにんのほどよろしくおねがいいたします'],['','がつこうにいきました'],['車線','へんこうじのしかくをかんしする'],['','きしゃのきしゃがきしゃできしゃした']].map(([c,r])=>{const b=document.createElement('button');b.textContent=(c?c+'＋':'')+r;b.onclick=()=>{if(!M)return;reset();text=c;$('kana').value=r;setComp(r)};return b}));
+setTimeout(async()=>{try{const s=atob(MOZC_DATA),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);
+ const d=new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+ const m=await createMozc();m.FS.writeFile('/mozc.data',d);m.FS.mkdir('/profile');m.ccall('kbd_init',null,[],[]);M=m;MOZC_DATA=null;
+ text='この本は';$('kana').value='あつくておもい';setComp('あつくておもい')}catch(e){$('doc').textContent='この環境ではMozcを読み込めませんでした：'+e.message}},50);
+}</script></body></html>

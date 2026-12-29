@@ -1,0 +1,4 @@
+#!/bin/bash
+cd /home/user/google/mozc/src
+cmd=$1; shift
+exec /opt/bazel/bazel --bazelrc=.bazelrc --bazelrc=/home/user/google/bazelrc.local $cmd --config=release_build --distdir=/home/user/google/distdir "$@"

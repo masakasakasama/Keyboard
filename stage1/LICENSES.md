@@ -1,0 +1,16 @@
+# 使ったデータ・ソフトのライセンス（確認日 2026-12-29）
+
+| 名前 | 用途 | ライセンス |
+|---|---|---|
+| google/mozc 83e3c2bc7dd9 | 変換エンジン・辞書 | BSD 3条項。辞書は IPAdic・沖縄辞書など（src/data/dictionary_oss/README.txt） |
+| AJIMEE-Bench | 日本語の最終評価 200問 | CC BY-SA 3.0 |
+| jsut-label（JSUT basic5000） | 日本語の調整 100問・最終評価 200問 | CC BY-SA 3.0 / 4.0、CC BY 2.0 |
+| UniDic（unidic-lite） | 読みの作成・表記ゆれの判定 | BSD / LGPL / GPL から選択 |
+| Zinna-IME 3ae2cb2 | 比較用の修正（mozc/left-context-from-zinna.patch） | LICENSE は Unlicense または MIT-0、README/NOTICE は Apache 2.0 と記載が食い違う |
+| UD English-EWT | 英語（作業中）: train は学習、dev/test は評価 | CC BY-SA 4.0 |
+| WikiText-103 | 英語（作業中）の学習 | CC BY-SA 3.0 |
+| Taskmaster 1–4 | 英語（作業中）の学習 | CC BY 4.0 |
+| Schema-Guided Dialogue | 英語（作業中）の学習 | CC BY-SA 4.0 |
+| wordfreq | 英語（作業中）の語の頻度 | データ CC BY-SA 4.0、コード Apache 2.0 |
+
+使わなかったもの: Topical-Chat（利用した時点で契約 CDLA-Sharing 1.0 への同意とみなされるため、使わず削除した）
