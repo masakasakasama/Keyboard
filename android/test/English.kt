@@ -65,6 +65,8 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     // 日常チャットの口語は勝手に別の語にしない。
     t("口語 cuz", "Yes cuz I'd like to ", "Yes cuz I'd like to ")
     t("口語 tho", "I like it tho ", "I like it tho ")
+    e.text.clear(); c.reset(); c.symbol("'"); type("dont"); c.finish()
+    check("単独の引用符の後でも自動修正", e.text, e.text.toString() == "'don't")
     e.text.clear(); c.reset(); type("hello <")
     check("確定済みの語を削除した後も候補がある", c.labels, c.labels.any { it.contains("hello", true) })
     type("s "); check("再編集した語の確定", e.text, e.text.toString() == "hellos ")

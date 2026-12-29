@@ -104,7 +104,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             if (!active) {
                 before = ed.before(80)
                 // カーソルの前に確定済みの語が残っていれば、再編集として候補を復元する。
-                if (before.lastOrNull()?.let { it.isLetterOrDigit() || it == '\'' } == true && !reopen()) {
+                if ((TOKEN_AT_END.containsMatchIn(before) || before.lastOrNull()?.isDigit() == true) && !reopen()) {
                     fixed = null; autoSpace = false; cands = emptyList(); recent = null; ed.commit(s); onChange(); return
                 }
             }
