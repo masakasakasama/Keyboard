@@ -12,7 +12,7 @@ object English {
     @JvmStatic private external fun nativeInit(lm: ByteArray): Boolean
     @JvmStatic private external fun nativeEval(line: ByteArray): ByteArray
 
-    fun init(c: Context) { if (!ready) load(c.assets.open("en.lm").use { it.readBytes() }) }
+    fun init(c: Context) { if (!ready) load(Engine.unpack(c, "en", "en.lm.xz").readBytes()) }
     @Synchronized fun load(lm: ByteArray) { if (!ready) ready = nativeInit(lm) }
 
     private fun eval(vararg a: String) = JSONObject(String(nativeEval(a.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }.toByteArray()), Charsets.UTF_8))

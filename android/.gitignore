@@ -3,5 +3,5 @@ build/
 build-mozc/
 local.properties
 app/src/main/jniLibs/
-app/src/main/assets/mozc.data
+app/src/main/assets/mozc.data*
 build-host/

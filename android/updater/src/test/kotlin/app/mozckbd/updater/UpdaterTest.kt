@@ -26,6 +26,7 @@ class UpdaterTest {
         assertNotNull(Updater.problem("other.app", 16, 16, emptyList()))
         assertNotNull(Updater.problem("app.mozckbd", 15, 16, emptyList()))
         assertNotNull(Updater.problem("app.mozckbd", 16, 16, listOf("android.permission.INTERNET")))
+        assertNull(Updater.problem("app.mozckbd.updater", 2, 2, listOf("android.permission.INTERNET"), "app.mozckbd.updater"))
     }
     @Test fun 画面と自動更新の予約() {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); val v = a.window.decorView

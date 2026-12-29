@@ -25,33 +25,37 @@ object Updater {
     /** 新しい版があれば取ってきて入れる。入れ始めたら true。裏の作業用スレッドで呼ぶ */
     @Synchronized fun run(c: Context, say: (String) -> Unit): Boolean {
         val l = Source.latest()
-        if (l.code <= installed(c)) { say("最新です"); return false }
-        val f = File(c.cacheDir, "new.apk")
-        try {
-            Source.download(l, f) { say("ダウンロード中 $it%") }
-            inspect(c, f, l.code)
-            say("入れています…")
-            install(c, f)
-        } finally { f.delete() }
-        return true
+        if (l.code > installed(c)) { get(c, PKG, l, "yubi-keyboard.apk", "0.1.${l.code}", say); return true }
+        // キーボードが最新なら、この更新アプリ自身も新しくする
+        val own = try { Source.latest("updater.txt") } catch (e: Exception) { return false }
+        if (own.code <= c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode) return false
+        get(c, c.packageName, own, "yubi-updater.apk", "更新アプリ", say); return true
+    }
+
+    private fun get(c: Context, pkg: String, l: Source.Latest, name: String, label: String, say: (String) -> Unit) {
+        // 取りかけのファイルは残しておき、次は続きから始める。別の版の取りかけは消す
+        val f = File(c.cacheDir, "part-${l.sha256.take(16)}.apk")
+        c.cacheDir.listFiles { x -> x.name.endsWith(".apk") && x != f }?.forEach { it.delete() }
+        Source.download(l, f, name) { say("$label をダウンロード中 $it%") }
+        try { inspect(c, f, pkg, l.code); say("$label を入れています…"); install(c, f, pkg) } finally { f.delete() }
     }
 
     /** 中身が正しいキーボードか確かめる。通信の権限が付いたものは入れない */
-    private fun inspect(c: Context, f: File, code: Long) {
+    private fun inspect(c: Context, f: File, pkg: String, code: Long) {
         val p = c.packageManager.getPackageArchiveInfo(f.path, PackageManager.GET_PERMISSIONS) ?: error("APKを読めません")
-        problem(p.packageName, p.longVersionCode, code, p.requestedPermissions?.toList() ?: emptyList())?.let { error(it) }
+        problem(p.packageName, p.longVersionCode, code, p.requestedPermissions?.toList() ?: emptyList(), pkg)?.let { error(it) }
     }
-    fun problem(name: String, got: Long, want: Long, perms: List<String>): String? = when {
-        name != PKG -> "別のアプリのため、入れるのを止めました"
+    fun problem(name: String, got: Long, want: Long, perms: List<String>, pkg: String = PKG): String? = when {
+        name != pkg -> "別のアプリのため、入れるのを止めました"
         got != want -> "版の番号が合わないため、入れるのを止めました"
-        "android.permission.INTERNET" in perms -> "通信の権限が付いているため、入れるのを止めました"
+        pkg == PKG && "android.permission.INTERNET" in perms -> "通信の権限が付いているため、入れるのを止めました"
         else -> null
     }
 
-    private fun install(c: Context, f: File) {
+    private fun install(c: Context, f: File, pkg: String) {
         val pi = c.packageManager.packageInstaller
         val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(PKG); setSize(f.length())
+            setAppPackageName(pkg); setSize(f.length())
             // 前回もこのアプリで入れていれば、確認なしで更新できる
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }

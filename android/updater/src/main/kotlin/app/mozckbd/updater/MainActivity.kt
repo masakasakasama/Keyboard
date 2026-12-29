@@ -45,6 +45,6 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))); return
         }
         go.isEnabled = false; say("確認しています…")
-        thread { try { if (!Updater.run(this, ::say)) done("最新です") else runOnUiThread { go.isEnabled = true } } catch (e: Exception) { done("できませんでした：${e.message}") } }
+        thread { try { if (!Updater.run(this, ::say)) done("0.1.${Updater.installed(this)} が最新です") else runOnUiThread { go.isEnabled = true } } catch (e: Exception) { done("できませんでした：${e.message}") } }
     }
 }

@@ -22,11 +22,12 @@ if [ "${2:-}" = host ]; then  # パソコン上の試験用
 fi
 mkdir -p third_party/ndk; ln -sfn "$ANDROID_NDK_HOME" third_party/ndk/android-ndk-r30
 Q="--check_visibility=false --curses=no --show_progress_rate_limit=60"
-bazelisk build //kbd:kbdmozc.arm64 //kbd:kbdmozc.x86_64 --config oss_android --config release_build $Q
+bazelisk build //kbd:kbdmozc.arm64 --config oss_android --config release_build $Q
 A="$ROOT/android/app/src/main"; mkdir -p "$A/assets"
-for a in arm64:arm64-v8a x86_64:x86_64; do
+for a in arm64:arm64-v8a; do
   f=$(bazelisk cquery "//kbd:kbdmozc.${a%%:*}" --config oss_android --config release_build --check_visibility=false --output=files | grep '\.so$')
-  mkdir -p "$A/jniLibs/${a##*:}"; cp -fL "$f" "$A/jniLibs/${a##*:}/libkbdmozc.so"
+  mkdir -p "$A/jniLibs/${a##*:}"; cp -fL "$f" "$A/jniLibs/${a##*:}/libkbdmozc.so"; chmod u+w "$A/jniLibs/${a##*:}/libkbdmozc.so"
+  "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded "$A/jniLibs/${a##*:}/libkbdmozc.so"
 done
 bazelisk build //data_manager/oss:mozc_dataset_for_oss --config oss_linux --config release_build $Q
 cp -fL bazel-bin/data_manager/oss/mozc.data "$A/assets/mozc.data"; chmod u+w "$A"/assets/mozc.data "$A"/jniLibs/*/*.so

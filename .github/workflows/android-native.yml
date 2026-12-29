@@ -51,7 +51,7 @@ jobs:
       - name: Build and test
         working-directory: android
         run: |
-          tar xf /tmp/n1/n.tar; tar xf /tmp/n2/n.tar; ls -la build-host app/src/main/jniLibs/* app/src/main/assets
+          tar xf /tmp/n1/n.tar; tar xf /tmp/n2/n.tar; xz -T0 -6 -f app/src/main/assets/mozc.data; ls -la build-host app/src/main/jniLibs/* app/src/main/assets
           ls $ANDROID_HOME/platforms $ANDROID_HOME/build-tools
           export JAVA_HOME=$JAVA_HOME_21_X64 VC=$(git rev-list --count HEAD)
           gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:assembleRelease :updater:assembleRelease
@@ -85,6 +85,7 @@ jobs:
           if [ "${O:-0}" -gt "$V" ]; then echo "もっと新しい版 $O が配られているので何もしない"; exit 0; fi
           cp app/build/outputs/apk/release/*.apk pub/yubi-keyboard.apk; cp updater/build/outputs/apk/release/*.apk pub/yubi-updater.apk
           echo "$V $(sha256sum pub/yubi-keyboard.apk | cut -d' ' -f1)" > pub/version.txt; cat pub/version.txt
+          echo "$(grep -oP "versionCode = \K\d+" updater/build.gradle.kts) $(sha256sum pub/yubi-updater.apk | cut -d' ' -f1)" > pub/updater.txt; cat pub/updater.txt
           gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "指キーボード" --notes "指キーボードの配布欄。更新アプリがここを見ます。"
           gh release upload yubi pub/yubi-updater.apk pub/yubi-keyboard.apk --clobber
-          gh release upload yubi pub/version.txt --clobber
+          gh release upload yubi pub/version.txt pub/updater.txt --clobber
