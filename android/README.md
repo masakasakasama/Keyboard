@@ -41,3 +41,5 @@
 - 言葉に合う絵文字：日本語は `EmojiWords.kt` の表と、Mozc が読みから出す絵文字を前に出す。英語は `assets/emoji_en.tsv`。
 - 意味を調べる：`Dict.kt` が `assets/dict.tsv.xz`（`tools/build_dict.py` で作る）を引く。開いている間は `KbdService.getCurrentInputConnection` が `InnerField` の接続を返すので、打った文字はアプリに入らない。
 - 単語の登録：設定の「単語の登録」。`Prefs.words` に置き、`words` コマンドで Mozc の利用者辞書に渡す。英字のよみは英語の候補に出す。
+- 何も書いていない欄では予測を出さない。絵文字の量は4段階（`Prefs.emojiLevel`）。
+- 記号の画面の下の段は、文字の画面と同じ並び・同じ幅（地球・ABC・絵文字・空白・改行）。位置を変えないこと。

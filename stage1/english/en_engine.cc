@@ -107,6 +107,7 @@ void Engine::Build() {
     }
     trie_[i].nchild = cnt;
   }
+  for (int i = 0; i < n_; ++i) if (Contraction(words_[i])) { std::string a = words_[i]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end()); short_[a] = i; }
   top_.resize(n_);
   for (int i = 0; i < n_; ++i) top_[i] = i;
   std::sort(top_.begin(), top_.end(), [&](int a, int b) { return uni_[a] < uni_[b]; });
@@ -181,6 +182,38 @@ std::vector<Cand> Engine::Next(const std::string& before, int n) const {
   return v;
 }
 
+std::string Engine::Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, bool names, float* score) const {
+  const int m = low.size(); std::string best; *score = kInf;
+  auto fine = [&](int w, size_t len) { return w >= 0 && (len > 1 || words_[w] == "a" || words_[w] == "i") && uni_[w] * kUnit < (len < 3 ? 9.0f : 14.5f); };
+  auto show = [&](int w) { return disp_[w].empty() ? words_[w] : disp_[w]; };
+  for (int i = 1; i < m; ++i) for (int skip = 0; skip < 2; ++skip) {
+    if (names && !(i == 1 && low[0] == 'i')) continue;   // 文中の大文字始まりは名前かもしれないので、「I」だけを分ける
+    if (skip && (i + 1 >= m || !strchr("cvbnm", low[i]))) continue;
+    const std::string x = low.substr(0, i), y = low.substr(i + skip);
+    const int a = Find(x); if (!fine(a, x.size())) continue;
+    auto sh = short_.find(y); const int b = sh != short_.end() ? sh->second : Find(y); if (!fine(b, y.size())) continue;
+    float g = p.gap;
+    if (skip) { float d = t[i].y < 0 ? 1.4f : 3.5f * kRow - t[i].y; g = std::min(p.sub_cap, d * d / (2 * p.sigma * p.sigma * kRow * kRow)); }
+    Ctx n; n.h2 = c.h1; n.h1 = a;
+    const float s = g + p.lm * (Lm(c, a) + Lm(n, b));
+    if (s < *score) { *score = s; best = show(a) + " " + show(b); }
+  }
+  return best;
+}
+std::string Engine::Join(const std::string& before, const std::string& x, const std::string& y) const {
+  const Ctx c = Context(before); const std::string a = Lower(x), b = Lower(y); const int ia = Find(a), ib = Find(b);
+  Ctx n; n.h2 = c.h1; n.h1 = ia;
+  const float apart = p.lm * ((ia >= 0 ? Lm(c, ia) : Unknown(c, a.size())) + (ib >= 0 ? Lm(n, ib) : Unknown(n, b.size())));
+  float best = kInf; int w = -1;
+  for (const char* k = "\001cvbnm"; *k; ++k) {
+    const int i = Find(*k == 1 ? a + b : a + *k + b); if (i < 0) continue;
+    const float s = p.lm * Lm(c, i) + p.gap; if (s < best) { best = s; w = i; }
+  }
+  if (w < 0 || words_[w].size() < 3 || best + (ia >= 0 && ib >= 0 ? 5.0f : 2.0f) > apart) return "";
+  std::string r = disp_[w].empty() ? words_[w] : disp_[w]; if (x[0] >= 'A' && x[0] <= 'Z') r[0] = Up(r[0]);
+  return r;
+}
+
 Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, int n) const {
   Result r; for (auto& x : t) r.literal += x.c;
   const int m = t.size(); if (!m) return r;
@@ -214,6 +247,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   std::vector<std::vector<float>> rows(40, std::vector<float>(m + 1));
   std::string path;
   auto add = [&](int w, float d, int ahead) {
+    if (d > 8 && words_[w].find('\'') != std::string::npos) d += 5;  // つづりが大きく違うのに、続きだけで I'm や we're にしない（wierd → we're）
     if (!ahead) { auto h = whole.emplace(w, d).first; h->second = std::min(h->second, d); }
     auto it = best.find(w);
     if (it == best.end() || d + ahead * p.ahead < it->second.first + it->second.second * p.ahead) best[w] = {d, ahead};
@@ -272,6 +306,10 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
     if (a == low) { quote = w; for (auto& x : v) if (x.second == w) x.first.score = -1; }
   }
+  // 打った字で始まる語があるなら、それを先に並べる（wo で two、din で in を前に出さない）
+  auto begins = [&](int w) { return words_[w].size() > low.size() && words_[w].compare(0, low.size(), low) == 0; };
+  bool any = false; for (auto& x : v) if (begins(x.second) && uni_[x.second] * kUnit < 12.5f) any = true;
+  if (any) for (auto& x : v) if (!begins(x.second) && x.second != quote) x.first.score += p.other;
   std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first.score < b.first.score; });
 
   // 自動修正: 打ったままの語より十分に良いときだけ直す
@@ -283,7 +321,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   else if (!camel && !full.empty()) do {
     const auto [score, w] = *std::min_element(full.begin(), full.end());
     if (w == lit) break;
-    float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : p.oov + p.oov_len * m + p.oov_long * std::max(0, m - 5) + p.lm * Backoff(ctx));
+    float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : Unknown(ctx, m));
     float mg = (lit >= 0 ? p.margin_known : p.margin_unknown) + (midcap ? p.margin_cap : 0);
     if (disp_[w].size() > 1 && disp_[w][1] >= 'A' && disp_[w][1] <= 'Z') mg += 5;  // NATO のような略語には、めったに直さない
     std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
@@ -292,9 +330,22 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
       mg = rare ? 0.5f : 99.f;
       if (upper && low[0] != 'i' && midcap) mg += p.margin_cap;
     }
+    else if (lit < 0 && m < 4) mg += p.brief * (4 - m);
     if (m == 1) mg = 99;
     if (own - score > mg) r.autocorrect = disp_[w].empty() ? words_[w] : disp_[w];
   } while (false);
+  // 1字だけの語は a と I しかないので、隣のキーなら直す（U think → I think）
+  if (m == 1 && !strchr("aik", low[0])) for (const char* o : {"i", "a"}) {
+    const int w = Find(o); if (w < 0 || C(0, *o) > 8.0f || std::fabs(t[0].x - K().x[*o - 'a']) > 1.6f || std::fabs(t[0].y - K().y[*o - 'a']) > 1.5f) continue;
+    const float own = lit >= 0 ? p.lm * Lm(ctx, lit) : 12.0f;
+    if (t[0].x >= 0 && own - std::min(C(0, *o), 4.0f) - p.lm * Lm(ctx, w) > 3.0f && !(midcap && *o == 'a')) { r.autocorrect = *o == 'i' ? "I" : "a"; break; }
+  }
+  if (lit < 0 && !camel && quote < 0 && m >= 4) {
+    float ss, single = Unknown(ctx, m) + dl - p.margin_unknown;
+    for (auto& x : full) single = std::min(single, x.first);
+    std::string sp = Split(ctx, t, low, midcap, &ss);
+    if (!sp.empty() && ss + 1.0f < single) { r.autocorrect = sp; r.split = true; }
+  }
   if (lit >= 0 && r.autocorrect.empty() && !disp_[lit].empty() && !camel) r.autocorrect = disp_[lit];
   if (upper && !r.autocorrect.empty()) r.autocorrect[0] = Up(r.autocorrect[0]);
   if (r.autocorrect == r.literal) r.autocorrect.clear();
@@ -316,7 +367,7 @@ std::string Engine::Eval(const std::string& line) {
     return s + "]";
   };
   if (f[0] == "set" && f.size() > 2) {
-    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
+    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"brief", &p.brief}, {"other", &p.other}, {"gap", &p.gap}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
     if (!m.count(f[1])) return "{\"error\":\"param\"}";
     *m[f[1]] = strtof(f[2].c_str(), nullptr); return "{}";
   }
@@ -338,6 +389,7 @@ std::string Engine::Eval(const std::string& line) {
     Result r = Suggest(f[1], t, 8);
     return "{\"literal\":" + q(r.literal) + ",\"known\":" + (r.literal_known ? "true" : "false") + ",\"auto\":" + q(r.autocorrect) + ",\"cands\":" + list(r.cands) + "}";
   }
+  if (f[0] == "join" && f.size() > 3) return "{\"join\":" + q(Join(f[1], f[2], f[3])) + "}";
   if (f[0] == "lm" && f.size() > 2) {  // 前の文章の後に、その語が来る出にくさ
     const int w = Find(Lower(f[2])); char b[32]; snprintf(b, sizeof b, "{\"lm\":%.2f}", w < 0 ? 99.f : Lm(Context(f[1]), w)); return b;
   }

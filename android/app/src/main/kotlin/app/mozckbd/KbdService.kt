@@ -51,7 +51,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         habits = Habits(File(filesDir, "habits.tsv"))
         clips.onChange = { panel?.fill(); render() }
         comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.copied = ::copied; comp.emoji = ::jaEmoji
-        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiWords) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
@@ -226,7 +226,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.padSwitch = base() == Layout.KANA && !plainKeys; kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.jaLetters = !english; kb?.padSwitch = base() == Layout.KANA && !plainKeys; kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private var latinField = false       // メールや URL など、英字で始める欄
@@ -256,7 +256,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun render() {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
-        comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emoji = if (prefs.emojiWords && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys
+        comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emojiLevel = prefs.emojiLevel; en.emojiLevel = prefs.emojiLevel; comp.emoji = if (prefs.emojiLevel > 0 && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys
         bar?.correctionNotice = if (!secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
@@ -293,7 +293,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 "back" -> done = en.backspace()
                 "space" -> en.space()
                 "enter" -> { en.finish(); done = false }
-                "left", "right", "slideL", "slideR", "sym", "abc", "emoji" -> { en.finish(); done = false }
+                "left", "right", "slideL", "slideR", "sym", "abc", "emoji" -> { en.finish(keep = a == "sym"); done = false }
                 else -> done = false
             }
             if (done) { autoShift(); return }
@@ -311,7 +311,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "flat" -> { prefs.flatNum = true; go(Layout.SYMBOL) }
             "pad" -> { comp.submit(); prefs.flatNum = false; go(Layout.NUMBER) }
             "sym" -> { comp.submit(); go(if (base() == Layout.KANA && !plainKeys && !prefs.flatNum) Layout.NUMBER else Layout.SYMBOL) }
-            "abc" -> { comp.submit(); if (kb?.layout?.sym != true) { english = !english; if (!latinField) prefs.english = english }; go(base()) }
+            "abc", "lang" -> {
+                comp.submit(); if (a == "lang" || kb?.layout?.sym != true) { comp.reset(); english = !english; if (!latinField) prefs.english = english }
+                go(base()); render()   // 前の言語の候補と「空白・改行」の字を残さない
+            }
             "emoji" -> openEmoji()
             "slideL", "slideR" -> {  // 空白キーの滑らせ。文の端では止まる（ほかの欄へ飛ばない）
                 val l = a == "slideL"

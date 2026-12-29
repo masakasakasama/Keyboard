@@ -22,6 +22,8 @@
 | ejdict-hand | 英和辞書（`assets/dict.tsv.xz`） | CC0（同梱の LICENSE で確認） |
 | JMdict（jmdict-simplified 3.6.2 の common） | 和英辞書（同上。和英の部分は CC BY-SA 4.0 で提供） | CC BY-SA 4.0（EDRDG の条件で出典を表示） |
 | Unicode CLDR 49（cldr-annotations-full） | 英語の言葉と絵文字の表 | Unicode License v3 |
+| 英語版 Wikiquote 2026-12-01（ドラマや映画のせりふの行） | 英語の会話のつながり（集計値だけを `en.lm` に使用） | CC BY-SA 4.0 |
+| Tatoeba の英文（manythings.org/anki の配布物 2018-05・2019-04） | 同上 | CC BY 2.0 |
 
 使わなかったもの: Topical-Chat（利用した時点で契約 CDLA-Sharing 1.0 への同意とみなされるため、使わず削除した）
 

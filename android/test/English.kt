@@ -45,8 +45,18 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     t("語の途中に足す", "hello <s ", "hellos ")
     // ' の付く形
     for ((k, w) in listOf("i" to "I'm", "im" to "I'm", "you" to "you're", "do" to "don't", "we" to "we're", "tha" to "that's", "ca" to "can't", "they" to "they're", "she" to "she's")) { e.text.clear(); c.reset(); type(k); check("' の付く形を早めに出す $k", c.labels, w in c.labels.take(6)) }
-    t("i'm", "i'm late ", "I'm late "); t("続けて打つ", "implanning ", "I'm planning "); t("続けて打つ", "yesterday idont ", "yesterday idont "); t("続けて打つ", "dontworry ", "don't worry ")
+    t("i'm", "i'm late ", "I'm late "); t("続けて打つ", "implanning ", "I'm planning "); t("続けて打つ", "yesterday idont ", "yesterday I don't "); t("続けて打つ", "dontworry ", "don't worry ")
     e.text.clear(); c.reset(); type("implann"); check("続けて打つ途中", c.labels, c.labels.any { it.startsWith("I'm plan") }); t("続けていない語", "illness impossible important identity shelter ", "illness impossible important identity shelter ")
+    // 空白と、すぐ上の C V B N M の押し間違い
+    st.enWords = ""
+    for ((k, w) in listOf("howbare you " to "how are you ", "see younlater " to "see you later ", "what is goi g on " to "what is going on ", "he told us a out his life " to "he told us about his life ", "you did 't tell me " to "you didn't tell me ", "th e end " to "the end ", "it was i  the oven " to "it was in the oven ", "thankyou so much " to "thank you so much ", "i want a car " to "I want a car ", "come on in " to "come on in ", "cabin notebook combat rainbow " to "cabin notebook combat rainbow ")) t("空白の押し間違い", k, w)
+    undo("howbare ", "howbare "); st.enWords = ""
+    // , や ? の前に空白を残さない
+    t("句読点の前", "hello ,", "hello,"); t("句読点の前", "are you ok ?", "are you OK?"); t("顔文字は詰めない", "thanks :)", "thanks :)")
+    e.text.clear(); c.reset(); type("how are yo"); c.pick(c.labels.indexOf("you")); c.finish(keep = true); c.symbol("?"); check("候補の後に123から?", e.text, e.text.toString() == "how are you?")
+    // 略語や普段の言葉は直さない
+    t("略語", "omg nvm brb idk lol wifi please resend ", "omg nvm brb idk lol wifi please resend ")
+    for ((k, w) in listOf("wo" to "wo", "din" to "din", "to" to "to")) { e.text.clear(); c.reset(); type(k); check("打った字で始まる語が先 $k", c.labels.take(5), c.labels.drop(if (c.strong > 0) 2 else 1).take(2).all { it.lowercase().startsWith(w) }) }
     st.enWords = ""
     c.light = true; t("補助を断る欄でも ' は補う", "im planning teh dont ", "I'm planning teh don't "); c.light = false
     st.enWords = "im\t5"; t("前に覚えてしまった im も直す", "im here ", "I'm here "); st.enWords = ""
@@ -61,7 +71,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     undo("your welcome ", "your welcome "); undo("your welcome ", "your welcome "); t("2回戻した後は直さない", "your welcome ", "your welcome "); st.enWords = "uou\t7\nKawamura\t3\nim\t100"; c.purge(); check("覚え間違いの掃除", st.enWords.replace('\n', ' '), "uou" !in st.enWords && "Kawamura" in st.enWords && "im" !in st.enWords); st.enWords = ""
     // 先読み
     for (p in listOf(0, 2, 3, 5)) { c.ahead = p; e.text.clear(); c.reset(); type("thank "); println("先読み$p " + c.labels); check("先読み$p", c.labels.size, when (p) { 0 -> c.labels.isEmpty(); 2 -> c.labels.none { ' ' in it }; else -> c.labels.any { ' ' in it } }) }
-    e.text.clear(); c.reset(); c.peek(); check("書き始め", c.labels, c.labels.isNotEmpty()); c.ahead = 3
+    e.text.clear(); c.reset(); c.peek(); check("何も書いていない欄では出さない", c.labels, c.labels.isEmpty()); c.ahead = 3
     e.text.clear(); c.reset(); c.ahead = 5; type("thank ")
     val oldMax = c.labels.maxOfOrNull { it.split(' ').size } ?: 0
     e.text.clear(); c.reset(); c.ahead = 10; type("thank ")

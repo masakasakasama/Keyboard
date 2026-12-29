@@ -278,6 +278,8 @@ https://creativecommons.org/licenses/by-sa/4.0/
 - Schema-Guided Dialogue  Google LLC  https://github.com/google-research-datasets/dstc8-schema-guided-dialogue  CC BY-SA 4.0
 - Universal Dependencies English-EWT  https://github.com/UniversalDependencies/UD_English-EWT  CC BY-SA 4.0
 - Taskmaster（上に記載）  CC BY 4.0
+- 英語版ウィキクォート（執筆者）  https://en.wikiquote.org/  CC BY-SA 4.0
+- Tatoeba（執筆者）  https://tatoeba.org/  http://www.manythings.org/anki/  CC BY 2.0
 
 ■ 最近の言葉の辞書（変換用の辞書の一部）
 日本語版ウィキペディア（2026年12月1日時点）の見出し語・読み・転送・元のつづりを集計・加工して、日本語の辞書と、英語の単語データの外国の名前を作りました。この部分は CC BY-SA 4.0 で提供します。

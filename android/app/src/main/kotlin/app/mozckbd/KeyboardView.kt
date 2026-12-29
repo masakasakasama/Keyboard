@@ -59,6 +59,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var page = 0                                        // 記号の画面の1枚目・2枚目
     var shift = 0; set(v) { field = v; invalidate() }          // 0 なし / 1 次の1字 / 2 固定
     var enterLabel = "↵"; set(v) { field = v; invalidate() }
+    var jaLetters = true; set(v) { if (field != v) { field = v; place() } }   // 記号の画面から戻る先が日本語か
     var spaceLabel = "空白"; set(v) { field = v; invalidate() }
     var quiet = false; set(v) { if (v && !field) flicks.values.forEach { it.discard() }; field = v } // 学習だけしない（当たり判定の補正は使う）
     var secret = false                                          // パスワード欄。学習も予測もしない
@@ -106,7 +107,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             else -> row(if (jaSymbols) "［］｛｝#%^*+=" else "[]{}#%^*+=", 0, 0f) + row(if (jaSymbols) "_；｜～＜＞『』【】" else "_\\|~<>$€£•", 1, 0f)
         } + (if (jaSymbols) "。、？！・" else ".,?!'").mapIndexed { i, c -> Key(c.toString(), c.toString(), 1.5f + i * 1.4f, 2, 1.4f, listOf(c.toString()), alts = ALTS[c]?.map { it.toString() } ?: emptyList()) } +
             f("more", if (page == 0) "#+=" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            lang(if (jaSymbols) "あいう" else "ABC") + f("emoji", "😀", 1.25f, 3, 1.25f) + (if (padSwitch) listOf(f("pad", "電卓型", 2.5f, 3, 1.5f), f("space", "空白", 4f, 3, 3.75f)) else listOf(f("space", "空白", 2.5f, 3, 5.25f))) + f("enter", "↵", 7.75f, 3, 2.25f)
+            // 文字の画面と同じ並び・同じ幅。切り替えても、地球・絵文字・空白の位置は動かない
+            f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3, 1.25f) + f("abc", if (jaLetters) "あいう" else "ABC", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + (if (padSwitch) listOf(f("pad", "電卓型", 3.75f, 3, 1.35f), f("space", "空白", 5.1f, 3, 2.65f)) else listOf(f("space", "空白", 3.75f, 3, 4f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
     private fun left(label: String) = listOf(f("slideR", "→", 0f, 0, repeat = true), f("rev", "↺", 0f, 1), f("emoji", "😀", 0f, 2), lang(label, 1f))
     private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("space", "空白", 4f, 1), Key("enter", "↵", 4f, 2, act = "enter", h = 2f))
@@ -158,7 +160,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             if (subs.isNotEmpty()) {  // フリックで出るものを小さく示す
                 val c = text.color; text.color = pal.sub; text.textSize = 11f * dp; cv.drawText(subs, r.centerX(), if (k.act != null) r.top + 14 * dp else r.bottom - 7 * dp, text); text.color = c; if (k.act == null) r.offset(0f, -5 * dp) else r.offset(0f, 5 * dp)
             }
-            if (k.id == "abc" && !layout.sym && p == null) { globe(cv, r.centerX(), r.top + 13 * dp); r.offset(0f, 8 * dp) }
+            if ((k.id == "lang" || k.id == "abc" && !layout.sym) && p == null) { globe(cv, r.centerX(), r.top + 13 * dp); r.offset(0f, 8 * dp) }
             val big = k.act == null && s.length == 1
             text.textSize = (if (big) (if (p != null) 27f else 23f) else if (s.length == 1) 20f else 14f) * dp
             val tw = text.measureText(s); if (tw > r.width() - 4 * dp) text.textSize *= (r.width() - 4 * dp) / tw  // せまくしても、はみ出さない

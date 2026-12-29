@@ -15,8 +15,8 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var purged: Boolean get() = sp.getBoolean("purged2", false); set(v) = sp.edit().putBoolean("purged2", v).apply()
     /** 確定キーで、漢字に変換してから確定する */
     var enterKanji: Boolean get() = sp.getBoolean("enterKanji", true); set(v) = sp.edit().putBoolean("enterKanji", v).apply()
-    /** 言葉に合う絵文字を候補に出す */
-    var emojiWords: Boolean get() = sp.getBoolean("emojiWords", true); set(v) = sp.edit().putBoolean("emojiWords", v).apply()
+    /** 言葉に合う絵文字を候補に出す量。0 出さない、1 少なめ、2 ふつう、3 多め */
+    var emojiLevel: Int get() = sp.getInt("emojiLevel", 2); set(v) = sp.edit().putInt("emojiLevel", v).apply()
     /** 登録した単語。1行に「よみ TAB 言葉」 */
     var words: List<Pair<String, String>> get() = sp.getString("words", "")!!.lines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }
         set(v) = sp.edit().putString("words", v.joinToString("\n") { "${it.first}\t${it.second}" }).putInt("wordsGen", wordsGen + 1).apply()

@@ -38,9 +38,12 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     var copied: (String) -> List<String> = { emptyList() }
     /** 読みに合う絵文字。null なら、絵文字を前に出さない */
     var emoji: ((String) -> List<String>)? = null
+    var emojiLevel = 2
     private fun mixed(list: List<String>, yomi: String): List<String> {
-        val f = emoji ?: return list; val hand = f(yomi); val e = EmojiWords.shown((hand + list.filter(EmojiWords::isEmoji)).distinct()).take(3); if (e.isEmpty()) return list
-        val w = list.filter { it !in e }; val n = if (hand.isEmpty()) 3 else 2
+        val f = emoji ?: return list; val hand = f(yomi); val e = EmojiWords.shown((hand + list.filter(EmojiWords::isEmoji)).distinct()).let { if (emojiLevel == 1) hand.filter(it::contains).take(1) else it.take(if (emojiLevel > 2) 6 else 3) }
+        if (emojiLevel == 1) { val w = list.filterNot(EmojiWords::isEmoji); return w.take(4) + e + w.drop(4) }
+        if (e.isEmpty()) return list
+        val w = list.filter { it !in e }; val n = if (emojiLevel > 2) 1 else if (hand.isEmpty()) 3 else 2
         return w.take(n) + e + w.drop(n)
     }
     /** 文の書き出しに出す言葉 */
@@ -137,7 +140,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         if (active || ahead < 3 || cands.isNotEmpty()) return
         val mine = own(ed.before(60)).map(::questionWidth)
         val b = ed.before(60)
-        cands = if (b.isEmpty()) (mine + if (ahead >= 5) starters() else emptyList()).distinct() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
+        cands = if (b.isEmpty()) emptyList() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
     }
 
@@ -154,7 +157,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             comp = rest.joinToString("") { questionWidth(it.key) } + tail
             if (converting) show(rest) else ed.compose(comp, null)
         }
-        if (!active && o.result != null) cands = follow(cands).let { f -> emoji?.invoke(typed ?: yomi)?.let { e -> f.take(2) + e + f.drop(2) } ?: f }.distinct()
+        if (!active && o.result != null) cands = follow(cands).let { f -> emoji?.invoke(typed ?: yomi)?.let { e -> val n = when (emojiLevel) { 1 -> 4; 2 -> 2; else -> 1 }; f.take(n) + (if (emojiLevel == 1) e.take(1) else e) + f.drop(n) } ?: f }.distinct()
         onChange()
     }
 

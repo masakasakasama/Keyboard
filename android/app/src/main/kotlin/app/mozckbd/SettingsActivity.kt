@@ -102,11 +102,14 @@ class SettingsActivity : Activity() {
                 when { it == 0 -> "続きの言葉を出しません。"
                     it <= 2 -> "確定した後に、次の言葉だけを出します。"
                     it <= 4 -> "確定した後に、次の言葉と、最大${InputLevels.japaneseDepth(it)}つつないだ続きを出します。"
-                    else -> "書き始めや打っている途中にも出します。最大${InputLevels.japaneseDepth(it)}つつなぎます。" + if (it > 5) "候補は増えますが、的外れなものも増えます。" else "" } + example(it)
+                    else -> "打っている途中にも出します。最大${InputLevels.japaneseDepth(it)}つつなぎます。" + if (it > 5) "候補は増えますが、的外れなものも増えます。" else "" } + example(it)
             }) { prefs.ahead = it }
             note("続きは候補に出すだけで、選ばない限り入りません。")
         }
-        card("絵文字") { sw("言葉に合う絵文字を候補に出す", prefs.emojiWords, "ありがとう → 🙏、birthday → 🎂 など。") { prefs.emojiWords = it } }
+        card("絵文字") { 
+            box.addView(TextView(this).apply { text = "言葉に合う絵文字を候補に出す（ありがとう → 🙏、birthday → 🎂）"; textSize = 14f; setTextColor(pal.sub) })
+            choice(listOf("emoji0" to "出さない", "emoji1" to "少なめ：あいさつなど決まった言葉だけ、後ろのほうに1つ", "emoji2" to "ふつう：3番目あたりに3つまで", "emoji3" to "多め：2番目から6つまで"), "emoji${prefs.emojiLevel}") { prefs.emojiLevel = it.last().digitToInt() }
+        }
         card("日本語") {
             sw("「確定」で漢字にする", prefs.enterKanji, "4文字以上のとき、自然な変換で確定します。3文字以下と、変換を取り消した直後は、打ったままです。") { prefs.enterKanji = it }
         }

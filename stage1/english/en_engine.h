@@ -23,6 +23,7 @@ struct Result {
   std::string literal;           // 打ったまま。必ず候補に残す
   bool literal_known = false;
   std::vector<Cand> cands;       // 候補（良い順）
+  bool split = false;            // 空白の打ち間違いとして、2語に分けた
   std::string autocorrect;       // 空白を打ったとき置き換える語。空なら直さない
 };
 
@@ -45,6 +46,9 @@ struct Params {
   float margin_known = 5.0f;    // 辞書にある語を直すのに必要な差
   float margin_unknown = 1.5f;  // 辞書にない語を直すのに必要な差
   float margin_cap = 6.0f;      // 文中の大文字始まり（名前など）への追加
+  float brief = 0.7f;      // 3字以下の語を直すときの、足りない1字あたりの追加
+  float other = 3.0f;      // 打った字で始まる語があるとき、そうでない語を後ろへ下げる
+  float gap = 5.5f;        // 空白の打ち忘れ・余分な空白
   float apos = 1.5f;       // ' を補うのに必要な、出やすさの差
 };
 
@@ -57,6 +61,8 @@ class Engine {
   static std::vector<Touch> Centers(const std::string& s);
   static char KeyAt(float x, float y);  // 隙間がなく、必ずどれかのキーになる
   bool Known(const std::string& w) const { return Find(w) >= 0; }
+  // 空白の押し間違い（a out → about、th e → the）。直すべきでなければ空
+  std::string Join(const std::string& before, const std::string& a, const std::string& b) const;
   std::string Eval(const std::string& line);  // JSON を返すコマンド口
   Params p;
 
@@ -70,6 +76,9 @@ class Engine {
   float Backoff(const Ctx& c) const;
   const Head* FindHead(const std::vector<Head>& h, uint32_t a, uint32_t b) const;
   bool Lookup(const Head& h, int base, uint32_t w, float* cost) const;
+  // 空白の代わりに下の段の字を押した・空白を忘れた（howbare → how are）
+  std::string Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, bool names, float* score) const;
+  float Unknown(const Ctx& c, int len) const { return p.oov + p.oov_len * len + p.oov_long * std::max(0, len - 5) + p.lm * Backoff(c); }
   void Build();
 
   int n_ = 0;
@@ -79,6 +88,7 @@ class Engine {
   std::vector<uint32_t> bid_, tid_;
   std::vector<uint16_t> bc_, tc_;
   std::vector<Node> trie_;
+  std::map<std::string, int> short_;  // dont → don't の番号
   std::vector<uint32_t> top_;
 };
 }  // namespace en

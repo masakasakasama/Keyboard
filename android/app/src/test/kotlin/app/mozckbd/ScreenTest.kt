@@ -10,6 +10,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,7 +104,7 @@ class ScreenTest {
         for (p in listOf(0, 2, 3, 5)) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
             fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
-            if (p == 5) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
+            if (p == 5) { assertTrue("何も書いていない欄では出さない", words().none { it.length > 2 && it.any { c -> c in 'ぁ'..'ゖ' } && it != "あいう" }); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
             tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
             if (p >= 3) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
                 s.onStartInputView(s.info, false); idle(); println("開き直し " + words().take(8)) }
@@ -211,7 +212,8 @@ class ScreenTest {
         open(plain); kana("あ"); press("calc"); assertEquals("あ", text); for (k in "1 2 0 0 × 3".split(' ')) press("calc$k"); shot("22_calc"); assertTrue(texts().toString(), "3,600" in texts() && "1,200×3" in texts()); press("calc入力"); assertEquals("あ3,600", text); assertTrue(texts().none { it == "入力" })
         // 言葉に合う絵文字
         open(plain); kana("ありか"); tap("゛"); kana("とう"); assertEquals("ありがとう", text); shot("23_emoji"); assertTrue(texts().toString(), "🙏" in texts())
-        Prefs(s).emojiWords = false; tap("back"); kana("う"); assertTrue("オフ", texts().take(12).none { it == "🥹" }); Prefs(s).emojiWords = true
+        fun again(l: Int): Int { Prefs(s).emojiLevel = l; tap("back"); kana("う"); shot("23_emoji$l"); return texts().count(EmojiWords::isEmoji) - 1 }  // 1つは絵文字キー
+        val n = (0..3).map(::again); println("絵文字の段階ごとの数 $n"); assertEquals(0, n[0]); assertEquals(1, n[1]); assertTrue(n.toString(), n[2] > n[1] && n[3] >= n[2]); Prefs(s).emojiLevel = 2
         // 辞書：欄に打った文字は、アプリには入らない
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("look"); kana("たへ"); tap("゛"); kana("る"); assertEquals("朝。", text)
         fun until(w: String) { val t = System.currentTimeMillis() + 15000; while (texts().none { w in it } && System.currentTimeMillis() < t) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200)) }; assertTrue(texts().toString(), texts().any { w in it }) }
@@ -231,6 +233,12 @@ class ScreenTest {
         s.field.setSelection(2, s.field.length()); press("translate"); until("犬がいます。"); assertEquals("選んだ文を訳す", "ja:A dog is here.", asked.last()); press("trPut"); assertEquals("選んだ文と入れ替わる", "朝。犬がいます。", text)
         // 登録した単語
         Prefs(s).words = listOf("めあど" to "taro@example.com"); open(plain); kana("めあ"); tap("た", dy = 90f); tap("゛"); assertEquals("めあど", text); assertTrue(texts().toString(), "taro@example.com" in texts()); Prefs(s).words = emptyList(); open(plain)
+        // 記号の画面に切り替えても、地球・絵文字・空白の位置は動かない。英語にしたら日本語の候補を残さない
+        for (en in listOf(true, false)) { Prefs(s).qwertyJa = true; Prefs(s).english = en; open(plain); val at = listOf("abc", "sym", "emoji", "enter").map { kb.center(it) }; val sp = kb.center("space")
+            tap("sym"); lay(); assertEquals(at, listOf("lang", "abc", "emoji", "enter").map { kb.center(it) }); if (en) assertEquals(sp, kb.center("space")); shot("27_symbol_$en"); tap("abc"); assertEquals(if (en) Layout.ENGLISH else Layout.ROMAJI, kb.layout); tap("sym"); tap("lang"); assertEquals(if (en) Layout.ROMAJI else Layout.ENGLISH, kb.layout) }
+        Prefs(s).qwertyJa = false; Prefs(s).english = false; open(plain); kana("かき"); tap("enter"); assertTrue(texts().toString(), "は" in texts()); tap("abc"); assertEquals(Layout.ENGLISH, kb.layout); assertTrue(texts().toString(), "は" !in texts()); assertEquals("space", kb.spaceLabel); assertEquals("return", kb.enterLabel); tap("abc")
+        // 英語の候補を選んだ後、123 から ? を打っても空白を残さない
+        open(plain); tap("abc"); for (c in "hello") tap(c.toString()); tap("space"); tap("sym"); tap("?"); assertEquals("hello?", text.lowercase()); tap("abc"); tap("abc"); Prefs(s).english = false
         // ^_^：顔文字
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
         Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
