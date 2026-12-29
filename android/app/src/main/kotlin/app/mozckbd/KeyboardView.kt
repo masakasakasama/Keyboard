@@ -78,13 +78,13 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private inner class Press(val key: Key, val x: Float, val y: Float) { var slide = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
+    private inner class Press(val key: Key, val x: Float, val y: Float) { val flickDistance = InputLevels.flickDp(prefs.flickSensitivity) * dp; var slide = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
     private val presses = LinkedHashMap<Int, Press>()
 
     // ---- 配列 ----
     private fun build(l: Layout): List<Key> = when (l) {
-        // 並びは iPhone の日本語かなキーボードに合わせる（左列 → ↺ ABC 絵文字、右列 ⌫ 空白 改行2段）
-        Layout.KANA -> left("abc", "ABC") + listOf(
+        // 左列 → 123（テンキー） ABC 絵文字、右列 ⌫ 空白 改行2段
+        Layout.KANA -> left("abc", "ABC").map { if (it.id == "rev") f("pad", "123", 0f, 1) else it } + listOf(
             k("あ", 1f, 0, "あいうえお"), k("か", 2f, 0, "かきくけこ"), k("さ", 3f, 0, "さしすせそ"),
             k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"),
             k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"),
@@ -251,7 +251,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                     val dx = e.getX(n) - p.x; val dy = e.getY(n) - p.y
                     p.dx = dx; p.dy = dy
                     p.dir = if (learnFlick() && p.key.act == null)
-                        flickModel().direction(dx, dy, 15 * dp, true, prefs.autoTune) else FlickProfile.baseline(dx, dy, 15 * dp)
+                        flickModel().direction(dx, dy, p.flickDistance, true, prefs.autoTune) else FlickProfile.baseline(dx, dy, p.flickDistance)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -259,8 +259,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                     if (p.alt < 0 && (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA)) {
                         p.dx = e.getX(i) - p.x; p.dy = e.getY(i) - p.y
                         p.dir = if (learnFlick() && p.key.act == null)
-                            flickModel().direction(p.dx, p.dy, 15 * dp, true, prefs.autoTune)
-                        else FlickProfile.baseline(p.dx, p.dy, 15 * dp)
+                            flickModel().direction(p.dx, p.dy, p.flickDistance, true, prefs.autoTune)
+                        else FlickProfile.baseline(p.dx, p.dy, p.flickDistance)
                     }
                 }
                 release(id)
@@ -278,10 +278,10 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         else if (p.key.id == "abc" && p.dir == 2) listener.onAction("sym")  // ABC を上へフリックすると ☆123
         else if (!p.repeated && !p.slide) {
             if (p.key.act == null) {
-                val adjusted = if (layout == Layout.KANA && p.dir != FlickProfile.baseline(p.dx, p.dy, 15 * dp)) 1L else 0L
+                val adjusted = if (layout == Layout.KANA && p.dir != FlickProfile.baseline(p.dx, p.dy, p.flickDistance)) 1L else 0L
                 count(InputCounters(keys = 1, adjusted = adjusted, flicks = if (layout == Layout.KANA && p.dir != 0 && p.key.chars.size == 5) 1 else 0))
                 if (learnFlick()) {
-                    if (p.key.chars.size == 5) flickModel().typed(p.dx, p.dy, 15 * dp, p.dir, prefs.autoTune)
+                    if (p.key.chars.size == 5) flickModel().typed(p.dx, p.dy, p.flickDistance, p.dir, prefs.autoTune)
                     else flickModel().neutral()
                 }
             }

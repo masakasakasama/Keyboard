@@ -98,16 +98,16 @@ class ScreenTest {
         hold("h", 0f, "5d"); assertTrue(text, text.endsWith("("))
         tap("shift"); tap("shift"); tap("a"); tap("b"); assertTrue(text, text.endsWith("AB")); tap("shift"); tap("c"); assertTrue(text, text.endsWith("ABc")); shot("5e")
         // 先読みの強さ
-        for (p in 0..3) {
+        for (p in listOf(0, 2, 3, 5)) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
             fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
-            if (p == 3) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
-            tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 3) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
-            if (p >= 2) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
+            if (p == 5) { assertTrue("書き始め", "ありがとうございます" in words()); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
+            tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
+            if (p >= 3) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
                 s.onStartInputView(s.info, false); idle(); println("開き直し " + words().take(8)) }
         }
         // 文が終わった後も、続きが見つからない言葉の後も、候補とアイコンを残す
-        Prefs(s).ahead = 2; open(plain); tap("た"); tap("な"); tap("、", dy = -90f); tap("enter"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); shot("20_after")
+        Prefs(s).ahead = 3; open(plain); tap("た"); tap("な"); tap("、", dy = -90f); tap("enter"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); shot("20_after")
         assertTrue("文の後も候補が残る", all(root).any { it is android.widget.TextView && it.text == "お疲れ様です" }); for (t in listOf("clip", "quiet", "tools")) assertEquals(View.VISIBLE, all(root).first { it.tag == t }.visibility)
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         // 送信した後の2文目も大文字で始まる（文頭の指定が無い欄でも、欄の作り直しが無くても）
@@ -168,8 +168,21 @@ class ScreenTest {
         flickUp("abc"); assertEquals(Layout.NUMBER, kb.layout); shot("6_number"); tap("7", dy = 90f); tap("1"); tap("2"); assertTrue(text, text.endsWith("12")); tap("7", dx = -90f); assertTrue(text, text.endsWith("「")); tap("1"); tap("7", dx = 90f); assertTrue(text, text.endsWith("1:")); tap("0", dy = 90f); assertTrue(text, text.endsWith("0"))
         tap("flat"); assertEquals(Layout.SYMBOL, kb.layout); shot("6_flat"); tap("8"); assertTrue(text, text.endsWith("8")); tap("more"); tap("more"); tap("abc"); assertEquals(Layout.KANA, kb.layout)
         flickUp("abc"); assertEquals("最後に使ったほうで開く", Layout.SYMBOL, kb.layout); tap("pad"); assertEquals(Layout.NUMBER, kb.layout); tap("abc"); assertEquals(Layout.KANA, kb.layout)
-        // ↺：最後の1字を逆順に。^_^：顔文字
-        open(plain); shot("1c_idle"); tap("あ", dy = -90f); tap("rev"); assertEquals("い", text); tap("rev"); assertEquals("あ", text); tap("enter"); tap("rev"); assertEquals("あ", text); assertTrue("取り消せた", all(root).none { it.tag == "undo" }); tap("enter")
+        // 回転キーの位置から、最後に使った横並びに関係なく数字テンキーを直接開く。
+        open(plain); shot("1c_idle"); Prefs(s).flatNum = true
+        tap("あ", dy = -90f); tap("pad"); assertEquals(Layout.NUMBER, kb.layout)
+        assertEquals("未確定のかなを消さない", "う", text)
+        assertTrue(kb.center("1").first < kb.center("2").first && kb.center("2").first < kb.center("3").first)
+        assertTrue(kb.center("1").second < kb.center("4").second && kb.center("4").second < kb.center("7").second)
+        tap("1"); tap("2"); assertEquals("う12", text); tap("abc"); assertEquals(Layout.KANA, kb.layout)
+        // 同じ10dpの移動は低感度ではタップ、高感度では右フリックになる。中央値は既存と同じ。
+        for ((sensitivity, want) in listOf(1 to "あ", 5 to "あ", 10 to "え")) {
+            Prefs(s).flickSensitivity = sensitivity; open(plain)
+            tap("あ", dx = 10 * s.resources.displayMetrics.density)
+            assertEquals("フリック感度$sensitivity", want, text)
+        }
+        Prefs(s).flickSensitivity = 5
+        // ^_^：顔文字
         open(plain); tap("゛"); shot("1d_faces"); all(root).first { it is android.widget.TextView && it.text == "(^^)" }.performClick(); idle(); assertEquals("(^^)", text)
         Prefs(s).qwertyJa = true; open(plain); tap("sym"); shot("6_symbol_ja"); tap("？"); assertEquals("？", text); tap("more"); shot("6_symbol2_ja"); tap("『"); assertEquals("？『", text); tap("abc"); assertEquals(Layout.ROMAJI, kb.layout)
         open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
@@ -219,6 +232,15 @@ class ScreenTest {
         val p = s.packageManager.getPackageInfo("app.mozckbd", android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions
         println("権限: ${p?.toList()}"); assertTrue(p == null || p.none { "INTERNET" in it })
         RuntimeEnvironment.setQualifiers("+night"); root = s.onCreateInputView(); kb = all(root).first { it is KeyboardView } as KeyboardView; open(plain); shot("10_dark")
-        val act = Robolectric.buildActivity(SettingsActivity::class.java).setup().get(); root = act.window.decorView; shot("11_settings")
+        Prefs(s).keyPower = 5; Prefs(s).ahead = 10; Prefs(s).flickSensitivity = 5
+        val act = Robolectric.buildActivity(SettingsActivity::class.java).setup().get(); root = act.window.decorView
+        for ((id, min, value) in listOf(Triple("flickSensitivity", 1, 5), Triple("keyPower", 0, 5), Triple("ahead", 0, 10))) {
+            val slider = all(root).first { it.tag == id } as android.widget.SeekBar
+            assertEquals(min, slider.min); assertEquals(10, slider.max); assertEquals(value, slider.progress)
+            assertEquals("$value / 10", (all(root).first { it.tag == "$id-value" } as android.widget.TextView).text.toString())
+        }
+        assertTrue(all(root).any { it.tag == "height" && it is android.widget.SeekBar })
+        assertTrue(all(root).any { it.tag == "wide" && it is android.widget.SeekBar })
+        shot("11_settings")
     }
 }
