@@ -50,8 +50,8 @@ jobs:
           tar xf /tmp/n1/n.tar; tar xf /tmp/n2/n.tar; ls -la build-host app/src/main/jniLibs/* app/src/main/assets
           ls $ANDROID_HOME/platforms $ANDROID_HOME/build-tools
           export JAVA_HOME=$JAVA_HOME_21_X64 VC=$(git rev-list --count HEAD)
-          gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:assembleRelease
-          t() { gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:testDebugUnitTest 2>&1 | tee /tmp/t.log; return ${PIPESTATUS[0]}; }
+          gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:assembleRelease :updater:assembleRelease
+          t() { gradle --no-daemon -Pandroid.builder.sdkDownload=false :app:testDebugUnitTest :updater:testDebugUnitTest 2>&1 | tee /tmp/t.log; return ${PIPESTATUS[0]}; }
           t || { grep -q 'status code 429' /tmp/t.log && sleep 90 && t; }
       - if: always()
         uses: actions/upload-artifact@v4
@@ -66,6 +66,19 @@ jobs:
         working-directory: android
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          V=$(git rev-list --count HEAD); mkdir -p out; cp app/build/outputs/apk/release/*.apk out/yubi-keyboard-$V.apk || true
+          V=$(git rev-list --count HEAD); mkdir -p out; cp app/build/outputs/apk/release/*.apk out/yubi-keyboard-$V.apk || true; cp updater/build/outputs/apk/release/*.apk out/yubi-updater.apk || true; cp updater/build/shots/* app/build/shots/ || true
           tar czf out/shots.tgz -C app/build $(cd app/build; ls -d shots test-results reports 2>/dev/null) || true
           gh release create "draft-$V" --draft --target "$GITHUB_SHA" --title "指キーボード 0.1.$V" --notes "試作版" out/*
+      # コミット文に [公開] と書いた版だけを、試験に全部通ったときに限って配る。
+      # prerelease にするのは、前回版の自動更新（「最新」を見る）に拾わせないため
+      - name: Publish for the updater
+        if: success() && contains(github.event.head_commit.message, '[公開]')
+        working-directory: android
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V=$(git rev-list --count HEAD); mkdir -p pub
+          cp app/build/outputs/apk/release/*.apk pub/yubi-keyboard.apk; cp updater/build/outputs/apk/release/*.apk pub/yubi-updater.apk
+          echo "$V $(sha256sum pub/yubi-keyboard.apk | cut -d' ' -f1)" > pub/version.txt; cat pub/version.txt
+          gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "指キーボード" --notes "指キーボードの配布欄。更新アプリがここを見ます。"
+          gh release upload yubi pub/yubi-updater.apk pub/yubi-keyboard.apk --clobber
+          gh release upload yubi pub/version.txt --clobber
