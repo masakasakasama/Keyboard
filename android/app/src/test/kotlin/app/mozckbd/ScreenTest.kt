@@ -315,7 +315,7 @@ class ScreenTest {
             val until = System.currentTimeMillis() + 60000; while (!English.ready && System.currentTimeMillis() < until) { Thread.sleep(100); idle() }; assertTrue("ドイツ語の準備", English.ready)
             lay(); assertEquals("地球の高さは同じ", low, kb.center("abc").second, 1f); assertTrue("QWERTZ", kb.center("z").second < kb.center("y").second); for (c in "äöüß") kb.center(c.toString()); shot("34_german")
             for (c in "ich") tap(c.toString()); tap("space"); for (c in "gehe") tap(c.toString()); tap("space"); for (c in "nach") tap(c.toString()); tap("space"); for (c in "hause") tap(c.toString()); shot("34_german_word"); tap("space"); assertEquals("Ich gehe nach Hause ", text)
-            for (c in "für") tap(c.toString()); tap("space"); for (c in "bzw") tap(c.toString()); tap("."); tap("space"); assertEquals("略語の後は小文字", 0, kb.shift); shot("34_german_next")
+            for (c in "für") tap(c.toString()); tap("space"); for (c in "bzw") tap(c.toString()); tap("sym"); tap("."); tap("space"); assertEquals("Ich gehe nach Hause für bzw. ", text); assertEquals(Layout.ENGLISH, kb.layout); assertEquals("略語の後は小文字", 0, kb.shift); shot("34_german_next")
             tap("abc"); assertEquals("短く押すと日本語", Layout.KANA, kb.layout); tap("abc"); assertTrue("最後に使った英字に戻る", kb.german && kb.layout == Layout.ENGLISH)
             tap("sym"); long("lang", 1, false); assertEquals(Layout.ENGLISH, kb.layout); assertFalse(kb.german); assertFalse(Prefs(s).german); lay(); assertTrue("QWERTY", kb.center("y").second < kb.center("z").second); shot("34_english_again")
             open(plain); for (c in "teh") tap(c.toString()); tap("space"); assertEquals("The ", text)
