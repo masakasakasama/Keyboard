@@ -207,7 +207,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (out != w) metric(EnglishInputEvent.FIX)
         editingExisting = false; choices = emptyList()
         word = ""; pos.clear(); auto = ""; cands = emptyList()
-        ed.commit(out + tail)
+        ed.commit(out + tail); if (tail == " ") oneSpace()
         fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
         if (out == w && !apos && !doubt && !wasEditing) remember(w, 1)
         back = ""
@@ -333,6 +333,9 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         cands = follow(); if (cands.isNotEmpty()) onChange()
     }
 
+    /** 文の途中に戻って打ったとき、後ろに元からあった空白と二重にしない */
+    private fun oneSpace() { if (ed.after(1) == " ") ed.deleteAfter(" ") }
+
     fun space() {
         contextAccepted(); gap = false
         if (active) { commitWord(auto, " "); spaced = true }
@@ -361,11 +364,13 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             val suffix = TOKEN_AT_START.find(ed.after(80))?.value.orEmpty()
             if (suffix.isNotEmpty() && !ed.deleteAfter(suffix)) return
         }
-        val tail = if (replacing && ed.after(1).isNotEmpty()) "" else " "
+        val next = ed.after(1)   // 後ろに空白があれば、足した空白と合わせて1つにする。, や . の前には足さない
+        val tail = if (next.isNotEmpty() && next != " " && next != "\n" && (replacing || next in PUNCT)) "" else " "
         if (!active && !autoSpace && ed.before(1).lastOrNull()?.isLetterOrDigit() == true) ed.commit(" ")
         word = ""; pos.clear(); auto = ""; fixed = null
         editingExisting = false; choices = emptyList()
-        ed.commit(w + tail); if (old.isNotEmpty()) metric(EnglishInputEvent.WORD); onCommit()
+        ed.commit(w + tail); if (tail == " ") oneSpace()
+        if (old.isNotEmpty()) metric(EnglishInputEvent.WORD); onCommit()
         correctionNotice = if (old.isNotEmpty() && old != w) "$old → $w" else null
         if (!replacing) reconsider(w, tail) else recents.clear()
         if (own) remember(w, if (apos || doubt) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える

@@ -284,6 +284,17 @@ class ScreenTest {
             val y = b.height - 20f; fun be(a: Int) = MotionEvent.obtain(0, 0, a, 20f, y, 0).let { b.dispatchTouchEvent(it) }
             be(MotionEvent.ACTION_DOWN); b.show(listOf("候補C", "候補A"), "-", false); assertEquals("押している間は変えない", "候補A", cells()[0].text.toString()); be(MotionEvent.ACTION_UP); idle(); assertEquals("見えていた字が入る", listOf(1), picked); assertEquals("候補C", cells()[0].text.toString())
         }
+        part("途中に戻って打つ英語") {
+            Prefs(s).english = true
+            for (way in listOf("空白", "候補")) {
+                open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+                s.field.setText("I like  today".replace("  ", " ")); s.field.setSelection(6); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+                if (way == "空白") tap("space") else s.field.apply { setText("I like  today"); setSelection(7); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600)) }
+                tap("i"); tap("t"); if (way == "空白") tap("space") else all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().first { it.text == "“it”" }.performClick(); idle()
+                assertEquals("空白は1つ $way", "I like it today", text); assertEquals(10, s.field.selectionEnd)
+            }
+            Prefs(s).english = false
+        }
         part("英語の後の日本語") {
             fun eng(w: String) { Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); for (x in w) tap(if (x == ' ') "space" else x.toString()) }
             Prefs(s).qwertyJa = false; eng("hello "); val h = text; assertTrue(h, h.endsWith(" ")); tap("abc"); kana("は"); assertEquals("空白を詰める", h.trimEnd() + "は", text); tap("enter")

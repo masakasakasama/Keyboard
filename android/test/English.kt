@@ -2,7 +2,9 @@ package app.mozckbd
 // 英語の操作を、本物のエンジンにつないで確かめる: English <lib.so> <en.lm>
 import java.io.File
 class EnEditor : Editor {
-    val text = StringBuilder(); var comp = ""
+    val text = StringBuilder(); var comp = ""; var post = ""   // post: カーソルより後ろ
+    override fun after(n: Int) = post.take(n)
+    override fun deleteAfter(expected: String): Boolean { if (!post.startsWith(expected)) return false; post = post.drop(expected.length); return true }
     override fun commit(text: String) { this.text.append(text); comp = "" }
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString() }
     override fun before(n: Int) = text.takeLast(n).toString()
@@ -56,6 +58,16 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     for ((k, w) in listOf("howareyou " to "how are you ", "whatareyoudoing " to "what are you doing ", "iwanttogohome " to "I want to go home ", "idontknow " to "I don't know ", "imonmyway " to "I'm on my way ", "wheredoyouwanttoeat " to "where do you want to eat ", "ihavetogotoworktomorrowmorning " to "I have to go to work tomorrow morning ", "seeyoutomorow " to "see you tomorrow ", "howareyou?" to "how are you?", "how'are you " to "how are you ", "see'you later " to "see you later ")) t("続けて打つ", k, w)
     undo("howareyou ", "howareyou "); st.enWords = ""
     for (k in listOf("arigatou", "sumimasen", "otsukaresama", "masakasakasama", "shibuyaeki", "hahahaha", "sooooo", "entschuldigung", "krankenhaus", "hometown", "somewhere", "notebook")) t("分けない", "$k ", "$k "); t("分けない", "supabase ", "Supabase ")
+    // 文の途中に戻って打つ。後ろに元からある空白と二重にしない
+    fun mid(n: String, b: String, a: String, want: String, f: () -> Unit) { e.text.clear(); c.reset(); e.text.append(b); e.post = a; f(); val got = e.text.toString() + e.comp + "|" + e.post; check("途中 $n", got, got == want); e.post = ""; c.reset() }
+    mid("空白", "I like ", " today", "I like it |today") { type("it ") }
+    mid("自動で直す", "I like ", " today", "I like the |today") { type("teh ") }
+    mid("候補", "I like ", " today", "I like it |today") { type("it"); c.pick(0) }
+    mid("続きの候補", "thank", " today", "thank you |today") { c.space(); c.pick(c.labels.indexOf("you")) }
+    mid("打ち直し", "I lik", " today", "I like |today") { type("e"); c.pick(c.labels.indexOf("“like”")) }
+    mid("続けて2語", "I ", " today", "I like it |today") { type("like it ") }
+    mid("後ろが字", "I ", "today", "I like |today") { type("like ") }
+    mid("後ろが句読点", "I ", ".", "I like|.") { type("like"); c.pick(0) }
     // 次の語は後から考える。その前に続きを打ったら、古い答えは捨てる
     run { val q = ArrayList<() -> Unit>(); c.defer = { q += it }; e.text.clear(); c.reset(); type("thank "); check("空白が先に出る", e.text, e.text.toString() == "thank " && c.waiting && c.labels.isEmpty()); q.removeAt(0)(); check("後から候補", c.labels, "you" in c.labels && !c.waiting)
         c.reset(); e.text.clear(); q.clear(); type("thank "); type("y"); val l = c.labels; q.forEach { it() }; check("古い答えは捨てる", c.labels, c.labels == l && !c.waiting); q.clear(); type("ou "); c.moved(); q.forEach { it() }; check("動かしたら捨てる", c.labels, c.labels.isEmpty()); c.defer = { it() } }
