@@ -87,6 +87,8 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var quiet: Boolean get() = sp.getBoolean("quiet", false); set(v) { sp.edit().putBoolean("quiet", v).apply(); if (!v) { lastShot = System.currentTimeMillis() / 1000 ; lastClip = System.currentTimeMillis() } }
     /** コピーしたものの履歴を残す / スクリーンショットも拾う（写真を見る許可が要る） / 最後に拾った時刻（秒） */
     var clips: Boolean get() = sp.getBoolean("clips", true); set(v) = sp.edit().putBoolean("clips", v).apply()
+    /** 通常の画面でコピーしたと確かめられたものだけを残す（セキュアフォルダのものを混ぜない） */
+    var mainOnly: Boolean get() = sp.getBoolean("mainOnly", true); set(v) = sp.edit().putBoolean("mainOnly", v).apply()
     var shots: Boolean get() = sp.getBoolean("shots", false); set(v) = sp.edit().putBoolean("shots", v).apply()
     /** 最後に履歴へ入れたコピーの時刻 */
     var lastClip: Long get() = sp.getLong("lastClip", 0); set(v) = sp.edit().putLong("lastClip", v).apply()

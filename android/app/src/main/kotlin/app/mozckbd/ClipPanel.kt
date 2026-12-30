@@ -37,6 +37,9 @@ class ClipPanel(c: Context, private val clips: Clips, private val paste: (Clips.
         })
         // 記録が止まっている理由と、その場で直すボタン
         if (clips.secret) box.addView(notice("シークレット中なので、コピーもスクショも記録していません。", "終了する") { secretOff(); fill() })
+        else if (clips.unsure) box.addView(notice("セキュアフォルダのものを混ぜないため、記録を止めています。「使用状況へのアクセス」でFudeをオンにしてください。", "許可する") {
+            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        })
         else if (!clips.shotsOn) box.addView(notice("スクショはまだ記録していません。", "オンにする") { shotsOn() })
         clips.problem?.let { box.addView(notice(it, "写真を許可") { shotsOn() }) }
         if (clips.items.isEmpty()) box.addView(label("まだ何もありません。文字や画像をコピーすると、ここに残ります。", 14f))

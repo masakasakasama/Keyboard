@@ -328,6 +328,16 @@ class ScreenTest {
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
         val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)
         fun waitFor(f: () -> Boolean) { val t = System.currentTimeMillis() + 10000; while (!f() && System.currentTimeMillis() < t) { Thread.sleep(20); idle() }; assertTrue(f()) }
+        // セキュアフォルダのものを混ぜない：許可がない・通常の画面が前にない間は、残さない
+        fun copyText(t: String) = cm.setPrimaryClip(android.content.ClipData.newPlainText("", t))
+        val ops = shadowOf(s.getSystemService(android.app.AppOpsManager::class.java)); val usage = shadowOf(s.getSystemService(android.app.usage.UsageStatsManager::class.java))
+        fun usageMode(m: Int) = ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), s.packageName, m)
+        fun front(type: Int) = usage.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(System.currentTimeMillis()).setEventType(type).setPackage("com.example").setClass("Main").build())
+        usageMode(android.app.AppOpsManager.MODE_IGNORED); open(plain); copyText("kyoka-nashi"); Thread.sleep(300); idle(); assertTrue(clips.unsure); assertEquals(0, clips.items.size)
+        all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); shot("12_unsure"); all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle()
+        usageMode(android.app.AppOpsManager.MODE_ALLOWED); assertFalse(clips.unsure); copyText("secure-folder"); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
+        front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); Thread.sleep(20)
+        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://150@media/external/images/media/3")))); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
         open(plain); cm.setPrimaryClip(android.content.ClipData.newPlainText("", "東京都千代田区1-1")); waitFor { clips.items.size == 1 }
         val pic = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7799CC.toInt()) }; val png = java.io.ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val pu = android.net.Uri.parse("content://media/external/images/media/7"); shadowOf(s.contentResolver).registerInputStream(pu, png.inputStream())

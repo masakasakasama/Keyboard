@@ -51,6 +51,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         prefs = Prefs(this)
         clips = Clips.get(this)
         habits = Habits(File(filesDir, "habits.tsv"))
+        clips.typingElsewhere = { isInputViewShown && currentInputBinding?.let { MainSide.user(it.uid) != MainSide.user(android.os.Process.myUid()) } == true }
         clips.onChange = { panel?.fill(); render() }
         comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
         en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.usual = ::usual; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }

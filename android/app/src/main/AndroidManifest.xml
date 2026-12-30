@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 通信の権限（INTERNET）は、意図して入れていない -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- 設定で「スクリーンショットも履歴に入れる」をオンにしたときだけ、許可を求める -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- コピーが通常の画面で行われたかを確かめる。セキュアフォルダのものを履歴に残さないため -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- 翻訳の追加アプリを使えるのは、同じ署名のこのアプリだけ -->
     <permission android:name="app.mozckbd.permission.TRANSLATE" android:protectionLevel="signature" />
     <uses-permission android:name="app.mozckbd.permission.TRANSLATE" />

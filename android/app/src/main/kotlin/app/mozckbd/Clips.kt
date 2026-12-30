@@ -41,7 +41,13 @@ class Clips private constructor(private val c: Context) {
     @Volatile var items: List<Item> = read(); private set
     var onChange: (() -> Unit)? = null
 
-    init { cm.addPrimaryClipChangedListener { if (prefs.clips && !prefs.quiet) grab() } }
+    /** いま打っている欄が、ほかの利用者の側（セキュアフォルダなど）のアプリか */
+    var typingElsewhere: () -> Boolean = { false }
+    /** 通常の画面かどうかを確かめる許可がなくて、記録を止めている */
+    val unsure get() = prefs.clips && prefs.mainOnly && !MainSide.allowed(c)
+    private fun mine(from: Long, to: Long) = !prefs.mainOnly || MainSide.during(c, from, to)
+
+    init { cm.addPrimaryClipChangedListener { if (prefs.clips && !prefs.quiet) grab(prefs.mainOnly && typingElsewhere()) } }
 
     fun file(i: Item) = File(dir, i.id)
     fun uri(i: Item): Uri = Uri.parse("content://$AUTHORITY/${i.id}")
@@ -50,17 +56,21 @@ class Clips private constructor(private val c: Context) {
     fun catchUp() { if (prefs.clips && !prefs.quiet) { val t = try { cm.primaryClipDescription?.timestamp ?: 0L } catch (e: Exception) { 0L }; if (t > prefs.lastClip) grab() } }
 
     /** 今クリップボードにあるものを履歴に入れる */
-    private fun grab() {
+    private fun grab(elsewhere: Boolean = false) {
         val clip = try { cm.primaryClip } catch (e: Exception) { null } ?: return
         prefs.lastClip = maxOf(prefs.lastClip, clip.description.timestamp); problem = null
         // パスワード管理アプリなどが「見せないで」と印を付けたものは残さない
         if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+        if (elsewhere) return
+        val at = clip.description.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis()
         val all = List(clip.itemCount) { clip.getItemAt(it) }
         val images = all.mapNotNull { it.uri ?: it.intent?.data }.filter { it.scheme == "content" || it.scheme == "file" || it.scheme == "android.resource" }
         if (images.any { it.authority == AUTHORITY }) return
+        if (prefs.mainOnly && all.any { i -> (i.uri ?: i.intent?.data)?.let(MainSide::foreign) == true }) return
         if (images.isNotEmpty()) {
             val named = (0 until clip.description.mimeTypeCount).map { clip.description.getMimeType(it) }
             worker.execute {
+                if (!mine(at, at)) return@execute
                 var got = false; var why: String? = null
                 // 種類が書かれていなくても、中身を見て画像なら入れる
                 for (u in images.take(10).reversed()) try {
@@ -69,18 +79,18 @@ class Clips private constructor(private val c: Context) {
                 val looksImage = named.any { it.startsWith("image/") } || images.any { u -> try { c.contentResolver.getType(u)?.startsWith("image/") == true } catch (e: Exception) { false } }
                 problem = if (got || !looksImage) null else "コピーした画像を読めませんでした（${why ?: "中身なし"}）。"
                 main.post { onChange?.invoke() }
-                if (!got) all.firstOrNull()?.text?.let(::text)
+                if (!got) all.firstOrNull()?.text?.let { text(it, at) }
             }
             return
         }
-        all.firstOrNull()?.let { it.text ?: it.htmlText?.let { h -> android.text.Html.fromHtml(h, 0) } }?.let(::text)
+        all.firstOrNull()?.let { it.text ?: it.htmlText?.let { h -> android.text.Html.fromHtml(h, 0) } }?.let { text(it, at) }
     }
     /** 画像を読めなかったときの理由。一覧に出す */
     @Volatile var problem: String? = null; private set
 
-    private fun text(s: CharSequence) {
+    private fun text(s: CharSequence, at: Long) {
         val t = s.toString()
-        if (t.isNotBlank() && t.length <= 100_000) worker.execute { add(Item("t" + hash(t.toByteArray()), t, null, System.currentTimeMillis())) }
+        if (t.isNotBlank() && t.length <= 100_000) worker.execute { if (mine(at, at)) add(Item("t" + hash(t.toByteArray()), t, null, System.currentTimeMillis())) }
     }
 
     private fun hash(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).take(12).joinToString("") { "%02x".format(it) }
@@ -137,7 +147,7 @@ class Clips private constructor(private val c: Context) {
     }
 
     /** 許可されているときだけ、新しいスクリーンショットを履歴に入れる */
-    fun scan() { if (prefs.clips && prefs.shots && !prefs.quiet && allowed(c)) { watch(); worker.execute { try { shots() } catch (e: Exception) { problem = "スクショを読めませんでした（${e.javaClass.simpleName}）。"; main.post { onChange?.invoke() } } } } }
+    fun scan() { if (prefs.clips && prefs.shots && !prefs.quiet && !unsure && allowed(c)) { watch(); worker.execute { try { shots() } catch (e: Exception) { problem = "スクショを読めませんでした（${e.javaClass.simpleName}）。"; main.post { onChange?.invoke() } } } } }
     private fun shots() {
         val from = prefs.lastShot
         c.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.MIME_TYPE),
@@ -146,7 +156,8 @@ class Clips private constructor(private val c: Context) {
             var n = 0
             while (q.moveToNext() && n++ < 10) {
                 val at = q.getLong(1)
-                c.contentResolver.openInputStream(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, q.getLong(0)))?.use { image(it, at * 1000) }
+                // 記録の時刻は秒までで、撮ってから少し遅れるので、前後も含めて確かめる
+                if (mine(at * 1000 - 3000, at * 1000 + 999)) c.contentResolver.openInputStream(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, q.getLong(0)))?.use { image(it, at * 1000) }
                 if (at > prefs.lastShot) prefs.lastShot = at
             }
         }

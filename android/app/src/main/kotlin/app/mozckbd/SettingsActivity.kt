@@ -215,6 +215,10 @@ class SettingsActivity : Activity() {
                 prefs.shots = on
                 if (on) { prefs.lastShot = maxOf(prefs.lastShot, System.currentTimeMillis() / 1000 - 86400); if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
             }
+            sw("セキュアフォルダのものを残さない", prefs.mainOnly, "通常の画面でコピー・撮影したと確かめられたものだけを残します。「使用状況へのアクセス」の許可が要り、許可がない間は何も残しません。") { on ->
+                prefs.mainOnly = on
+                if (on && !MainSide.allowed(this)) startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
             sw("コピーした文の言葉を候補に出す", prefs.copyWords, "コピーしてから10分間、打ち始めが合えば出します。") { prefs.copyWords = it }
             btn("コピーの履歴を全部消す") { ask("コピーの履歴を全部消しますか？") { Clips.get(this).clear() } }
         }
