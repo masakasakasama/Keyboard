@@ -333,6 +333,9 @@ class ScreenTest {
             long("abc", -1, false); assertTrue(kb.menuOpen); val (kx, ky) = kb.center("p"); ev(MotionEvent.ACTION_DOWN, kx, ky); ev(MotionEvent.ACTION_UP, kx, ky); assertFalse("外を押すと閉じる", kb.menuOpen); assertEquals("The ", text)
             long("abc", 0, false); assertEquals(Layout.KANA, kb.layout); tap("abc", 0f, -90f); assertTrue("上へのフリックは記号のまま", kb.layout.sym); open(plain)
         }
+        part("名前と略語の大文字") {
+            Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); for (x in "psm") tap(x.toString()); idle(); shot("43_caps"); tap("space"); for (x in "whatsapp") tap(x.toString()); tap("space"); assertTrue(text, text.endsWith("PSM WhatsApp ")); Prefs(s).english = false
+        }
         part("前後の言葉で同音語を選ぶ") {
             open(plain); kana("おれにあうき"); tap("や", dy = -90f); tap("゛"); kana("うし"); tap("゛"); tap("わ", dy = -90f); kana("ある"); assertEquals("おれにあうきゅうじんある", text); idle(); shot("41_homophone"); tap("space"); tap("enter"); assertEquals("俺に合う求人ある", text)
             open(plain); kana("あつくてのめない"); assertEquals("あつくてのめない", text); idle(); shot("42_stem"); tap("space"); tap("enter"); assertEquals("熱くて飲めない", text)

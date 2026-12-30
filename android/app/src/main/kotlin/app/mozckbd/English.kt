@@ -185,7 +185,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val own = users()
         val low = word.lowercase()
         val caps = word.length > 1 && word.all { it.isUpperCase() }
-        fun fit(s: String) = if (caps) s.uppercase() else if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
+        fun fit(s: String) = if (caps) s.uppercase() else Brands.name(s) ?: if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
         apos = o != null && o.auto.lowercase().let { it.replace("'", "") == low.replace("'", "") && (it != low || it == "i" || it.startsWith("i'")) }
         val slang = !de && low in COLLOQUIAL
         doubt = o != null && o.auto.isNotEmpty() && !slang
@@ -193,10 +193,13 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         // ' を補うだけの直しは、わざわざ元に戻した語でないかぎり行う
         val mineAlready = own.any { it.key.lowercase() == low && (it.value >= KEEP || !apos && !doubt) }
         auto = if (o == null || slang || editingExisting || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready || again()) "" else o.auto
+        // WhatsApp のように、書き方の決まった名前。わざわざ元に戻した語は直さない
+        val brand = Brands.name(low)
+        if (brand != null) auto = if (brand == word || caps || editingExisting || !prefs.enFix || noFix || light || again() || own.any { it.key.equals(word, true) && it.value >= KEEP }) "" else brand
         val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
         val seen = o?.cands ?: emptyList()
         val joined = if (o == null || o.known || seen.any { it.lowercase().startsWith(low) }) null else join(low)
-        if (!slang && !editingExisting && joined != null && ' ' !in auto && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && !again() && joined.second) auto = fit(joined.first)
+        if (brand == null && !slang && !editingExisting && joined != null && ' ' !in auto && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && !again() && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
         val short = if (de) emptyList() else if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
         val lone = word.length == 1 && low != "i"   // 1字目では、空白を押したときの直し（s → a）を候補に目立たせない
@@ -204,7 +207,14 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         // 本人が前にも続けて書いた言葉を、打ったままの語と自動の直しのすぐ後へ
         val u = if (InputLevels.ownFirst(ahead) && low.isNotEmpty()) usual(before).map { it.trim().substringBefore(' ').trimEnd('.', ',', '!', '?') }.filter { it.length > word.length && it.lowercase().startsWith(low) }.map(::fit).distinct().take(2) else emptyList()
         val head = if (auto.isEmpty() || lone) 1 else 2
-        cands = (base.take(head) + u + base.drop(head)).distinct().take(InputLevels.english(ahead)).let { mix(it, emoji(low), 3) }
+        // 名前の候補（途中まで打ったもの、line → LINE のように普通の語でもあるもの）
+        val names = if (caps || low.length < 2) emptyList() else listOfNotNull(Brands.maybe(low)) + (if (low.length > 2) Brands.starting(low).take(2) else emptyList())
+        // 全部大文字（psm → PSM）。前に選んだものと、ほかに続きの無い略語らしい綴りは打ったままのすぐ後ろ、それ以外は最後
+        val big = word.uppercase().takeIf { word.length > 1 && it != word && '\'' !in word && it.none { c -> c.isLowerCase() } }
+        val bigFirst = big != null && auto.isEmpty() && (big in own || names.isEmpty() && base.none { it.length > word.length && it.lowercase().startsWith(low) }.let { alone -> val abbr = low.length >= 3 && low.none { c -> c in "aeiouyäöü" }; if (o?.known == true) abbr else alone && low.length <= 6 })
+        val max = InputLevels.english(ahead)
+        val line = (base.take(head) + listOfNotNull(big.takeIf { bigFirst }) + names + u + base.drop(head)).distinct()
+        cands = (if (big == null || line.indexOf(big) in 0 until max) line.take(max) else line.take(max - 1) + big).let { mix(it, emoji(low), 3) }
         onChange()
     }
 
@@ -226,13 +236,14 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val w = word; var out = fix.ifEmpty { w }; val options = choices; val left = before
         val wasEditing = editingExisting
         val stay = again(); if (stay) { out = w; remember(w, KEEP) }   // 消して打ち直した＝直してほしくない
-        tried = if (out != w && (de || !out.equals(w, true))) Triple(left, w, false) else null; picked = false
+        val named = Brands.name(w) == out
+        tried = if (out != w && (de || named || !out.equals(w, true))) Triple(left, w, false) else null; picked = false
         contextAccepted(); metric(EnglishInputEvent.WORD)
         if (out != w) metric(EnglishInputEvent.FIX)
         editingExisting = false; choices = emptyList()
         word = ""; pos.clear(); auto = ""; cands = emptyList()
         ed.commit(out + tail); if (tail == " ") oneSpace()
-        fixed = if (if (de) out != w else !out.equals(w, true)) w to out + tail else null  // 英語で大文字にしただけのときは、戻す対象にしない
+        fixed = if (if (de || named) out != w else !out.equals(w, true)) w to out + tail else null  // 英語で大文字にしただけのときは、戻す対象にしない
         if (out == w && !apos && !doubt && !wasEditing) remember(w, 1)
         back = ""
         correctionNotice = if (out != w) "$w → $out" else null
@@ -348,7 +359,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 次に来やすい語。文は作らない */
     private fun follow(): List<String> {
         val b = ed.before(80); if (ahead == 0 || b.isBlank()) return emptyList()   // 何も書いていない欄では出さない
-        val result = ((if (InputLevels.own(ahead)) own(b) else emptyList()) + English.next(b)).distinct().let { mix(it, emoji(b.trimEnd().takeLastWhile { c -> c.isLetter() }), 2) }
+        val result = ((if (InputLevels.own(ahead)) own(b) else emptyList()) + English.next(b)).map { Brands.name(it) ?: it }.distinct().let { mix(it, emoji(b.trimEnd().takeLastWhile { c -> c.isLetter() }), 2) }
         return if (ahead == 1) result.take(3) else result
     }
     /** 何も打っていないときに、続きを出す */
@@ -402,6 +413,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val changed = if (!replacing) reconsider(w, tail) else { recents.clear(); false }
         // 候補を選んで変わった語も、日本語と同じように ↩ で戻せる
         if (!changed && old.isNotEmpty() && !w.equals(old + rest, true)) { fixed = old + rest to w + tail; picked = true; correctionNotice = null }
+        if (old.length > 1 && w != old && w == old.uppercase()) remember(w, 2)   // 選んだ大文字の形は、次から前に出す
         if (own) remember(w, if (apos || doubt) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
         autoSpace = tail.isNotEmpty(); spaced = false; cands = emptyList(); think()
     }
@@ -485,4 +497,28 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         // 英単語や数字のすぐ後の , ? !。example.com/a?b や a@b, のような続きは対象にしない
         private val GAP = Regex("(^|\\s)[\"'(“]*[\\p{L}\\p{N}'’-]+[\"')”]*[,?!]+$")
         private const val KEEP = 100; private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
+}
+
+/** 大文字の付け方が決まっているサービス・製品の名前 */
+object Brands {
+    // 普通の語と重ならないもの。空白で自動的にこの形へ直す
+    private val SURE = ("WhatsApp YouTube YouTuber Facebook Instagram TikTok Twitter LinkedIn Snapchat Pinterest Reddit Tumblr Telegram WeChat KakaoTalk Viber Spotify Netflix Hulu Crunchyroll SoundCloud Shazam " +
+        "Google Gmail Microsoft OneDrive OneNote SharePoint PowerPoint Dropbox iCloud iPhone iPad iPod iMac iOS iPadOS macOS MacBook AirPods AirPod AirTag AirDrop FaceTime iMessage CarPlay HomePod AppleCare " +
+        "ChatGPT OpenAI DeepSeek GitHub GitLab Bitbucket JavaScript TypeScript PostgreSQL MySQL SQLite MongoDB GraphQL Kubernetes PyTorch TensorFlow NumPy Vercel Netlify Supabase Cloudflare WordPress Shopify HubSpot Salesforce ServiceNow Zendesk Atlassian Jira Trello Figma Canva Photoshop " +
+        "PayPal PayPay eBay AliExpress AliPay Rakuten Mercari IKEA Walmart Airbnb TripAdvisor Expedia UberEats DoorDash Duolingo Grammarly Evernote Coursera Udemy Wikipedia Zoho LibreOffice OpenOffice VMware NVIDIA AMD Samsung Huawei Xiaomi OnePlus Nintendo PlayStation Xbox GeForce DuckDuckGo Firefox BitTorrent VirtualBox QuickTime LastPass NordVPN DeepL FedEx BMW HSBC SoftBank DoCoMo " +
+        // 略語。別の語（url → Ural、vpn → von）に直されるのも防ぐ
+        "PDF SQL HTML CSS URL USB FAQ PMP PSM PSPO CSV XML JSON HTTP HTTPS VPN DNS CPU GPU LLM SDK NFC GPS ATM PhD KPI ROI CEO CFO CTO SaaS DevOps LTE SSD HDD PNG JPG JPEG CRM ERP AWS GCP HBO API APK OCR OKR MVP SLA NDA UX UI QA IoT RPA DHL GDP GDPR IELTS TOEIC TOEFL JLPT MBA SSO OTP PC DVD HDMI").split(' ')
+        .associateBy { it.lowercase() }
+    // 普通の語でもあるもの。候補に出すだけで、勝手には直さない
+    private val MAYBE = "LINE Slack Zoom Teams Discord Notion Signal Messenger Threads Steam Twitch Apple Amazon Meta Windows Android Chrome Safari Edge Bing Outlook Word Excel Access Claude Gemini Copilot Grok Perplexity Python Java Rust Swift Docker Linear Asana Miro Stripe Square Visa Suica Switch Oracle Intel Target Uber Tinder Bumble Lyft Bolt Wise Revolut Substack Medium Quora Yelp Pages Numbers Keynote Siri Alexa Galaxy Pixel Kindle Prime Ring Tesla Adobe".split(' ').associateBy { it.lowercase() }
+    private val ALL = SURE.values.toList()
+    /** iphones・whatsapp's も含む */
+    fun name(w: String): String? {
+        val l = w.lowercase(); SURE[l]?.let { return it }
+        for (t in TAILS) if (l.endsWith(t)) SURE[l.dropLast(t.length)]?.let { return it + t }
+        return null
+    }
+    private val TAILS = listOf("'s", "s")
+    fun maybe(w: String) = MAYBE[w.lowercase()]
+    fun starting(low: String) = ALL.filter { it.length > low.length && it.lowercase().startsWith(low) }
 }

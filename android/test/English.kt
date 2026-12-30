@@ -7,7 +7,7 @@ object GermanTest { fun run(st: Mem, check: (String, Any?, Boolean) -> Unit) {
     fun type(s: String) = s.forEach { ch -> if (ch == ' ') c.space() else if (ch == '<') { if (!c.backspace()) { e.delete(1); c.afterDeletion() } } else English.centers(ch.toString())[0].let { c.input(ch.toString(), it.first, it.second) } }
     fun t(name: String, keys: String, want: String) { e.text.clear(); c.reset(); type(keys); val got = e.text.toString() + e.comp; check("独 $name [$keys]", got, got == want) }
     t("名詞は大文字", "Ich gehe nach hause ", "Ich gehe nach Hause "); t("動詞は小文字", "Wir gehen heute schwimmen ", "Wir gehen heute schwimmen ")
-    t("点の省略", "Das ist fur dich ", "Das ist für dich "); t("ae oe ue", "Ich moechte das fuer dich ", "Ich möchte das für dich "); t("ß", "Er heisst Peter und ich weiss es ", "Er heißt Peter und ich weiß es ")
+    t("uber は über", "Das Bild ist uber dem Tisch ", "Das Bild ist über dem Tisch "); t("サービス名", "Ich habe whatsapp ", "Ich habe WhatsApp "); t("点の省略", "Das ist fur dich ", "Das ist für dich "); t("ae oe ue", "Ich moechte das fuer dich ", "Ich möchte das für dich "); t("ß", "Er heisst Peter und ich weiss es ", "Er heißt Peter und ich weiß es ")
     t("打ち間違い", "Das ist nciht gut ", "Das ist nicht gut "); t("正しい文は触らない", "Können wir morgen über die neue Straße sprechen? Schöne Grüße ", "Können wir morgen über die neue Straße sprechen? Schöne Grüße ")
     t("複合語は残す", "Der Haustürschlüssel ", "Der Haustürschlüssel "); t("複合語も大文字", "Der haustürschlüssel ", "Der Haustürschlüssel "); t("英語の直しをしない", "Im Haus hell und kalt ", "Im Haus hell und kalt ")
     t("前の語で大文字", "Vielen dank ", "Vielen Dank "); t("後ろが動詞", "Ich will essen ", "Ich will essen "); t("名前は残す", "Ich bin Kawamura ", "Ich bin Kawamura ")
@@ -65,6 +65,18 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     c.plain = true; t("候補なしの欄", "teh dont", "teh dont"); check("候補なし", c.labels, c.labels.isEmpty()); c.plain = false
     st.enFix = false; t("自動修正オフ", "teh ", "teh "); st.enFix = true
     t("語の途中に足す", "hello <s ", "hellos ")
+    // 大文字の候補と、サービス名
+    st.enWords = ""
+    fun cs(k: String): List<String> { e.text.clear(); c.reset(); type(k); return c.labels }
+    for (k in listOf("Psm", "psm", "pmp", "sql", "pdf", "qwx")) cs(k).let { check("大文字の候補 $k", it, it[1] == k.uppercase()) }
+    cs("important").let { check("普通の語は最後", it, it.last() == "IMPORTANT") }; cs("tomor").let { check("途中の語も最後", it, "TOMOR" !in it.take(4)) }; cs("teh").let { check("直しの方が先", it, it[1] == "the") }
+    e.text.clear(); c.reset(); type("sla"); c.pick(c.labels.indexOf("SLA")); check("大文字を選ぶ", e.text, e.text.toString() == "SLA ")
+    t("知らない略語は勝手に変えない", "Qwx ", "Qwx "); t("略語", "the pdf url and vpn for my pmp ", "the PDF URL and VPN for my PMP "); st.enWords = ""
+    t("サービス名", "whatsapp ", "WhatsApp "); t("サービス名", "Whatsapp and youtube on my iphone, linkedin.", "WhatsApp and YouTube on my iPhone, LinkedIn."); t("文の始め", "Iphone ", "iPhone "); t("複数", "two iphones ", "two iPhones "); t("全部大文字はそのまま", "WHATSAPP ", "WHATSAPP ")
+    t("普通の語は触らない", "the line is on the apple in my windows ", "the line is on the apple in my windows "); cs("line").let { check("普通の語でもある名前は候補", it, "LINE" in it.take(3)) }
+    cs("whats").let { check("途中から名前", it, "WhatsApp" in it.take(4)) }; cs("Ipho").let { check("途中から名前", it, "iPhone" in it.take(3)) }
+    st.enWords = "Whatsapp\t5"; t("前に覚えた綴りより名前", "Whatsapp ", "WhatsApp "); st.enWords = ""
+    undo("whatsapp ", "whatsapp "); t("戻した名前は直さない", "whatsapp ", "whatsapp "); st.enWords = ""
     // ' の付く形
     for ((k, w) in listOf("i" to "I'm", "im" to "I'm", "you" to "you're", "do" to "don't", "we" to "we're", "tha" to "that's", "ca" to "can't", "they" to "they're", "she" to "she's")) { e.text.clear(); c.reset(); type(k); check("' の付く形を早めに出す $k", c.labels, w in c.labels.take(6)) }
     t("i'm", "i'm late ", "I'm late "); t("続けて打つ", "implanning ", "I'm planning "); t("続けて打つ", "yesterday idont ", "yesterday I don't "); t("続けて打つ", "dontworry ", "don't worry ")
