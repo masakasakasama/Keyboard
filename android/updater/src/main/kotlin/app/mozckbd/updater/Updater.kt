@@ -49,7 +49,7 @@ object Updater {
         val f = File(c.cacheDir, "part-${l.sha256.take(16)}.apk")
         c.cacheDir.listFiles { x -> x.name.endsWith(".apk") && x != f }?.forEach { it.delete() }
         Source.download(l, f, name) { say("$label をダウンロード中 $it%") }
-        try { inspect(c, f, pkg, l.code); say("$label を入れています…"); install(c, f, pkg) } finally { f.delete() }
+        try { inspect(c, f, pkg, l.code); say("$label を入れています…" + if (pkg == c.packageName) "\n終わるとこの画面は閉じます。もう一度開いてください" else ""); install(c, f, pkg) } finally { f.delete() }
     }
 
     /** 中身が正しいキーボードか確かめる。通信の権限が付いたものは入れない */
@@ -102,7 +102,7 @@ class ResultReceiver : BroadcastReceiver() {
         when (val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> if (s != null) { s.say("確認画面で「更新」または「インストール」を押してください"); s.startActivity(@Suppress("DEPRECATION") i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)) }
             else c.packageManager.packageInstaller.let { p -> try { p.abandonSession(i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)) } catch (e: Exception) {} }
-            PackageInstaller.STATUS_SUCCESS -> s?.done("入れました")
+            PackageInstaller.STATUS_SUCCESS -> s?.installed()
             PackageInstaller.STATUS_FAILURE_ABORTED -> s?.done("中止しました")
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> s?.done("今入っている版と合わないため、入れられませんでした（$st）")
             PackageInstaller.STATUS_FAILURE_BLOCKED -> s?.done("端末の設定で止められました。Galaxyの「自動ブロッカー」がオンなら、オフにしてから試してください")

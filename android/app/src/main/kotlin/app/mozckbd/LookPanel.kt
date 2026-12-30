@@ -146,7 +146,7 @@ class LookPanel(c: Context, private val prefs: Prefs, private val host: Host) : 
         when (st) {
             Translator.State.WAIT -> say("初めて使う準備をしています（1回だけ）…")
             Translator.State.ERROR -> { say("訳せませんでした。${if ("空き" in t) t else ""}"); wide("もう一度", "trAgain") { fill() } }
-            Translator.State.MISSING -> { say("翻訳は、大きいので別に入れる形です（約75MB、最初の1回だけ）。更新アプリの「翻訳を追加する」を押してください。"); if (Translator.installed(context, Translator.UPDATER)) wide("更新アプリを開く", "trGet") { host.updater() } }
+            Translator.State.MISSING -> { say(if (Translator.oldUpdater(context)) "翻訳を入れるには、先に更新アプリを新しくします。更新アプリで「今すぐ確認して更新する」を、「最新です」と出るまで押してください。その後に「翻訳を追加する」が出ます。" else "翻訳は、大きいので別に入れる形です（約75MB、最初の1回だけ）。更新アプリの「翻訳を追加する」を押してください。"); if (Translator.installed(context, Translator.UPDATER)) wide("更新アプリを開く", "trGet") { host.updater() } }
             Translator.State.DONE -> { first = t; card(t, "trText", "入力", "trPut", t, 16f); say("機械の訳なので、間違うことがあります。") }
         }
     }

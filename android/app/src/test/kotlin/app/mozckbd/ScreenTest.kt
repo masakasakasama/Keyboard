@@ -229,6 +229,8 @@ class ScreenTest {
         fun pack(p: String) = shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = p; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = p } })
         Translator.offer = false; open(plain); assertTrue(all(root).none { it.tag == "translate" && it.isShown0() }); Translator.offer = true
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("translate"); kana("いぬ"); until("翻訳を追加する"); shot("25_translate_missing"); press("lookClose")
+        shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = Translator.UPDATER; longVersionCode = 2; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = Translator.UPDATER } })
+        open(plain); press("translate"); kana("いぬ"); until("先に更新アプリを"); shot("25_translate_old"); press("lookClose")
         pack(Translator.PKG); val asked = ArrayList<String>(); var fail = false
         val fake = android.os.Messenger(android.os.Handler(Looper.getMainLooper()) { m -> val d = m.data; val to = m.replyTo; asked += d.getString("to") + ":" + d.getString("text")
             to.send(android.os.Message.obtain(null, 1, m.arg1, 0).apply { data = android.os.Bundle().apply { putString("wait", "1") } })
@@ -276,6 +278,9 @@ class ScreenTest {
             open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); tap("a"); tap("."); tap("b"); tap("/"); assertEquals("a.b/", text.lowercase()); shot("29_url")
             // 英語の空白の両側に , と ?。絵文字は上の行
             open(plain); tap("abc"); tap("h"); tap("i"); tap(","); assertEquals("Hi,", text); tap("space"); for (c in "im") tap(c.toString()); tap("space"); for (c in "ok") tap(c.toString()); tap("?"); assertEquals("Hi, I'm OK?", text); hold(",", 0f, "30b"); assertTrue(text, text.endsWith("'")); tap("back"); assertEquals(Layout.ENGLISH, kb.layout); shot("30_english"); press("emojiTop"); assertEquals(View.VISIBLE, all(root).first { it is EmojiPanel }.visibility); (all(root).first { it is EmojiPanel } as EmojiPanel).close(); tap("abc"); assertFalse(all(root).first { it.tag == "emojiTop" }.isShown0())
+            // , ? ! の後は、次の字の前に空白が入る。? の後は大文字
+            open(plain); tap("abc"); for (c in "hello") tap(c.toString()); tap(","); assertEquals("Hello,", text); tap("h"); assertEquals("Hello, h", text); tap("i"); tap("?"); assertEquals(1, kb.shift); shot("31_gap"); tap("a"); assertEquals("Hello, hi? A", text)
+            open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); tap("a"); tap("sym"); tap("?"); if (kb.layout != Layout.ENGLISH) tap("abc"); tap("b"); assertEquals("a?b", text.lowercase()); Prefs(s).english = false
             // シークレットを切り替えたら、開いている貼り付けの一覧の表示も変わる
             lay(); val h1 = root.measuredHeight; press("clip")
             fun note() = texts().any { it.startsWith("シークレット中") }

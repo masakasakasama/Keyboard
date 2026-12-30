@@ -56,6 +56,11 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     for ((k, w) in listOf("howareyou " to "how are you ", "whatareyoudoing " to "what are you doing ", "iwanttogohome " to "I want to go home ", "idontknow " to "I don't know ", "imonmyway " to "I'm on my way ", "wheredoyouwanttoeat " to "where do you want to eat ", "ihavetogotoworktomorrowmorning " to "I have to go to work tomorrow morning ", "seeyoutomorow " to "see you tomorrow ", "howareyou?" to "how are you?", "how'are you " to "how are you ", "see'you later " to "see you later ")) t("続けて打つ", k, w)
     undo("howareyou ", "howareyou "); st.enWords = ""
     for (k in listOf("arigatou", "sumimasen", "otsukaresama", "masakasakasama", "shibuyaeki", "hahahaha", "sooooo", "supabase", "entschuldigung", "krankenhaus", "hometown", "somewhere", "notebook")) t("分けない", "$k ", "$k ")
+    // , ? ! の後に字を打ったら、空白を入れる
+    for ((k, w) in listOf("hello,how " to "hello, how ", "hello, how " to "hello, how ", "ok?sure " to "OK? sure ", "wow!!nice " to "wow!! nice ", "dont,im " to "don't, I'm ", "hello," to "hello,", "1,000" to "1,000", "hello,<,how " to "hello, how ", "hello,h<<h" to "hello,h", "example.com/a?b" to "example.com/a?b", "hello.how " to "hello.how ")) t("記号の後の空白", k, w)
+    c.noFix = true; t("URLでは入れない", "hello,how", "hello,how"); c.noFix = false
+    e.text.clear(); c.reset(); type("ok"); c.finish(); c.symbol("?"); check("? の後は文の始め", c.gapCap, c.gapCap); type("a"); check("記号の画面の ? の後", e.text, e.text.toString() == "OK? "); c.moved()
+    e.text.clear(); c.reset(); type("ok,"); c.moved(); type("a"); check("カーソルを動かした後は入れない", e.text, e.text.toString() == "OK,")
     // , や ? の前に空白を残さない
     t("句読点の前", "hello ,", "hello,"); t("句読点の前", "are you ok ?", "are you OK?"); t("顔文字は詰めない", "thanks :)", "thanks :)")
     e.text.clear(); c.reset(); type("how are yo"); c.pick(c.labels.indexOf("you")); c.finish(keep = true); c.symbol("?"); check("候補の後に123から?", e.text, e.text.toString() == "how are you?")

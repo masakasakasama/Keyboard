@@ -120,6 +120,7 @@ fun main(a: Array<String>) {
     if (a.size > 5) { val d = Dict(File(a[5]))
         for ((q, w) in listOf("meet" to "会う", "Going" to "行く", "studies" to "勉強", "食べる" to "eat", "たべる" to "eat", "食べました" to "eat", "行った" to "go", "きれい" to "pretty", "美しくない" to "beautiful", "ice cream" to "アイス")) { val r = d.look(q); check("辞書 $q", r.firstOrNull()?.let { it.put + ": " + it.text.take(40).replace("\n", " / ") }, r.take(4).any { w in it.text || w in it.put }) }
         check("無い言葉", d.look("ぬぬぬぬぬ").size, d.look("ぬぬぬぬぬ").isEmpty()); val t = System.nanoTime(); repeat(1000) { d.look(listOf("a", "zebra", "あ", "駅", "run")[it % 5]) }; println("辞書を引く時間 %.3f ミリ秒".format((System.nanoTime() - t) / 1e9)) }
+    check("書き始めは今の言語だけ", "", !Habits.fits("Do you", false) && Habits.fits("LINEで", false) && Habits.fits("Do you", true) && !Habits.fits("今日は", true))
     // 本人の言い回し
     val hf = File.createTempFile("habits", ".tsv"); hf.delete(); var h = Habits(hf)
     fun say(vararg u: String) { var b = ""; for (x in u) { h.add(x, b); b += x }; h.learn() }

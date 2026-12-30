@@ -40,13 +40,16 @@ class MainActivity : Activity() {
     private fun version() { val v = Updater.installed(this); now.text = if (v == 0L) "指キーボードはまだ入っていません" else "今の指キーボード：0.1.$v"
         val t = Updater.installed(this, Updater.TRANSLATE) > 0
         tr.visibility = if (t || v == 0L || !Updater.offer) android.view.View.GONE else android.view.View.VISIBLE
-        trNote.text = if (t) "翻訳：追加済み。キーボードの上の「あA」の印から使えます。" else if (v == 0L || !Updater.offer) "" else "約75MBをダウンロードします（最初の1回だけ）。端末の容量は約190MB使います。Wi-Fiがおすすめです。途中で切れても続きから始まります。訳すのは端末の中だけです。"
+        trNote.text = if (t) "翻訳：追加済み。キーボードの上の「文A」の印から使えます。" else if (v == 0L || !Updater.offer) "" else "約75MBをダウンロードします（最初の1回だけ）。端末の容量は約190MB使います。Wi-Fiがおすすめです。途中で切れても続きから始まります。訳すのは端末の中だけです。"
     }
     fun say(s: String) = runOnUiThread { state.text = s }
     fun done(s: String) = runOnUiThread { state.text = s; go.isEnabled = true; tr.isEnabled = true; version() }
 
-    private fun start() = work { if (Updater.run(this, say = ::say)) null else "0.1.${Updater.installed(this)} が最新です" }
-    private fun translate() = work { if (Updater.translate(this, ::say)) null else "翻訳はもう入っています" }
+    private var more = false   // 入れ終わったら、続けて次（この更新アプリ自身）も確かめる
+    private fun start() { more = false; work { if (Updater.run(this, say = ::say)) { more = true; null } else "0.1.${Updater.installed(this)} が最新です" } }
+    /** 入れ終わった。キーボードの後は、押し直さなくても更新アプリ自身まで新しくする */
+    fun installed() { if (!more) done("入れました") else runOnUiThread { version(); start() } }
+    private fun translate() { more = false; work { if (Updater.translate(this, ::say)) null else "翻訳はもう入っています" } }
     /** 裏で行う。入れ始めたら null、することが無ければその知らせを返す */
     private fun work(f: () -> String?) {
         if (!packageManager.canRequestPackageInstalls()) {

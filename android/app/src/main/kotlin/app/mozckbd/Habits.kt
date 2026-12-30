@@ -73,6 +73,8 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
     fun forget() { buf.clear() }
 
     companion object {
+        /** 書き始めに出すものは、今の言語のものだけにする（日本語の画面に Do you を出さない） */
+        fun fits(s: String, english: Boolean) = if (english) s.none { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } else s.none { it in 'a'..'z' || it in 'A'..'Z' } || s.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' }
         private const val START = "^"; private const val END = "。！？!?\n"
         private val MARKS = setOf("、", "。", "！", "？", ".", ",", "!", "?", "")
         /** 番号・メールアドレスのようなものは覚えない */

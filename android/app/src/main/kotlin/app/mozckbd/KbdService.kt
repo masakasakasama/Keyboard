@@ -212,7 +212,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private val peekSoon = Runnable { if (kb?.layout == Layout.ENGLISH) forgetIfEmptied(); if (!comp.active && !en.active) { emptied(); if (kb?.layout == Layout.ENGLISH && kb?.shift == 0 && caps()) kb?.shift = 1; readCopy(); peek() } }
     /** 送信などで欄が空になったら、そこまでを1つの文として覚える */
     private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
-    private fun mine(b: String) = if (prefs.habits && !secret && !plainKeys) habits.next(b) else emptyList()
+    private fun mine(b: String) = if (prefs.habits && !secret && !plainKeys) habits.next(b).filter { s -> b.isNotEmpty() && b.trimEnd().last() !in "。！？!?\n" || Habits.fits(s, kb?.layout == Layout.ENGLISH) } else emptyList()
     private fun copied(s: String) = if (prefs.copyWords && !secret) copy.match(s) else emptyList()
     /** 10分以内にコピーした文から、言葉と読みを取り出しておく */
     private fun readCopy() {
@@ -338,7 +338,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun openSettings() { comp.submit(); en.finish(); kb?.saveTouches(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
     private fun openEmoji() { comp.submit(); en.finish(); emoji?.let { if (it.visibility == View.VISIBLE) it.close() else { panel?.close(); it.open() } } }
     private fun key(c: Int) = sendDownUpKeyEvents(c)
-    private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (caps()) 1 else 0 }
+    private fun autoShift() { val k = kb ?: return; if (k.shift != 2) k.shift = if (caps() || autoCaps() && en.gapCap) 1 else 0 }
+    private fun autoCaps() = !secret && !plainKeys && currentInputEditorInfo?.let { it.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT } == true && action() != EditorInfo.IME_ACTION_SEARCH && action() != EditorInfo.IME_ACTION_GO
     /** 次の字を大文字にするか。アプリが頼んでいなくても、文章を書く欄なら文の始めは大文字にする */
     private fun caps(): Boolean {
         val i = currentInputEditorInfo ?: return false; val ic = currentInputConnection ?: return false

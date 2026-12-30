@@ -81,6 +81,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var autoSpace = false                     // 候補を選んだときに足した空白
     private var spaced = false                        // 直前の操作が空白
     private var editingExisting = false
+    private var gap = false                           // 直前に , ? ! を打った。次に字を打ったら、先に空白を入れる
+    private fun wantsGap() = gap && !plain && !noFix && GAP.containsMatchIn(ed.before(40))
+    /** ? か ! の直後で、次の字の前に空白が入る（＝次は文の始め） */
+    val gapCap get() = !active && wantsGap() && ed.before(1).let { it == "?" || it == "!" }
     private var choices: List<English.Choice> = emptyList()
     private data class Recent(val original: String, val chosen: String, val prefix: String, val choices: List<English.Choice>, var following: String, var count: Int = 0)
     private val recents = ArrayList<Recent>()
@@ -94,9 +98,9 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 空白を押すと入る候補の番号 */
     val strong: Int get() = if (active) (if (auto.isEmpty() || word.length == 1 && !word.equals("i", true)) 0 else cands.indexOf(auto)) else -1
 
-    fun reset() { contextPending = false; word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; onChange() }
+    fun reset() { gap = false; contextPending = false; word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; onChange() }
     /** 利用者がカーソルを動かした */
-    fun moved() { if (cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
+    fun moved() { gap = false; if (cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
     private fun reopen(): Boolean {
         if (plain || active) return false
         val b = ed.before(80)
@@ -119,6 +123,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val letter = s.length == 1 && (s[0] in 'a'..'z' || s[0] in 'A'..'Z')
         if (plain) { ed.commit(s); return }
         spaced = false
+        if (letter && !active && wantsGap()) ed.commit(" ")
+        gap = s in GAPS
         if (letter || (s == "'" && active)) {
             if (!active) {
                 before = ed.before(80)
@@ -336,7 +342,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
 
     fun space() {
-        contextAccepted()
+        contextAccepted(); gap = false
         if (active) { commitWord(auto, " "); spaced = true }
         else {
             val b = if (plain) "" else ed.before(3)
@@ -356,6 +362,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     fun pick(i: Int) {
         val w = cands.getOrNull(i) ?: return
         contextAccepted()
+        if (!active && wantsGap()) ed.commit(" ")
+        gap = false
         val own = active && i == 0
         val old = word; val replacing = editingExisting
         if (replacing) {
@@ -375,7 +383,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */
     fun backspace(): Boolean {
-        spaced = false; autoSpace = false; last = null; recents.clear(); correctionNotice = null
+        gap = false; spaced = false; autoSpace = false; last = null; recents.clear(); correctionNotice = null
         if (active) {
             word = word.dropLast(1); pos.removeAt(pos.size - 1)
             if (active) refresh() else { cands = emptyList(); auto = ""; editingExisting = false; ed.compose("", null); peek(); onChange() }
@@ -411,7 +419,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 記号の画面で打った字。候補の後に足した空白は詰める */
     fun symbol(s: String) {
         contextAccepted()
-        closeUp(s)
+        closeUp(s); gap = s in GAPS
         ed.commit(s); fixed = null; recents.clear(); correctionNotice = null; autoSpace = false; spaced = false; cands = emptyList(); onChange()
     }
     /** 手が止まったら、' を補うだけの直しは先に画面に出す。アプリの送信ボタンは押される前に分からないため */
@@ -440,5 +448,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         private val BACK = mapOf("its" to "it's", "were" to "we're", "well" to "we'll", "your" to "you're", "hell" to "he'll", "shell" to "she'll", "id" to "I'd", "ill" to "I'll")
         private val PREV = Regex("(?<![\\w'])(its|were|well|your|hell|shell|id|ill) $", RegexOption.IGNORE_CASE)
         private val SLIP = mapOf("i" to "in", "o" to "on", "a" to "an")
+        private val GAPS = setOf(",", "?", "!")
+        // 英単語や数字のすぐ後の , ? !。example.com/a?b や a@b, のような続きは対象にしない
+        private val GAP = Regex("(^|\\s)[\"'(“]*[\\p{L}\\p{N}'’-]+[\"')”]*[,?!]+$")
         private const val KEEP = 100; private val PUNCT = setOf(".", ",", "!", "?", ":", ";", ")") }
 }

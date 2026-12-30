@@ -22,6 +22,8 @@ class Translator(private val c: Context, private val got: (State, String) -> Uni
         /** 翻訳アプリを配布欄に置いている。false なら、入っている人にだけ翻訳を見せる */
         var offer = true
         fun available(c: Context) = offer || installed(c)
+        /** 「翻訳を追加する」がまだ無い、古い更新アプリ（3 より前）が入っている */
+        fun oldUpdater(c: Context) = runCatching { c.packageManager.getPackageInfo(UPDATER, 0).longVersionCode < 3 }.getOrDefault(false)
         fun installed(c: Context, p: String = PKG) = runCatching { c.packageManager.getPackageInfo(p, 0) }.isSuccess
     }
     private class Ask(val text: String, val ja: Boolean)
