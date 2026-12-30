@@ -259,6 +259,16 @@ class ScreenTest {
         open(plain); for (c in "nihon") tap(c.toString()); assertEquals("にほn", text); tap("space"); assertEquals("日本", text); shot("7_romaji"); tap("enter")
         Prefs(s).qwertyJa = false
         }
+        // 自動入力の候補：パスワード欄でも出し、普通の欄では打ち始めたら引っこめる（候補の部品は偽物。本物は端末の自動入力が描く）
+        part("自動入力") {
+            val x = s.resources.getXml(R.xml.method); while (x.next() != org.xmlpull.v1.XmlPullParser.START_TAG) {}; assertTrue("対応の印", x.getAttributeBooleanValue("http://schemas.android.com/apk/res/android", "supportsInlineSuggestions", false))
+            val q = s.onCreateInlineSuggestionsRequest(android.os.Bundle()); assertEquals(6, q.maxSuggestionCount); val st = q.inlinePresentationSpecs[0].style; assertTrue(st.toString(), androidx.autofill.inline.UiVersions.getVersions(st).contains(androidx.autofill.inline.UiVersions.INLINE_UI_VERSION_1))
+            val bar = all(root).first { it is CandidateBar } as CandidateBar; val h0 = root.also { lay() }.measuredHeight
+            fun chip(t: String) = android.widget.TextView(s).apply { text = t; textSize = 15f; setPadding(36, 0, 36, 0); gravity = android.view.Gravity.CENTER; height = 108; background = s.getDrawable(R.drawable.chip) }
+            fun on() = all(root).first { it.tag == "autofill" }.isShown0()
+            open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); assertFalse(on()); bar.chips = listOf(chip("taro@example.com"), chip("パスワード")); assertTrue(on()); shot("28_autofill"); assertEquals("高さは変えない", h0, root.measuredHeight)
+            open(plain); assertTrue(on()); kana("あ"); assertFalse(on()); assertTrue("あ" in texts()); tap("back"); assertTrue(on()); press("look"); assertFalse(on()); press("lookClose"); assertTrue(on()); s.onStartInput(s.info, false); assertFalse(on()); open(plain)
+        }
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
         val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)
         fun waitFor(f: () -> Boolean) { val t = System.currentTimeMillis() + 10000; while (!f() && System.currentTimeMillis() < t) { Thread.sleep(20); idle() }; assertTrue(f()) }

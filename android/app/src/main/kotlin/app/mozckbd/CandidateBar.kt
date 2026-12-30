@@ -19,6 +19,16 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private var pal = Palette(c); private val dp = resources.displayMetrics.density
     private val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
     private val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
+    /** 自動入力の候補（パスワードなど）。普通の候補が無いときだけ出す */
+    var chips: List<View> = emptyList(); set(v) {
+        field = v; chipRow.removeAllViews(); chipScroll.scrollTo(0, 0)
+        for (x in v) { (x.parent as? ViewGroup)?.removeView(x); chipRow.addView(x, LayoutParams(-2, -2).apply { marginEnd = (6 * dp).toInt() }) }
+        chipsShown()
+    }
+    private val chipRow = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding((6 * dp).toInt(), 0, 0, 0) }
+    private val chipScroll: HorizontalScrollView = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; visibility = View.GONE; tag = "autofill"; addView(chipRow, FrameLayout.LayoutParams(-2, -1))
+        viewTreeObserver.addOnPreDrawListener { for (i in 0 until chipRow.childCount) Autofill.clip(this, chipRow.getChildAt(i)); true } }
+    private fun chipsShown() { val on = chips.isNotEmpty() && cands.isEmpty() && !lookOn; chipScroll.visibility = if (on) View.VISIBLE else View.GONE; scroll.visibility = if (on) View.GONE else View.VISIBLE }
     private val more = cell("▾", 18f) { open = !open }
     val grid = ScrollView(c).apply { setBackgroundColor(pal.bg); visibility = View.GONE }
     private val flow = Flow(c); private var cands: List<String> = emptyList()
@@ -36,7 +46,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private val trBtn = icon(R.drawable.ic_translate, "翻訳", "translate") { translate() }
     var canTranslate = false
     /** 辞書か翻訳を開いている */
-    var lookOn = false; set(v) { field = v; paint() }
+    var lookOn = false; set(v) { field = v; paint(); chipsShown() }
     private val icons = listOf(clipBtn, quietBtn, handBtn, calcBtn, lookBtn, trBtn)
     private val gear = cell("⚙", 17f) { toolsOpen = false; settings() }.apply { tag = "settings"; contentDescription = "設定" }
     private val extra = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }  // 確定の取り消し・貼り付け・左右の選択
@@ -68,7 +78,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(extra, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
             addView(gear, LayoutParams((44 * dp).toInt(), -1))
         }, LayoutParams(-1, (TOOLS * dp).toInt()))
-        addView(LinearLayout(c).apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
+        addView(LinearLayout(c).apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
         grid.addView(flow)
     }
 
@@ -93,7 +103,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
                 fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
             }
         }
-        cands = list; row.removeAllViews(); scroll.scrollTo(0, 0)
+        cands = list; chipsShown(); row.removeAllViews(); scroll.scrollTo(0, 0)
         more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
         if (list.isEmpty()) { if (open) open = false; return }
         list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {

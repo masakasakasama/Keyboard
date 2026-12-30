@@ -25,6 +25,7 @@ android {
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 dependencies {
     implementation("org.tukaani:xz:1.10")  // 辞書を取り出す（0BSD）
+    implementation("androidx.autofill:autofill:1.1.0")  // 自動入力の候補の見た目を伝える（Apache 2.0）
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
 }

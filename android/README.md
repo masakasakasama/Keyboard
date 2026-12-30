@@ -43,3 +43,4 @@
 - 単語の登録：設定の「単語の登録」。`Prefs.words` に置き、`words` コマンドで Mozc の利用者辞書に渡す。英字のよみは英語の候補に出す。
 - 何も書いていない欄では予測を出さない。絵文字の量は4段階（`Prefs.emojiLevel`）。
 - 記号の画面の下の段は、文字の画面と同じ並び・同じ幅（地球・ABC・絵文字・空白・改行）。位置を変えないこと。
+- 自動入力（Samsung Pass・Google など）の候補は `Autofill.kt` が受け取り、候補の行に出す。`method.xml` の `supportsInlineSuggestions` を消すと、キーボードの上に何も出なくなる。

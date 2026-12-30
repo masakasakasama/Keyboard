@@ -36,6 +36,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private var wordsGen = 0             // 変換エンジンに渡した、登録した単語の版
     private var panel: ClipPanel? = null; private var emoji: EmojiPanel? = null
     private lateinit var clips: Clips; private lateinit var habits: Habits; private val copy = CopyWords()
+    private var chips: List<View> = emptyList(); private val autofill by lazy { Autofill(this) { chips = it; bar?.chips = it } }
     private var pasted = ""                // 「さっきコピーしたもの」を、貼り付けたら出さないようにする
     private var secret = false
     private var lastEdit = 0L
@@ -96,7 +97,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
-            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b
+            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b; b.chips = chips
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -121,6 +122,12 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
             addView(lp, LinearLayout.LayoutParams(-1, -2)); addView(b, LinearLayout.LayoutParams(-1, -2)); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
     }
+
+    // パスワードなどの自動入力。候補の行に出す
+    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle) = autofill.request(prefs.quiet)
+    override fun onInlineSuggestionsResponse(r: android.view.inputmethod.InlineSuggestionsResponse) = autofill.show(r)
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) { super.onStartInput(info, restarting); if (!restarting) autofill.clear() }
+    override fun onFinishInput() { super.onFinishInput(); autofill.clear() }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)

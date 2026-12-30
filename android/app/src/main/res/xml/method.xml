@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<input-method xmlns:android="http://schemas.android.com/apk/res/android" android:settingsActivity="app.mozckbd.SettingsActivity">
+<input-method xmlns:android="http://schemas.android.com/apk/res/android" android:settingsActivity="app.mozckbd.SettingsActivity" android:supportsInlineSuggestions="true">
     <subtype android:imeSubtypeLocale="ja_JP" android:languageTag="ja" android:imeSubtypeMode="keyboard" />
 </input-method>
