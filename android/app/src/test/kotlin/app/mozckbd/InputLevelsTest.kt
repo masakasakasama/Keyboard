@@ -29,13 +29,10 @@ class InputLevelsTest {
         assertEquals(0,FlickProfile.baseline(10f,0f,InputLevels.flickDp(5).toFloat()))
         assertEquals(3,FlickProfile.baseline(10f,0f,InputLevels.flickDp(10).toFloat()))
     }
-    @Test fun higherPredictionIncreasesBoundedDepthAndBranchCount() {
-        assertEquals(2,InputLevels.japaneseDepth(3))
-        assertEquals(3,InputLevels.japaneseDepth(5))
-        assertEquals(3,InputLevels.englishDepth(5))
-        assertTrue(InputLevels.japaneseDepth(10) > InputLevels.japaneseDepth(5))
-        assertTrue(InputLevels.englishDepth(10) > InputLevels.englishDepth(5))
-        assertTrue(InputLevels.englishBranches(10) > InputLevels.englishBranches(5))
-        assertEquals(2,InputLevels.composingLong(5))
+    @Test fun strongerPredictionUsesMorePersonalInputWithoutLongerPhrases() {
+        assertFalse(InputLevels.own(3)); assertTrue(InputLevels.own(4))
+        assertFalse(InputLevels.ownFirst(5)); assertTrue(InputLevels.ownFirst(6))
+        assertEquals(2, InputLevels.ownTimes(6)); assertEquals(1, InputLevels.ownTimes(7))
+        assertTrue(InputLevels.english(10) > InputLevels.english(5))
     }
 }

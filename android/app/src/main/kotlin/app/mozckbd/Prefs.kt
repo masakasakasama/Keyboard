@@ -21,8 +21,10 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var words: List<Pair<String, String>> get() = sp.getString("words", "")!!.lines().mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }
         set(v) = sp.edit().putString("words", v.joinToString("\n") { "${it.first}\t${it.second}" }).putInt("wordsGen", wordsGen + 1).apply()
     val wordsGen get() = sp.getInt("wordsGen", 0)
-    /** 先読みの強さ。0 なし / 1〜10（5=従来の大） */
-    var ahead: Int get() = InputLevels.prediction(sp.getInt("aheadLevel", InputLevels.legacy(sp.getInt("ahead", 2)))); set(v) = sp.edit().putInt("aheadLevel", InputLevels.prediction(v)).apply()
+    /** 予測変換の強さ。0.1.77 で意味を変えたので、前の設定は「出さない」だけを引き継ぐ */
+    var ahead: Int get() = InputLevels.prediction(sp.getInt("predictLevel", if (sp.getInt("aheadLevel", sp.getInt("ahead", 1)) == 0) 0 else InputLevels.DEFAULT_POWER)); set(v) = sp.edit().putInt("predictLevel", InputLevels.prediction(v)).apply()
+    /** 候補を2段で出す */
+    var twoRows: Boolean get() = sp.getBoolean("twoRows", true); set(v) = sp.edit().putBoolean("twoRows", v).apply()
     /** 1〜10。5は従来と同じ距離。 */
     var flickSensitivity: Int get() = InputLevels.flick(sp.getInt("flickSensitivity", InputLevels.DEFAULT_FLICK)); set(v) = sp.edit().putInt("flickSensitivity", InputLevels.flick(v)).apply()
     /** かなから数字を開いたとき、横並びにする（最後に使ったほう） */

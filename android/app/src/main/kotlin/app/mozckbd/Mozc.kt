@@ -23,12 +23,11 @@ object Mozc {
         ready = true
     }
 
-    /** 先読み。次の語と、続きの言い回し */
-    fun ahead(before: String, depth: Int): Pair<List<String>, List<String>> {
-        if (!ready) return emptyList<String>() to emptyList()
-        val o = org.json.JSONObject(String(nativeEval("ahead\t${before.replace('\n', ' ').replace('\t', ' ')}\t$depth".toByteArray()), Charsets.UTF_8))
-        fun l(k: String) = o.getJSONArray(k).let { a -> List(a.length()) { a.getString(it) } }
-        return l("next") to l("long")
+    /** 前の文章の後に来やすい語 */
+    fun next(before: String): List<String> {
+        if (!ready) return emptyList()
+        val o = JSONObject(String(nativeEval("ahead\t${before.replace('\n', ' ').replace('\t', ' ')}\t1".toByteArray()), Charsets.UTF_8))
+        return o.getJSONArray("next").map { it as String }
     }
     /** 準備ができていないときや、エンジンが断ったときは null */
     fun eval(vararg args: String): Out? {

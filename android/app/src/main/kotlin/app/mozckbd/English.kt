@@ -79,7 +79,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     var emoji: (String) -> List<String> = { emptyList() }   // 語に合う絵文字
     var emojiLevel = 2
     private fun mix(l: List<String>, e: List<String>, at: Int): List<String> { val n = when (emojiLevel) { 1 -> at + 2; 2 -> at; else -> at - 1 }; return l.take(n) + e.take(when (emojiLevel) { 0 -> 0; 1 -> 1; 2 -> 2; else -> 4 }) + l.drop(n) }
-    var ahead = InputLevels.DEFAULT_PREDICTION          // 先読みの強さ（Composer と同じ）
+    var ahead = InputLevels.DEFAULT_POWER               // 予測変換の強さ（Composer と同じ）
+    var usual: (String) -> List<String> = { emptyList() }   // 前の文章の後に、本人が書いたことのある続き
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
     private var before = ""
@@ -179,14 +180,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
         val lone = word.length == 1 && low != "i"   // 1字目では、空白を押したときの直し（s → a）を候補に目立たせない
         val base = (listOf(word) + listOf(auto).filter { it.isNotEmpty() && !lone } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + copied(word) + short.map(::fit) + seen.map(::fit)).distinct()
-        // 6以上は完成した英単語の先まで候補に出す。候補だけで、勝手に文章を足さない。
-        val phrase = if (ahead >= 6 && o?.known == true && word.length >= 2 && auto.isEmpty() && !editingExisting && !noFix && !light && !caps) {
-            val ctx = "$before$word "
-            English.next(ctx).take(if (ahead >= 8) 2 else 1).map { next ->
-                word + " " + extend(ctx, next, if (ahead >= 9) 3 else 2)
-            }
-        } else emptyList()
-        cands = (base.take(3) + phrase + base.drop(3)).distinct().take(10).let { mix(it, emoji(low), 3) }
+        // 本人が前にも続けて書いた言葉を、打ったままの語と自動の直しのすぐ後へ
+        val u = if (InputLevels.ownFirst(ahead) && low.isNotEmpty()) usual(before).map { it.trim().substringBefore(' ').trimEnd('.', ',', '!', '?') }.filter { it.length > word.length && it.lowercase().startsWith(low) }.map(::fit).distinct().take(2) else emptyList()
+        val head = if (auto.isEmpty() || lone) 1 else 2
+        cands = (base.take(head) + u + base.drop(head)).distinct().take(InputLevels.english(ahead)).let { mix(it, emoji(low), 3) }
         onChange()
     }
 
@@ -323,30 +320,15 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (n.size != m.size) prefs.enWords = n.entries.joinToString("\n") { "${it.key}\t${it.value}" }
     }
 
-    /** 次の語と、その続きまでつないだもの */
+    /** 次に来やすい語。文は作らない */
     private fun follow(): List<String> {
         val b = ed.before(80); if (ahead == 0 || b.isBlank()) return emptyList()   // 何も書いていない欄では出さない
-        val result = (own(b) + general(b)).distinct().let { mix(it, emoji(b.trimEnd().takeLastWhile { c -> c.isLetter() }), 2) }
+        val result = ((if (InputLevels.own(ahead)) own(b) else emptyList()) + English.next(b)).distinct().let { mix(it, emoji(b.trimEnd().takeLastWhile { c -> c.isLetter() }), 2) }
         return if (ahead == 1) result.take(3) else result
-    }
-    private fun extend(before: String, first: String, depth: Int): String {
-        val phrase = arrayListOf(first)
-        while (phrase.size < depth) {
-            val context = before + phrase.joinToString(" ") + " "
-            val next = English.next(context).firstOrNull { it !in phrase } ?: break
-            phrase.add(next)
-        }
-        return phrase.joinToString(" ")
-    }
-    private fun general(b: String): List<String> {
-        val w = English.next(b); if (ahead <= 2) return w
-        val long = w.take(InputLevels.englishBranches(ahead)).mapNotNull { x -> extend(b, x, InputLevels.englishDepth(ahead)).takeIf { it != x } }
-        val n = InputLevels.firstShort(ahead)
-        return (w.take(n) + long + w.drop(n)).distinct()
     }
     /** 何も打っていないときに、続きを出す */
     fun peek() {
-        if (active || plain || waiting || ahead < 3 || cands.isNotEmpty()) return
+        if (active || plain || waiting || ahead < 2 || cands.isNotEmpty()) return
         val b = ed.before(2); if (b.isNotEmpty() && b.last() != ' ' && b.last() !in ".!?\n") return
         cands = follow(); if (cands.isNotEmpty()) onChange()
     }

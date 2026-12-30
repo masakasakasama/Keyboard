@@ -25,7 +25,7 @@ fun main(a: Array<String>) {
     c.convert(); check("変換", e.comp, e.comp == "今日はいい天気"); c.submit(); check("確定", e.text, e.text.toString() == "今日はいい天気" && !c.active)
     check("次の語", c.cands.take(5), c.cands.isNotEmpty()); val n = c.cands[0]; c.pick(0); check("次の語を選ぶ", e.text, e.text.toString() == "今日はいい天気$n")
     if (a.size > 4 && File(a[4]).exists()) {
-        Mozc.eval("fixdata", a[4])
+        Mozc.eval("fixdata", a[4]); check("並べ替えの表", "", Mozc.eval("rankdata", File(a[4]).parent + "/rank.tab") != null)
         clear(); type("よほくへんかん"); check("打ち間違いを直す", c.cands.take(3), "予測変換" in c.cands.take(3)); c.pick(c.cands.indexOf("予測変換")); check("直した言葉で確定", e.text, e.text.toString() == "予測変換" && !c.active)
         clear(); type("よほくへんかん"); check("直した言葉が1番目", c.cands.take(3), c.cands[0] == "予測変換"); c.convert(); check("変換キーでも直る", e.comp, e.comp == "予測変換"); c.backspace(); check("消すキーで打ったままに戻る", e.comp, e.comp == "よほくへんかん"); c.convert(); c.submit(); check("変換キーで直して確定", e.text, e.text.toString() == "予測変換" && !c.active)
         clear(); type("よほくへんかん"); c.submit(); check("確定キーは打ったまま", e.text, e.text.toString() == "よほくへんかん"); Mozc.eval("clear")
@@ -94,7 +94,7 @@ fun main(a: Array<String>) {
     fun ok(k: String, want: String) { clear(); type(k); c.confirm(); check("確定 $k", e.text, e.text.toString() == want && !c.active) }
     ok("せっていこうもくくそわかりづらい。かてごりもみにくいし", "設定項目クソ分かりづらい。カテゴリも醜いし"); ok("おつかれさまです", "お疲れ様です"); ok("ありがとう", "ありがとう"); ok("きょうは", "今日は")
     for (w in listOf("した", "おけ", "どこ", "うける", "いや", "うん？")) ok(w, w)
-    for (d in listOf(0, 5, 10)) { c.ahead = d; ok("あしたはえいがをみにいく", "明日は映画を見に行く") }; c.ahead = 5
+    for (d in listOf(0, 5, 10)) { c.ahead = d; ok("あしたはえいがをみにいく", "明日は映画を見に行く") }; c.ahead = 10
     clear(); type("きょうは"); c.convert(); c.backspace(); c.confirm(); check("取り消した後は打ったまま", e.text, e.text.toString() == "きょうは")
     clear(); type("きょうは"); c.confirm(); c.undo(); check("確定を取り消す", e.comp, e.comp == "きょうは"); c.confirm(); check("取り消した後は打ったまま", e.text, e.text.toString() == "きょうは")
     c.smart = false; ok("おつかれさまです", "おつかれさまです"); c.smart = true
@@ -108,7 +108,7 @@ fun main(a: Array<String>) {
     for ((k, w) in listOf("1 2 0 0 × 3" to "3,600", "1 + 2 × 3" to "7", "1 0 0 0 + 1 0 %" to "1,100", "1 0 0 0 − 1 0 %" to "900", "2 0 0 × 1 5 %" to "30", "5 0 %" to "0.5", "0 . 1 + 0 . 2" to "0.3", "1 ÷ 3" to "0.333333333333", "1 2 ×" to "12", "8 × + 2" to "10", "− 5 + 2" to "-3", "1 . 5 . 2" to "1.52", "0 0 7" to "7", "1 00 00 × 1 00 00" to "100,000,000", "2 + 3 = × 4" to "20", "9 ⌫ 8" to "8", "5 C 6" to "6")) check("電卓 $k", Calc.eval(calc(k))?.let(Calc::format), Calc.eval(calc(k))?.let(Calc::format) == w)
     check("0で割る", Calc.eval(calc("5 ÷ 0")), Calc.eval(calc("5 ÷ 0")) == null); check("空", Calc.eval(""), Calc.eval("") == null)
     // 言葉に合う絵文字
-    c.emoji = { EmojiWords.ja(it) }; c.ahead = 5
+    c.emoji = { EmojiWords.ja(it) }; c.ahead = 10
     for ((k, w) in listOf("ありがとう" to "🙏", "おつかれさまです" to "🍵", "おめでとう" to "🎉", "おやすみ" to "🌙", "すし" to "🍣", "いぬ" to "🐶")) { clear(); type(k); check("絵文字 $k", c.cands.take(6), c.cands.take(7).let { x -> w in x || k == "いぬ" && x.any(EmojiWords::isEmoji) } && !EmojiWords.isEmoji(c.cands[0])) }
     clear(); type("ありがとう"); c.confirm(); check("確定した後の絵文字", c.cands.take(6), "🙏" in c.cands.take(5)); c.pick(c.cands.indexOf("🙏")); check("続けて入る", e.text, e.text.toString() == "ありがとう🙏")
     clear(); type("すし"); c.pick(c.cands.indexOf("🍣")); check("言葉の代わりに入る", e.text, e.text.toString() == "🍣" && !c.active)
@@ -121,6 +121,12 @@ fun main(a: Array<String>) {
         for ((q, w) in listOf("meet" to "会う", "Going" to "行く", "studies" to "勉強", "食べる" to "eat", "たべる" to "eat", "食べました" to "eat", "行った" to "go", "きれい" to "pretty", "美しくない" to "beautiful", "ice cream" to "アイス")) { val r = d.look(q); check("辞書 $q", r.firstOrNull()?.let { it.put + ": " + it.text.take(40).replace("\n", " / ") }, r.take(4).any { w in it.text || w in it.put }) }
         check("無い言葉", d.look("ぬぬぬぬぬ").size, d.look("ぬぬぬぬぬ").isEmpty()); val t = System.nanoTime(); repeat(1000) { d.look(listOf("a", "zebra", "あ", "駅", "run")[it % 5]) }; println("辞書を引く時間 %.3f ミリ秒".format((System.nanoTime() - t) / 1e9)) }
     check("書き始めは今の言語だけ", "", !Habits.fits("Do you", false) && Habits.fits("LINEで", false) && Habits.fits("Do you", true) && !Habits.fits("今日は", true))
+    // 前の文章に合う順に並べる。本人が選んだもの・本人の続きは、それより先
+    fun top(before: String, k: String, n: Int) = run { Mozc.eval("clear"); c.ahead = n; clear(); e.text.append(before); type(k); c.cands.take(4) }
+    for ((b, k, w) in listOf(Triple("新聞の", "きじ", "記事"), Triple("雨が", "ふる", "降る"), Triple("風邪を", "ひく", "引く"), Triple("お金を", "かえす", "返す"), Triple("魚を", "つる", "釣る"))) { val x = top(b, k, 5); val y = top(b, k, 10); check("文に合う順 $b$k", "$x → $y", w in y.take(2)) }
+    for (n in listOf(10, 5, 10)) { top("新聞の", "きじ", n); c.pick(c.cands.indexOf("生地")); clear(); e.text.append("新聞の"); type("きじ"); println("学習$n 1回 " + c.cands.take(4)); c.pick(c.cands.indexOf("生地")); clear(); e.text.append("新聞の"); type("きじ"); println("学習$n 2回 " + c.cands.take(4)); check("選んだものを優先$n", c.cands.take(3), c.cands[0] == "生地") }
+    c.usual = { b -> if (b.endsWith("駅前の")) listOf("貝専門店") else emptyList() }; check("本人の続きを優先", top("駅前の", "かい", 10), top("駅前の", "かい", 10)[0] == "貝"); check("5では普通の順", top("駅前の", "かい", 5), top("駅前の", "かい", 5)[0] != "貝"); c.usual = { emptyList() }; c.ahead = 10; Mozc.eval("clear")
+    run { clear(); e.text.append("今日は"); type("き"); println("途中 " + c.cands.take(10)); check("長い文を出さない", c.cands.take(12), c.cands.take(12).none { it.length > 10 }) }
     c.romaji = false; clear(); type("だい3かい"); check("上の段の数字（途中）", c.cands.take(5), c.cands.take(5).any { it == "第3回" || it == "第３回" })
     clear(); c.direct("10"); type("じ"); check("上の段の数字（先頭）", c.cands.take(5), "時" in c.cands.take(3)); c.romaji = true; clear(); type("dai3kai"); check("ローマ字と数字", c.comp to c.cands.take(3), c.comp == "だい3かい"); c.romaji = false; clear()
     // 本人の言い回し

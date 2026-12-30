@@ -70,7 +70,7 @@ index e23efb1..570ad6f 100644
 +  auto literal = absl::c_find_if_not(final_results, corrected);
 +  if (literal != final_results.begin() && literal != final_results.end() &&
 +      final_results.front().typing_correction_score != 0.0f) {
-+    static const float kTop = [] { const char* e = std::getenv("FIX_TOP"); return e ? std::atof(e) : 2.5; }();
++    const float kTop = [] { const char* e = std::getenv("FIX_TOP"); return e ? std::atof(e) : 2.5; }();
 +    const bool sure = final_results.front().typing_correction_score >= kTop;
 +    std::rotate(final_results.begin() + (sure ? 1 : 0), literal,
 +                std::next(literal));

@@ -50,10 +50,10 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
     }
 
     /** before の続きとして、本人がよく書くもの。長くまとめて書いているものを先に */
-    fun next(before: String, max: Int = 3): List<String> {
+    fun next(before: String, max: Int = 3, times: Int = 2): List<String> {
         val out = ArrayList<String>()
         fun from(m: Map<String, V>?) {
-            val c = m?.entries?.filter { it.value.n >= 2 && it.key.trim() !in MARKS } ?: return
+            val c = m?.entries?.filter { it.value.n >= times && it.key.trim() !in MARKS } ?: return
             // 短いものは、それを含む長いものとほぼ同じ回数なら出さない（お世話 と お世話になっております）
             c.filter { a -> c.none { b -> b.key.length > a.key.length && b.key.startsWith(a.key) && b.value.n * 10 >= a.value.n * 7 } }
                 .sortedByDescending { it.value.n * (1 + .05 * it.key.length) + if (now() - it.value.t < 7 * 86400_000L) .5 else 0.0 }

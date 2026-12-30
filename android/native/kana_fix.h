@@ -28,12 +28,13 @@ class KanaFix : public mozc::engine::SupplementalModelInterface {
   void SetRoman(std::vector<std::pair<std::string, float>> v) { roman_ = std::move(v); }
   std::vector<Hyp> Pick(const std::string& typed, float* identity) const;
   std::vector<Hyp> Best(const std::string& typed, float* id) const { return roman ? Pick(typed, id) : Fix(typed, id); }
-  bool IsAvailable() const override { return on && !rows_.empty(); }
+  bool IsAvailable() const override { return on && !off && !rows_.empty(); }
   std::optional<std::vector<mozc::composer::TypeCorrectedQuery>> CorrectComposition(const mozc::ConversionRequest& request) const override;
 
   void Tune() { BuildAlts(); }
 
   bool on = true;
+  bool off = false;  // 強さの設定で、直し案を出さない
   bool roman = false;
   Params p;
 

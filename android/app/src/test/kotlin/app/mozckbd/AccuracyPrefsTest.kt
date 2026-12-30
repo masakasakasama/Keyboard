@@ -13,9 +13,10 @@ class AccuracyPrefsTest {
     @Test fun migratesOldPredictionLevelsAndBoundsNewControls() {
         val p = Prefs(RuntimeEnvironment.getApplication())
         p.sp.edit().clear().commit()
-        assertEquals(3, p.keyPower); assertEquals(3, p.ahead); assertEquals(5, p.flickSensitivity)
+        assertEquals(3, p.keyPower); assertEquals(10, p.ahead); assertEquals(5, p.flickSensitivity)
         p.sp.edit().putInt("keyPower", 3).putInt("ahead", 3).commit()
-        assertEquals(5, p.keyPower); assertEquals(5, p.ahead)
+        assertEquals(5, p.keyPower); assertEquals("前の強さは引き継がない", 10, p.ahead)
+        p.sp.edit().putInt("aheadLevel", 0).commit(); assertEquals("出さない設定は引き継ぐ", 0, p.ahead)
         p.keyPower = 10; p.ahead = 9; p.flickSensitivity = 10
         val reopened = Prefs(RuntimeEnvironment.getApplication())
         assertEquals(10, reopened.keyPower); assertEquals(9, reopened.ahead); assertEquals(10, reopened.flickSensitivity)

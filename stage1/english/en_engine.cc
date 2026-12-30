@@ -446,7 +446,7 @@ std::string Engine::Eval(const std::string& line) {
   if (f[0] == "tap" && f.size() > 3) {  // tap 前の文章 打った字 位置の列（x y をキー幅の単位で。位置のない字は -1 -1）
     std::vector<Touch> t; std::stringstream ss(f[3]);
     for (char c : f[2]) { float x = -1, y = -1; ss >> x >> y; t.push_back({x, y, c}); }
-    Result r = Suggest(f[1], t, 8);
+    Result r = Suggest(f[1], t, 12);
     return "{\"known\":" + std::string(r.literal_known ? "true" : "false") + ",\"auto\":" + q(r.autocorrect) + ",\"cands\":" + list(r.cands) + "}";
   }
   if ((f[0] == "word" || f[0] == "touch") && f.size() > 2) {
@@ -457,7 +457,7 @@ std::string Engine::Eval(const std::string& line) {
       while (ss >> x >> k >> y) { t.push_back({x, y, KeyAt(x, y)}); ss >> k; }
       if (f.size() > 3 && f[3] == "1" && !t.empty()) t[0].c = Up(t[0].c);
     }
-    Result r = Suggest(f[1], t, 8);
+    Result r = Suggest(f[1], t, 12);
     return "{\"literal\":" + q(r.literal) + ",\"known\":" + (r.literal_known ? "true" : "false") + ",\"auto\":" + q(r.autocorrect) + ",\"cands\":" + list(r.cands) + "}";
   }
   if (f[0] == "join" && f.size() > 3) return "{\"join\":" + q(Join(f[1], f[2], f[3])) + "}";

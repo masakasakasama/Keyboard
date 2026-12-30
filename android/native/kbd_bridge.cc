@@ -16,6 +16,7 @@
 #include "engine/engine.h"
 #include "engine/modules.h"
 #include "kbd/kana_fix.h"
+#include "kbd/rank.h"
 #include "prediction/zero_query_dict.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
@@ -97,6 +98,8 @@ struct Bridge::Impl {
   bool context_set = false;  // preceding_text を渡すか
   std::string context;
   int limit = 40;
+  Ranker rank;        // 文脈での並べ替え
+  bool ranking = false;
   Output last;
 
   Output Run(Input input) {
@@ -255,7 +258,33 @@ struct Bridge::Impl {
     last.Clear();
   }
 
-  std::string Json(const Output& o) {
+  // 予測変換の強さ 1〜10
+  void Level(int n) {
+    //                        重さの倍率 直す差 隣   向き  抜け・入替 ゛゜小
+    static const float kFix[4][6] = {{.8f, 4, 4, 5, 7, 3.5f}, {.8f, 2, 4, 5, 7, 3.5f}, {.8f, 1, 4, 5, 7, 3.5f}, {.8f, 1, 3.5f, 4.5f, 5.5f, 3}};
+    const float* k = kFix[n <= 3 ? 0 : n <= 5 ? 1 : n == 6 ? 2 : 3];
+    auto& p = fix->p; p.scale = k[0]; p.gate = k[1]; p.side = k[2]; p.flick = k[3]; p.miss = p.swap = k[4]; p.drop = p.miss + 1; p.mod = k[5]; fix->Tune();
+    fix->off = n <= 2; ranking = n >= 9; setenv("PRED_N", n >= 10 ? "16" : "8", 1);
+    setenv("FIX_TOP", n >= 7 ? "4.5" : "2.5", 1);  // 広く直すぶん、1番目に出すのは確かなときだけにする
+  }
+  // 候補を出す順番。打ち間違いの直し案と、本人が前に選んだものは、元の位置から動かさない
+  std::vector<int> Places(const Output& o) const {
+    std::vector<int> at; const auto& v = o.all_candidate_words();
+    for (int i = 0; i < v.candidates_size(); ++i) at.push_back(i);
+    if (!ranking || !rank.ready() || at.size() < 2) return at;
+    std::string typed; for (const auto& g : o.preedit().segment()) typed += g.key();
+    std::vector<int> free; std::vector<std::string> w;
+    for (int i = 0; i < v.candidates_size() && i < 60; ++i) {
+      bool keep = false;
+      for (const int a : v.candidates(i).attributes()) keep |= a == mozc::commands::TYPING_CORRECTION || a == mozc::commands::USER_HISTORY || a == mozc::commands::USER_DICTIONARY;
+      if (!keep) { free.push_back(i); w.push_back(v.candidates(i).value()); }
+    }
+    const auto r = rank.Order(context, typed, w);
+    for (size_t i = 0; i < free.size(); ++i) at[free[i]] = free[r[i]];
+    return at;
+  }
+
+  std::string Json(const Output& o, bool order = false) {
     std::string s = "{\"preedit\":[";
     for (int i = 0; i < o.preedit().segment_size(); ++i) {
       const auto& g = o.preedit().segment(i);
@@ -265,7 +294,9 @@ struct Bridge::Impl {
     }
     s += "],\"cands\":[";
     int n = 0;
-    for (const auto& c : o.all_candidate_words().candidates()) {
+    std::vector<int> at; if (order) at = Places(o);
+    for (int i = 0; i < o.all_candidate_words().candidates_size(); ++i) {
+      const auto& c = o.all_candidate_words().candidates(order ? at[i] : i);
       if (n >= limit) break;
       if (HalfMark(c.value())) continue;
       if (n++) s += ",";
@@ -342,6 +373,13 @@ std::string Bridge::Eval(const std::string& line) {
   if (f[0] == "fixdata") {  // かなの打ち間違いを直すための表を読む
     return m.fix->LoadTable(arg) ? "{}" : "{\"error\":\"load\"}";
   }
+  if (f[0] == "rankdata") {  // 並べ替えの表を読む
+    return m.rank.Load(arg) ? "{}" : "{\"error\":\"load\"}";
+  }
+  if (f[0] == "level") {  // 予測変換の強さ
+    m.Level(atoi(arg.c_str()));
+    return "{}";
+  }
   if (f[0] == "fix") {  // 打ち間違いの直し案を出すか
     m.fix->on = arg == "1";
     m.fix->roman = false;
@@ -383,7 +421,7 @@ std::string Bridge::Eval(const std::string& line) {
     const auto cs = Chars(arg);
     for (size_t i = 0; i < cs.size(); ++i)
       m.last = m.Key(cs[i], i + 1 == cs.size());
-    return m.Json(m.last);
+    return m.Json(m.last, true);
   }
   if (f[0] == "steps") {  // 1字打つごとの候補を全部返す
     m.CancelIfComposing();
@@ -391,7 +429,7 @@ std::string Bridge::Eval(const std::string& line) {
     for (const auto& c : Chars(arg)) {
       m.last = m.Key(c, true);
       if (s.size() > 1) s += ",";
-      s += m.Json(m.last);
+      s += m.Json(m.last, true);
     }
     return s + "]";
   }

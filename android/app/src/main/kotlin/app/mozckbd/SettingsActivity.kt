@@ -65,7 +65,7 @@ class SettingsActivity : Activity() {
         }
         card {
             go("touch", "フリック感度 ${prefs.flickSensitivity}・押し間違い補正 ${level(prefs.keyPower)}")
-            go("convert", "文章の先読み ${level(prefs.ahead)}・英語の自動修正 ${onOff(prefs.enFix)}")
+            go("convert", "予測変換 ${level(prefs.ahead)}・候補 ${if (prefs.twoRows) 2 else 1}段・英語の自動修正 ${onOff(prefs.enFix)}")
             go("layout", "日本語 ${if (prefs.qwertyJa) "ローマ字" else "フリック"}・英語 QWERTY")
             go("words", "${prefs.words.size}語を登録")
             go("look", "高さ ${prefs.height}・横幅 ${prefs.wide}%・${HANDS[prefs.hand]}・振動 ${onOff(prefs.haptic)}")
@@ -98,13 +98,19 @@ class SettingsActivity : Activity() {
     private fun convert() {
         trial("ここで打って試せます")
         card {
-            levelBar("ahead", "文章の先読み", 0, prefs.ahead, "オフ", "5＝前の「大」", "強い", {
-                when { it == 0 -> "続きの言葉を出しません。"
-                    it <= 2 -> "確定した後に、次の言葉だけを出します。"
-                    it <= 4 -> "確定した後に、次の言葉と、最大${InputLevels.japaneseDepth(it)}つつないだ続きを出します。"
-                    else -> "打っている途中にも出します。最大${InputLevels.japaneseDepth(it)}つつなぎます。" + if (it > 5) "候補は増えますが、的外れなものも増えます。" else "" } + example(it)
+            levelBar("ahead", "予測変換の強さ", 0, prefs.ahead, "オフ", "おすすめは10", "強い", {
+                when { it == 0 -> "次の言葉を出しません。打っている言葉の候補は出ます。"
+                    it <= 3 -> "辞書が中心。" + if (it == 1) "次の言葉は3つまで。打ち間違いは直しません。" else if (it == 2) "打ち間違いは直しません。" else "打ち間違いは、はっきりしたものだけ直し案を出します。"
+                    it <= 5 -> "辞書に加えて、打ち間違いの直し案と、よく書く続きを出します。"
+                    it <= 8 -> if (it == 6) "打ち間違いの直し案を増やし、よく書く続きを、打っている途中でも先に出します。" else "打ち間違いの直し案をさらに増やし、1回書いた続きも、打っている途中で先に出します。"
+                    it == 9 -> "8までに加えて、日本語の候補を、前の文章に合う順に並べます。"
+                    else -> "9に加えて、候補を広く探します。" } + example(it)
             }) { prefs.ahead = it }
-            note("続きは候補に出すだけで、選ばない限り入りません。")
+            note("強くしても、長い文を勝手に作ることはありません。")
+        }
+        card("候補の段数") {
+            choice(listOf("rows1" to "1段", "rows2" to "2段（一度に見える候補が増えます）"), if (prefs.twoRows) "rows2" else "rows1") { prefs.twoRows = it == "rows2" }
+            note("字とキーの大きさは変わりません。2段にすると、キーボードが少し高くなります。横向きでは1段です。")
         }
         card("絵文字") { 
             box.addView(TextView(this).apply { text = "言葉に合う絵文字を候補に出す（ありがとう → 🙏、birthday → 🎂）"; textSize = 14f; setTextColor(pal.sub) })
@@ -122,10 +128,10 @@ class SettingsActivity : Activity() {
     private fun example(level: Int): String {
         if (level == 0) return ""
         if (!Mozc.ready) return "\n\n例は、上の欄で一度キーボードを開くと出ます。"
-        val t = android.os.SystemClock.elapsedRealtimeNanos()
-        val a = Mozc.ahead("今日は", InputLevels.japaneseDepth(level)); val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t) / 1e6
-        val list = if (level <= 2) a.first.take(4) else (a.first.take(2) + a.second.take(3)).distinct()
-        return "\n\n例「今日は」の続き：${list.joinToString("、")}\nこの端末でかかった時間：${if (ms < 1) "1ミリ秒未満" else "%.0fミリ秒".format(ms)}"
+        Mozc.eval("cancel"); Mozc.eval("level", "$level"); Mozc.eval("fix", "1"); Mozc.eval("context", "新聞の")
+        val t = android.os.SystemClock.elapsedRealtimeNanos(); val a = Mozc.eval("type", "きじ")?.cands ?: emptyList(); val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t) / 1e6
+        Mozc.eval("context", "山で"); val b = Mozc.eval("type", "きじ")?.cands ?: emptyList(); Mozc.eval("cancel"); Mozc.eval("level", "${prefs.ahead}")
+        return "\n\n例「新聞の」の後に「きじ」：${a.take(4).joinToString("、")}\n例「山で」の後に「きじ」：${b.take(4).joinToString("、")}\nこの端末でかかった時間：${if (ms < 1) "1ミリ秒未満" else "%.0fミリ秒".format(ms)}"
     }
 
     private fun layouts() {

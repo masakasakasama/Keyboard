@@ -100,17 +100,17 @@ class ScreenTest {
         hold("e", 130f, "5c"); println("長押し: $text"); assertTrue(text, text.endsWith("è")); tap("back")
         hold("h", 0f, "5d"); assertTrue(text, text.endsWith("("))
         tap("shift"); tap("shift"); tap("a"); tap("b"); assertTrue(text, text.endsWith("AB")); tap("shift"); tap("c"); assertTrue(text, text.endsWith("ABc")); shot("5e")
-        // 先読みの強さ
-        for (p in listOf(0, 2, 3, 5)) {
+        // 予測変換の強さ
+        for (p in listOf(0, 2, 5, 10)) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
             fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
             if (p == 5) { assertTrue("何も書いていない欄では出さない", words().none { it.length > 2 && it.any { c -> c in 'ぁ'..'ゖ' } && it != "あいう" }); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
-            tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("先読み$p " + words().take(12)); shot("19_ahead$p")
-            if (p >= 3) { val w = words().first { it.startsWith("朝から") && it.length > 3 }; all(root).first { it is android.widget.TextView && it.text == w }.performClick(); idle(); assertEquals("今日は$w", text)
+            tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("強さ$p " + words().take(12)); shot("19_ahead$p")
+            if (p == 0) assertTrue("続きを出さない", words().none { it == "は" || it == "朝から" }) else { val b = all(root).first { it is CandidateBar }; val w = all(b).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.length > 1 && it.text.all { c -> c in 'ぁ'..'ゖ' || c in '一'..'鿿' } }; val t = w.text.toString(); assertTrue("長い文は出さない $t", t.length <= 8); w.performClick(); idle(); assertEquals("今日は$t", text)
                 s.onStartInputView(s.info, false); idle(); println("開き直し " + words().take(8)) }
         }
         // 文が終わった後も、続きが見つからない言葉の後も、候補とアイコンを残す
-        Prefs(s).ahead = 3; open(plain); tap("た"); tap("な"); tap("、", dy = -90f); tap("enter"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); shot("20_after")
+        Prefs(s).ahead = 10; open(plain); tap("た"); tap("な"); tap("、", dy = -90f); tap("enter"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); shot("20_after")
         assertTrue("文の後も候補が残る", all(root).any { it is android.widget.TextView && it.text == "お疲れ様です" }); for (t in listOf("clip", "quiet", "tools")) assertEquals(View.VISIBLE, all(root).first { it.tag == t }.visibility)
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         // 送信した後の2文目も大文字で始まる（文頭の指定が無い欄でも、欄の作り直しが無くても）
@@ -284,6 +284,18 @@ class ScreenTest {
             val y = b.height - 20f; fun be(a: Int) = MotionEvent.obtain(0, 0, a, 20f, y, 0).let { b.dispatchTouchEvent(it) }
             be(MotionEvent.ACTION_DOWN); b.show(listOf("候補C", "候補A"), "-", false); assertEquals("押している間は変えない", "候補A", cells()[0].text.toString()); be(MotionEvent.ACTION_UP); idle(); assertEquals("見えていた字が入る", listOf(1), picked); assertEquals("候補C", cells()[0].text.toString())
         }
+        part("候補の2段") {
+            Prefs(s).english = false; Prefs(s).twoRows = false; open(plain); lay(); val one = root.measuredHeight; kana("かい"); lay(); assertEquals(one, root.measuredHeight); shot("33_rows1")
+            fun cells() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }
+            assertEquals("1段", 1, cells().map { it.top }.distinct().size); val size = cells()[0].textSize; val key = kb.center("あ"); val rh = kb.center("た").second - key.second
+            Prefs(s).twoRows = true; open(plain); lay(); val two = root.measuredHeight; assertEquals("1段分だけ高い", (CandidateBar.WORDS * s.resources.displayMetrics.density).toInt(), two - one); kana("かい"); lay(); shot("33_rows2")
+            assertEquals("候補が出ても高さは同じ", two, root.measuredHeight); assertEquals("2段", 2, cells().map { it.top }.distinct().size); assertEquals("字の大きさは同じ", size, cells()[0].textSize); assertEquals("キーの大きさは同じ", rh, kb.center("た").second - kb.center("あ").second, 1f)
+            val w = (cells()[0].parent.parent as View).width; val seen = cells().filter { it.right <= w }; println("見える候補 " + seen.map { it.text }); assertTrue("上の段から順に並ぶ", seen.map { it.top }.zipWithNext().all { (a, b) -> a <= b }); assertTrue("長くても幅の6割まで", cells().all { it.width <= w * 6 / 10 + 1 }); assertTrue("重ならない", cells().groupBy { it.top }.values.all { r -> r.zipWithNext().all { (a, b) -> a.right <= b.left } })
+            val c = seen.first { it.top > 0 }; val t = c.text.toString(); c.performClick(); idle(); assertEquals("下の段も選べる", t, text)
+            open(plain); kana("きょうはともだちとえいがをみにいくのでよるごはんはいりません"); lay(); shot("33_rows_long"); assertTrue(cells().all { it.width <= w * 6 / 10 + 1 })
+            open(plain); tap("abc"); for (x in "mor") tap(x.toString()); lay(); shot("33_rows_en"); assertEquals("英語でも高さは同じ", two, root.measuredHeight); assertEquals("英語も2段", 2, cells().map { it.top }.distinct().size); open(plain); tap("abc")
+            press("clip"); lay(); assertEquals("貼り付けの一覧でも同じ", two, root.measuredHeight); shot("33_rows_clip"); press("clip"); tap("emoji"); lay(); assertEquals("絵文字でも同じ", two, root.measuredHeight); shot("33_rows_emoji"); open(plain)
+        }
         // 欄の種類に合わせた配列、横向きの高さ、速い空白
         part("欄の種類") {
             open(InputType.TYPE_CLASS_PHONE); assertEquals(Layout.NUMBER, kb.layout); tap("0"); tap("9"); assertEquals("09", text); shot("29_phone"); open(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD); assertEquals(Layout.NUMBER, kb.layout); tap("1"); assertEquals("1", text)
@@ -352,7 +364,7 @@ class ScreenTest {
         fun shows(t: String) = all(root).any { it is android.widget.TextView && t in it.text.toString() }
         for (night in listOf("+night", "+notnight")) { RuntimeEnvironment.setQualifiers(night)
             for (g in listOf(null, "touch", "convert", "layout", "look", "learn", "stats", "copy", "words", "manage")) { settings(g); shot("11_${g ?: "home"}_${night.drop(1)}") } }
-        val home = settings(); assertTrue("最初の画面にはスイッチやつまみを置かない", all(root).none { it is android.widget.Switch || it is android.widget.SeekBar }); assertTrue(shows("フリック感度 5・押し間違い補正 5")); assertTrue(shows("文章の先読み 10"))
+        val home = settings(); assertTrue("最初の画面にはスイッチやつまみを置かない", all(root).none { it is android.widget.Switch || it is android.widget.SeekBar }); assertTrue(shows("フリック感度 5・押し間違い補正 5")); assertTrue(shows("予測変換 10・候補 2段"))
         all(root).first { it.tag == "go-touch" }.performClick(); assertEquals("touch", shadowOf(home).nextStartedActivity.getStringExtra("page"))
         fun bar(id: String, min: Int, value: Int) { val b = all(root).first { it.tag == id } as android.widget.SeekBar; assertEquals(min, b.min); assertEquals(10, b.max); assertEquals(value, b.progress); assertEquals("$value / 10", (all(root).first { it.tag == "$id-value" } as android.widget.TextView).text.toString()); assertTrue((all(root).first { it.tag == "$id-effect" } as android.widget.TextView).text.isNotEmpty()) }
         val touchPage = settings("touch"); bar("flickSensitivity", 1, 5); bar("keyPower", 0, 5); assertTrue(all(root).any { it is EditText })

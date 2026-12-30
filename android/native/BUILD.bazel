@@ -13,11 +13,18 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "rank",
+    srcs = ["rank.cc"],
+    hdrs = ["rank.h"],
+)
+
+mozc_cc_library(
     name = "kbd_bridge",
     srcs = ["kbd_bridge.cc"],
     hdrs = ["kbd_bridge.h"],
     deps = [
         ":kana_fix",
+        ":rank",
         "//base:system_util",
         "//base:util",
         "//data_manager",

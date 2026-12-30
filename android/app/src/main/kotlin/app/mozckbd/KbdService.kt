@@ -51,13 +51,14 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         clips = Clips.get(this)
         habits = Habits(File(filesDir, "habits.tsv"))
         clips.onChange = { panel?.fill(); render() }
-        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.copied = ::copied; comp.emoji = ::jaEmoji
-        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
+        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.usual = ::usual; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
             Mozc.eval("fixdata", Engine.unpack(this, "kana", "kana.lm.xz").path)
+            Mozc.eval("rankdata", Engine.unpack(this, "rank", "rank.tab.xz").path)
             English.init(this)
             EmojiWords.init(this)
             main.post { giveWords(); if (!prefs.purged) { en.purge(); prefs.purged = true }; wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
@@ -116,12 +117,20 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             override fun moved(old: Int, now: Int, from: Int, to: Int) = selected(old, old, now, now, from, to)
         }); look = lp
         b.calc = { comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = { openLook(false) }; b.translate = { openLook(true) }
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (KeyboardView.totalHeight(this@KbdService, prefs) * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else if (v === cp) (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, 0)) }; sizes()
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
             setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
             addView(lp, LinearLayout.LayoutParams(-1, -2)); addView(b, LinearLayout.LayoutParams(-1, -2)); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
+    }
+
+    /** 高さの設定（キー・数字の段・候補の段数・画面の向き）を、重ねて出す画面にも合わせる */
+    private fun sizes() {
+        val b = bar ?: return; val h = resources.displayMetrics.density
+        b.lines = if (prefs.twoRows && resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) 2 else 1
+        val words = b.lines * CandidateBar.WORDS; val key = KeyboardView.totalHeight(this, prefs)
+        for ((v, x) in listOf(b.grid to 0, panel to words, emoji to CandidateBar.TOOLS + words, calc to CandidateBar.TOOLS + words)) (v as View?)?.let { it.layoutParams = it.layoutParams.apply { height = ((key + x) * h).toInt() } }
     }
 
     // パスワードなどの自動入力。候補の行に出す
@@ -148,7 +157,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         else if (shown.isNotEmpty() && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() != shown.take(shownAt)) forget()
         val k = kb ?: return
         panel?.close(); emoji?.close(); clips.catchUp(); clips.scan(); readCopy()
-        k.startField(); k.sync(); k.requestLayout(); k.place()
+        k.startField(); k.sync(); sizes(); k.requestLayout(); k.place()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
         // URL の欄と、アプリが入力の補助を断っている欄では、候補は出すが勝手には直さない。パスワードとメールの欄では何も出さない
@@ -213,6 +222,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 送信などで欄が空になったら、そこまでを1つの文として覚える */
     private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
     private fun mine(b: String) = if (prefs.habits && !secret && !plainKeys) habits.next(b).filter { s -> b.isNotEmpty() && b.trimEnd().last() !in "。！？!?\n" || Habits.fits(s, kb?.layout == Layout.ENGLISH) } else emptyList()
+    private fun usual(b: String) = if (prefs.habits && !secret && !plainKeys && b.isNotEmpty()) habits.next(b, 20, InputLevels.ownTimes(prefs.ahead)) else emptyList()
     private fun copied(s: String) = if (prefs.copyWords && !secret) copy.match(s) else emptyList()
     /** 10分以内にコピーした文から、言葉と読みを取り出しておく */
     private fun readCopy() {

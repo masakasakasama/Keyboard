@@ -12,37 +12,16 @@ object InputLevels {
     /** 高いほど短い動きでフリックになる。5=従来と同じ15dp。 */
     fun flickDp(level: Int) = intArrayOf(26, 23, 20, 17, 15, 13, 11, 9, 7, 5)[flick(level) - 1]
 
-    // Beam幅はネイティブ側の既存上限。探索深さだけ最大6までに制限。
-    fun japaneseDepth(level: Int) = when {
-        level <= 2 -> 1
-        level <= 4 -> 2
-        level <= 6 -> 3
-        level <= 8 -> 4
-        level == 9 -> 5
-        else -> 6
-    }
-    fun englishDepth(level: Int) = japaneseDepth(level).coerceAtMost(5)
-    fun englishBranches(level: Int) = when (level.coerceIn(0, 10)) {
-        in 0..2 -> 0
-        3, 4 -> 2
-        5 -> 3
-        6, 7 -> 4
-        8, 9 -> 5
-        else -> 6
-    }
-    /** 長い候補の前に残す短い候補。レベル5は従来どおり2件。 */
-    fun firstShort(level: Int) = when {
-        level <= 3 -> 3
-        level <= 7 -> 2
-        else -> 1
-    }
-    fun shortStep(level: Int) = if (level <= 4) 2 else 1
-    fun composingDepth(level: Int) = when {
-        level <= 5 -> 2
-        level <= 7 -> 3
-        level <= 9 -> 4
-        else -> 5
-    }
-    fun composingShort(level: Int) = if (level < 8) 1 else 2
-    fun composingLong(level: Int) = (level - 3).coerceIn(2, 6)
+    // 予測変換の強さ（1〜10）。強くしても文を長く作らず、目当ての言葉が上に来るようにする。
+    //  1〜3 辞書が中心 / 4〜5 打ち間違いの直しと、本人がよく書く続き / 6〜8 直しと個人学習を強く / 9〜10 広く探し、前の文章に合う順に並べる
+    // 変換エンジン側の段は native/kbd_bridge.cc の Level にある
+    const val DEFAULT_POWER = 10
+    /** 本人がよく書く続きを出すか */
+    fun own(level: Int) = level >= 4
+    /** 打っている途中の候補も、本人がよく書く続きを先にするか */
+    fun ownFirst(level: Int) = level >= 6
+    /** 何回書いたら「よく書く」とみなすか（打っている途中の並び） */
+    fun ownTimes(level: Int) = if (level >= 7) 1 else 2
+    /** 英語の候補の数 */
+    fun english(level: Int) = if (level >= 9) 16 else 10
 }
