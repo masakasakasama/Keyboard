@@ -43,6 +43,9 @@ class TranslateTest {
         val lines = ask("ありがとう。\n\nまた明日！", "en").split('\n'); assertEquals(lines.toString(), 3, lines.size); assertEquals("", lines[1])
         for (t in listOf("今日は疲れたから早く寝るね", "駅に着いたら連絡して", "この前はごちそうさまでした。次は私が払います！", "了解です", "電車が遅れているので、10分ほど遅刻しそうです。すみません。", "資料を添付しましたので、ご確認をお願いいたします。", "お疲れ様です", "めっちゃうまい😂")) ask(t, "en")
         for (t in listOf("What time do you want to eat?", "Sorry, I can't make it tonight.", "lol that's hilarious", "Could you send me the address of the restaurant?", "Your package has been delivered to the front desk.", "Let me know if you have any questions.", "I miss you", "ok")) ask(t, "ja")
+        assertEquals("OK", ask("ok", "ja")); assertEquals("Got it.", ask("了解です。", "en")); assertEquals("会いたい！", ask("I miss you!", "ja"))
+        val two = ask("この前はごちそうさまでした。次は私が払います！", "en"); assertTrue(two, Regex("[.!] [A-Z]").containsMatchIn(two)); assertTrue('？' in ask("Can you come? I have two tickets.", "ja"))
+        ask("明日の会議、3時からでもいいですか？", "en"); ask("ごめん、今日行けなくなった", "en"); ask("荷物が届いていないのですが、確認していただけますか？", "en"); ask("Check https://example.com for details", "ja")
         assertEquals("", ask("", "en")); assertEquals("", ask(" \n ", "ja").trim())
     }
 }
