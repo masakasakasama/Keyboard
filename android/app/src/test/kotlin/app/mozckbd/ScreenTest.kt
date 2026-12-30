@@ -332,11 +332,15 @@ class ScreenTest {
         fun copyText(t: String) = cm.setPrimaryClip(android.content.ClipData.newPlainText("", t))
         val ops = shadowOf(s.getSystemService(android.app.AppOpsManager::class.java)); val usage = shadowOf(s.getSystemService(android.app.usage.UsageStatsManager::class.java))
         fun usageMode(m: Int) = ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), s.packageName, m)
-        fun front(type: Int) = usage.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(System.currentTimeMillis()).setEventType(type).setPackage("com.example").setClass("Main").build())
+        // 試験用のクリップボードは、時刻に起動からの時間を入れる（実機は今の時刻）ので、それに合わせる
+        fun front(type: Int) = usage.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(android.os.SystemClock.uptimeMillis()).setEventType(type).setPackage("com.example").setClass("Main").build())
         usageMode(android.app.AppOpsManager.MODE_IGNORED); open(plain); copyText("kyoka-nashi"); Thread.sleep(300); idle(); assertTrue(clips.unsure); assertEquals(0, clips.items.size)
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); shot("12_unsure"); all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle()
         usageMode(android.app.AppOpsManager.MODE_ALLOWED); assertFalse(clips.unsure); copyText("secure-folder"); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
-        front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); Thread.sleep(20)
+        fun later() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(50))
+        front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); later(); front(android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED); later()
+        copyText("secure-folder-2"); Thread.sleep(300); idle(); assertEquals("通常の画面が退いた後", 0, clips.items.size)
+        later(); front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); later(); open(plain); Thread.sleep(300); idle(); assertEquals("戻って開いても取り込まない", 0, clips.items.size)
         cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://150@media/external/images/media/3")))); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
         open(plain); cm.setPrimaryClip(android.content.ClipData.newPlainText("", "東京都千代田区1-1")); waitFor { clips.items.size == 1 }
         val pic = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7799CC.toInt()) }; val png = java.io.ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
