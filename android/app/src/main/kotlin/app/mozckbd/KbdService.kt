@@ -131,7 +131,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun sizes() {
         val b = bar ?: return; val h = resources.displayMetrics.density
         b.lines = if (prefs.twoRows && resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE) 2 else 1
-        val words = b.lines * CandidateBar.WORDS; val key = KeyboardView.totalHeight(this, prefs)
+        val words = CandidateBar.wordsHeight(b.lines); val key = KeyboardView.totalHeight(this, prefs)
         for ((v, x) in listOf(b.grid to 0, panel to words, emoji to CandidateBar.TOOLS + words, calc to CandidateBar.TOOLS + words)) (v as View?)?.let { it.layoutParams = it.layoutParams.apply { height = ((key + x) * h).toInt() } }
     }
 

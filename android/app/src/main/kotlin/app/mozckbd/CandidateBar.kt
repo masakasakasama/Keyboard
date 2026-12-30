@@ -20,7 +20,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private var pal = Palette(c); private val dp = resources.displayMetrics.density
     private val row = Rows(c)
     /** 候補の段数。高さは段数だけで決まり、候補の数では変わらない */
-    var lines = 1; set(v) { if (field != v) { field = v; row.lines = v; look0 = null; words.layoutParams = words.layoutParams.apply { height = (v * WORDS * dp).toInt() } } }
+    var lines = 1; set(v) { if (field != v) { field = v; row.lines = v; look0 = null; words.layoutParams = words.layoutParams.apply { height = (wordsHeight(v) * dp).toInt() } } }
     private val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
     /** 自動入力の候補（パスワードなど）。普通の候補が無いときだけ出す */
     var chips: List<View> = emptyList(); set(v) {
@@ -80,7 +80,15 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private var toolsOpen = false
     private var last: (() -> Unit)? = null
 
-    companion object { const val TOOLS = 36; const val WORDS = 42 }  // 行の高さ（候補は1段分）
+    companion object {
+        /** 長い候補どうしは、1番目と同じ所を … にして、違う所だけを見せる */
+        fun differing(first: String, s: String): String {
+            var p = first.commonPrefixWith(s).length; var q = first.commonSuffixWith(s).length.coerceAtMost(minOf(first.length, s.length) - p)
+            if (p < 4) p = 0 else p -= 1; if (q < 4) q = 0 else q -= 1
+            if (p > 0 && s[p].isLowSurrogate()) p--; if (q > 0 && s[s.length - q].isLowSurrogate()) q--
+            return (if (p > 0) "…" else "") + s.substring(p, s.length - q) + if (q > 0) "…" else ""
+        }
+        const val TOOLS = 28; fun wordsHeight(lines: Int) = if (lines > 1) 30 * lines else 36 }  // 行の高さ
     init {
         setBackgroundColor(pal.bg); orientation = VERTICAL
         addView(LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL
@@ -88,7 +96,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(extra, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
             addView(gear, LayoutParams((44 * dp).toInt(), -1))
         }, LayoutParams(-1, (TOOLS * dp).toInt()))
-        addView(words.apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
+        addView(words.apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (wordsHeight(1) * dp).toInt()))
         grid.addView(flow)
         row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { moreShown() } }
     }
@@ -141,7 +149,9 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         while (row.childCount > list.size) row.removeViewAt(row.childCount - 1)
         while (row.childCount < list.size) { val i = row.childCount; row.addView(cell("", 18f) { tap(i) }.apply { setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }) }
         list.forEachIndexed { i, s -> (row.getChildAt(i) as TextView).apply {
-            if (text.toString() != s) text = s
+            val t = if (i > 0 && paint.measureText(s) > wide * .5f) differing(list[0], s) else s
+            if (text.toString() != t) text = t
+            contentDescription = if (t == s) null else s
             val on = i == strong; setTextColor(if (!on) inkOnBar else if (i == corrected) correctionColor else topAccent)  // 空白を押すとこれになる
             typeface = if (on) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
         } }
@@ -150,16 +160,18 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (open) fillGrid()
     }
 
+    private val wide get() = if (scroll.width > 0) scroll.width else resources.displayMetrics.widthPixels - (40 * dp).toInt()
     /** 入りきらないときだけ、広げる印を出す。場所は空けておき、候補の並びは動かさない */
     private fun moreShown() { more.visibility = if (open || cands.isNotEmpty() && row.width > scroll.width && scroll.width > 0) View.VISIBLE else View.INVISIBLE }
+    /** 広げた一覧。選んだら閉じてキーに戻る（次の候補は候補欄に出す） */
     private fun fillGrid() {
         flow.removeAllViews(); grid.scrollTo(0, 0)
-        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { tap(i) }.apply { setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
+        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { open = false; tap(i) }.apply { setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
     }
 
     /**
-     * 候補の並び。1段なら横に続ける。2段なら、見えている幅いっぱいに上の段、下の段の順に詰め、残りは横に送った先へ同じように並べる。
-     * 長い候補は、幅の6割で切って真ん中を … にする（広げた一覧では全部見える）
+     * 候補の並び。1段なら横に続ける。2段なら、見えている幅に上の段、下の段の順に詰め、残りは横に送った先へ同じように並べる。
+     * 段の右に空きが残ったら、後ろの短い候補で埋める。見えている幅より長い候補だけ、真ん中を … にする（広げた一覧では全部見える）
      */
     private class Rows(c: Context) : ViewGroup(c) {
         var lines = 1; set(v) { field = v; requestLayout() }
@@ -169,14 +181,16 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             val h = MeasureSpec.getSize(hs); setMeasuredDimension(run(h, false).coerceAtLeast(page), h)
         }
         private fun run(h: Int, put: Boolean): Int {
-            val lh = h / lines; var x = 0; var line = 0; var from = 0; var end = 0
+            val lh = h / lines; val used = ArrayList<Int>(); var end = 0   // used: 段ごとに、どこまで埋まったか（ページ×段）
             for (i in 0 until childCount) {
                 val v = getChildAt(i)
-                if (!put) v.measure(MeasureSpec.makeMeasureSpec(page * 6 / 10, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(lh, MeasureSpec.EXACTLY))
+                if (!put) v.measure(MeasureSpec.makeMeasureSpec(page, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(lh, MeasureSpec.EXACTLY))
                 val w = v.measuredWidth
-                if (lines > 1 && x > 0 && x + w > page) { x = 0; if (++line == lines) { line = 0; from += page } }
-                if (put) v.layout(from + x, line * lh, from + x + w, (line + 1) * lh)
-                x += w; end = maxOf(end, from + x)
+                val r = if (lines == 1) 0 else used.indexOfFirst { it + w <= page }.let { if (it < 0) used.size else it }
+                while (used.size <= r) used += 0
+                val x = r / lines * page + used[r]; val y = r % lines * lh
+                if (put) v.layout(x, y, x + w, y + lh)
+                used[r] += w; end = maxOf(end, x + w)
             }
             return end
         }
