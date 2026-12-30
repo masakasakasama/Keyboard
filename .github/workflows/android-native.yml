@@ -74,7 +74,7 @@ jobs:
         run: |
           V=$(git rev-list --count HEAD); mkdir -p out; cp app/build/outputs/apk/release/*.apk out/yubi-keyboard-$V.apk || true; cp updater/build/outputs/apk/release/*.apk out/yubi-updater.apk || true; cp updater/build/shots/* app/build/shots/ || true
           tar czf out/shots.tgz -C app/build $(cd app/build; ls -d shots test-results reports 2>/dev/null) || true
-          gh release create "draft-$V" --draft --target "$GITHUB_SHA" --title "指キーボード 0.1.$V" --notes "試作版" out/*
+          gh release create "draft-$V" --draft --target "$GITHUB_SHA" --title "Fude 0.1.$V" --notes "試作版" out/*
       # コミット文に [公開] と書いた版だけを、試験に全部通ったときに限って配る。
       # prerelease にするのは、前回版の自動更新（「最新」を見る）に拾わせないため
       - name: Publish for the updater
@@ -88,6 +88,6 @@ jobs:
           cp app/build/outputs/apk/release/*.apk pub/yubi-keyboard.apk; cp updater/build/outputs/apk/release/*.apk pub/yubi-updater.apk
           echo "$V $(sha256sum pub/yubi-keyboard.apk | cut -d' ' -f1)" > pub/version.txt; cat pub/version.txt
           echo "$(grep -oP "versionCode = \K\d+" updater/build.gradle.kts) $(sha256sum pub/yubi-updater.apk | cut -d' ' -f1)" > pub/updater.txt; cat pub/updater.txt
-          gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "指キーボード" --notes "指キーボードの配布欄。更新アプリがここを見ます。"
+          gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "Fude" --notes "Fudeの配布欄。更新アプリがここを見ます。"
           gh release upload yubi pub/yubi-updater.apk pub/yubi-keyboard.apk --clobber
           gh release upload yubi pub/version.txt pub/updater.txt --clobber

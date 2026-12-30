@@ -1,4 +1,4 @@
-翻訳（追加アプリ「指キーボードの翻訳」）
+翻訳（追加アプリ「Fude 翻訳」）
 - 訳す部品: Foxlet Translate v0.5.0 — MIT License, Copyright (c) 2026 yinvoker
   https://github.com/yinvoke/foxlet-translate （同じ場所の v0.5.0 に、MPL-2.0 の部分を含むソースがあります）
   中に Bergamot translator（MPL-2.0）、Marian（MIT）、SentencePiece・ruy（Apache-2.0）などを含みます。全文は翻訳アプリの APK の io/github/yinvoker/foxlet/licenses/ にあります。

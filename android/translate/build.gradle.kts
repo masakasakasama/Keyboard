@@ -10,8 +10,8 @@ android {
         applicationId = "app.mozckbd.translate"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1      // 翻訳アプリを変えたら増やす（約75MBなので、むやみに増やさない）
-        versionName = "1"
+        versionCode = 2      // 翻訳アプリを変えたら増やす（約75MBなので、むやみに増やさない）
+        versionName = "2"
         ndk { abiFilters += listOf("arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

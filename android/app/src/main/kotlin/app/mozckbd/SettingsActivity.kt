@@ -231,7 +231,7 @@ class SettingsActivity : Activity() {
             btn("このキーボードに切り替える") { manager.showInputMethodPicker() }
         }
         card("このアプリ") {
-            note("版：${version()}\n新しい版は、別アプリ「指キーボードの更新」で入れます。")
+            note("版：${version()}\n新しい版は、別アプリ「Fude 更新」で入れます。")
             btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
         }
     }

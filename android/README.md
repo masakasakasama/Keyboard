@@ -1,4 +1,4 @@
-# 指キーボード（Android）
+# Fude（Android のキーボード。前の名前は「指キーボード」）
 
 変換は google/mozc（修正は `native/mozc.patch`）。通信の権限は無い。対象は Android 12 以上（arm64 / x86_64）。
 
