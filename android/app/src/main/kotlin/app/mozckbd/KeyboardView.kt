@@ -290,7 +290,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         val p = presses.remove(id) ?: return
         p.tick?.let(main::removeCallbacks)
         p.hold?.let(main::removeCallbacks)
-        if (p.alt >= 0) { count(InputCounters(keys = 1)); if (learnFlick()) flickModel().neutral(); if (!secret && !quiet && !layout.sym) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); listener.onText(c, -1f, -1f); if (shift == 1) shift = 0 }
+        if (p.alt >= 0) { count(InputCounters(keys = 1)); if (learnFlick()) flickModel().neutral(); if (!secret && !quiet && !layout.sym) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); if (shift == 1) shift = 0; listener.onText(c, -1f, -1f) }
         else if (p.key.id == "abc" && p.dir == 2) listener.onAction("sym")  // ABC を上へフリックすると ☆123
         else if (!p.repeated && !p.slide) {
             if (p.key.act == null) {
@@ -319,12 +319,12 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             val c = cased(k.chars[dir.coerceAtMost(k.chars.size - 1)])
             prev.add(if (layout == Layout.KANA) c else k.id)
             if (prev.size > 8) prev.removeAt(0)
+            if (shift == 1) shift = 0   // 先に戻す。次も大文字にするかは、受け取った側が決める
             if (layout == Layout.ENGLISH && k.id[0] in 'a'..'z') {
                 val (ox, oy) = if (prefs.personal && !secret) model().shiftOf(k.id) else 0f to 0f; val u = keys[0].rect
                 listener.onText(c, (x - u.left) / u.width() - ox, ((y - u.top) / u.height() - oy) * 1.4f)
             } else listener.onText(c, -1f, -1f)
             if (layout == Layout.SYMBOL) { marked = true; if (c == "'" && !stay) listener.onAction("abc") }
-            if (shift == 1) shift = 0
         }
     }
 

@@ -230,7 +230,7 @@ class ScreenTest {
         Translator.offer = false; open(plain); assertTrue(all(root).none { it.tag == "translate" && it.isShown0() }); Translator.offer = true
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("translate"); kana("いぬ"); until("翻訳を追加する"); shot("25_translate_missing"); press("lookClose")
         shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = Translator.UPDATER; longVersionCode = 2; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = Translator.UPDATER } })
-        open(plain); press("translate"); kana("いぬ"); until("先に更新アプリを"); shot("25_translate_old"); press("lookClose")
+        press("translate"); kana("いぬ"); until("先に更新アプリを"); shot("25_translate_old"); press("lookClose")
         pack(Translator.PKG); val asked = ArrayList<String>(); var fail = false
         val fake = android.os.Messenger(android.os.Handler(Looper.getMainLooper()) { m -> val d = m.data; val to = m.replyTo; asked += d.getString("to") + ":" + d.getString("text")
             to.send(android.os.Message.obtain(null, 1, m.arg1, 0).apply { data = android.os.Bundle().apply { putString("wait", "1") } })
