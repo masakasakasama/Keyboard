@@ -10,7 +10,7 @@ get() {
   local n; n=$(basename "$1"); [ -f "src/main/assets/$n.xz" ] && return
   curl -fsSL --retry 4 "$B/$1.gz" | gunzip > "raw/$n"
   grep -oP "\"$(printf %s "$n" | sed 's/\./\\./g')\" to \"\K[0-9a-f]{64}" src/main/kotlin/app/mozckbd/translate/TranslateService.kt | sed "s|$|  raw/$n|" > "raw/$n.sum"
-  [ -s "raw/$n.sum" ]; sha256sum -c "raw/$n.sum"; xz -9 -kc "raw/$n" > "raw/$n.xz"; mv "raw/$n.xz" src/main/assets/
+  [ -s "raw/$n.sum" ]; sha256sum -c "raw/$n.sum"; xz --lzma2=preset=9,dict=4MiB -kc "raw/$n" > "raw/$n.xz"; mv "raw/$n.xz" src/main/assets/
 }
 p=()
 for f in $E/model.enja.intgemm.alphas.bin $E/lex.50.50.enja.s2t.bin $E/srcvocab.enja.spm $E/trgvocab.enja.spm $J/model.jaen.intgemm.alphas.bin $J/lex.50.50.jaen.s2t.bin $J/vocab.jaen.spm; do get $f & p+=($!); done

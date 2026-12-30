@@ -58,8 +58,12 @@ object Engine {
     private fun unpack(c: Context, dir: String, wait: () -> Unit): File {
         val to = File(c.noBackupFilesDir, dir); if (to.isDirectory) return to
         wait(); val tmp = File(c.noBackupFilesDir, "$dir.tmp"); tmp.deleteRecursively(); tmp.mkdirs()
-        FILES.getValue(dir).keys.map { n -> Thread { runCatching { XZInputStream(c.assets.open("$n.xz")).use { i -> File(tmp, n).outputStream().use { i.copyTo(it, 1 shl 16) } } }.onFailure { File(tmp, n).delete() } }.apply { start() } }.forEach { it.join() }
-        check(FILES.getValue(dir).keys.all { File(tmp, it).length() > 0 }) { "空き容量が足りないため、準備できませんでした" }
+        // 1つずつ解く。同時に解くとメモリが足りなくなる
+        try { for (n in FILES.getValue(dir).keys) XZInputStream(c.assets.open("$n.xz")).use { i -> File(tmp, n).outputStream().use { i.copyTo(it, 1 shl 16) } } }
+        catch (e: Throwable) {
+            android.util.Log.w("TRANSLATE", "準備", e); tmp.deleteRecursively()
+            throw IllegalStateException(if (e is OutOfMemoryError) "メモリが足りないため、準備できませんでした" else if (c.noBackupFilesDir.usableSpace < 100_000_000) "空き容量が足りないため、準備できませんでした" else "準備できませんでした（${e.javaClass.simpleName}）", e)
+        }
         check(tmp.renameTo(to)) { "準備できませんでした" }
         return to
     }
