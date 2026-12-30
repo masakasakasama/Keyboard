@@ -206,7 +206,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             if (!(ns == ne && ns == ce) && !stillHere) { finishComposing(); en.reset() }
             return
         }
-        if (kb?.layout == Layout.ENGLISH) { en.moved(); return }
+        if (kb?.layout == Layout.ENGLISH) { en.moved(); if (os != ns || oe != ne) autoShift(); return }   // 文の途中へ動いたら、文頭の大文字をやめる
         // 打っている途中の文字の中をタップしたら、そこにカーソルを移して続きを打てるようにする
         if (comp.active && ns == ne && cs >= 0 && ns in cs..ce) { if (ns != ce || comp.caret != comp.comp.length) comp.moveCaret(ns - cs); return }
         if (comp.active && !(ns == ne && ns == ce)) { finishComposing(); comp.reset() }

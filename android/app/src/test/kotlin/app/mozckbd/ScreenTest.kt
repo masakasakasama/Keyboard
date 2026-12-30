@@ -291,6 +291,7 @@ class ScreenTest {
                 // 空白の前に戻って空白から打つ／空白が2つある間で打って候補を選ぶ。カーソルが動いたことは、実機と同じように知らせる
                 val at = if (way == "空白") 6 else 7; s.field.setText(if (way == "空白") "I like today" else "I like  today"); s.field.setSelection(at)
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600)); s.onUpdateSelection(0, 0, at, at, -1, -1); idle()
+                assertEquals("途中は小文字 $way", 0, kb.shift)
                 if (way == "空白") tap("space"); tap("i"); tap("t")
                 if (way == "空白") tap("space") else { val l = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>(); (l.firstOrNull { it.text.toString() == "“it”" } ?: throw AssertionError("候補 " + l.map { it.text })).performClick() }; idle()
                 assertEquals("空白は1つ $way", "I like it today", text); assertEquals(10, s.field.selectionEnd)
