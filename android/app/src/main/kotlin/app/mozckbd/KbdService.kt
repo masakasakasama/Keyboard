@@ -52,7 +52,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         habits = Habits(File(filesDir, "habits.tsv"))
         clips.onChange = { panel?.fill(); render() }
         comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.copied = ::copied; comp.emoji = ::jaEmoji
-        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.own = ::mine; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
@@ -116,7 +116,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             override fun moved(old: Int, now: Int, from: Int, to: Int) = selected(old, old, now, now, from, to)
         }); look = lp
         b.calc = { comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = { openLook(false) }; b.translate = { openLook(true) }
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (KeyboardView.keyHeight(this@KbdService, prefs) * 4 * h + 8 * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else if (v === cp) (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (KeyboardView.totalHeight(this@KbdService, prefs) * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else if (v === cp) (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
@@ -148,7 +148,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         else if (shown.isNotEmpty() && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() != shown.take(shownAt)) forget()
         val k = kb ?: return
         panel?.close(); emoji?.close(); clips.catchUp(); clips.scan(); readCopy()
-        k.startField(); k.requestLayout(); k.place()
+        k.startField(); k.sync(); k.requestLayout(); k.place()
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME
         val latin = secret || cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
         // URL の欄と、アプリが入力の補助を断っている欄では、候補は出すが勝手には直さない。パスワードとメールの欄では何も出さない
@@ -172,7 +172,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         super.onFinishInputView(finishing)
         look?.close(); calc?.close()
         if (comp.active || en.active) { finishComposing() }
-        comp.reset(); en.reset(); kb?.saveTouches(); Mozc.eval("sync"); habits.learn(); habits.save()
+        comp.reset(); en.reset(); kb?.saveTouches(); Mozc.eval("sync"); habits.learn(); habits.save(); for ((l, a) in lag) prefs.addLag(l, a); lag.clear()
     }
 
     override fun onEvaluateFullscreenMode() = false
@@ -273,9 +273,11 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         k.spaceLabel = if (comp.converting) "次候補" else if (comp.active) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
         if (k.layout == Layout.ENGLISH) {
             k.spaceLabel = "space"; k.enterLabel = label(true)
+            bar?.waiting = en.waiting && !secret
             bar?.show(if (secret) emptyList() else en.labels, if (en.active) "-" else prefs.hand, secret, en.strong, if (en.strong > 0) en.strong else -1)
             return
         }
+        bar?.waiting = false
         if (k.layout.sym) { k.enterLabel = label(english && !plainKeys); if (english && !plainKeys) k.spaceLabel = "space" }
         bar?.show(if (secret) emptyList() else comp.labels, if (comp.active) "-" else prefs.hand, secret)
         if (k.layout != Layout.ENGLISH && !k.layout.sym) k.enterLabel = if (comp.active) "確定" else k.enterLabel.takeIf { it != "確定" } ?: label()
@@ -286,14 +288,24 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         soon()
         val cleared = forgetIfEmptied()
         when (kb?.layout) {
-            Layout.KANA, Layout.ROMAJI -> comp.input(s)
+            // 上の段の数字。打っている途中なら読みに入れ（だい3かい → 第3回）、そうでなければそのまま入れる
+            Layout.KANA, Layout.ROMAJI -> if (!comp.active && s[0].isDigit()) comp.direct(s) else comp.input(s)
             Layout.ENGLISH -> { en.input(if (cleared && caps() && s.length == 1 && s[0].isLetter()) s.uppercase() else s, x, y); autoShift(); later.removeCallbacks(settleSoon); later.postDelayed(settleSoon, 350) }
             // 時刻（10:30）のときは半角の : にする
             else -> if (english) en.symbol(s) else comp.direct(if (s == "：" && before(1).lastOrNull()?.let { it in '0'..'9' } == true) ":" else s)
         }
+        lagged()
     }
 
-    override fun onAction(a: String) { act(a); soon() }
+    override fun onAction(a: String) { act(a); soon(); lagged() }
+    /** 指を離してから、文字を出し終えるまでの時間を数える。何を打ったかは残さない */
+    private val lag = HashMap<String, LongArray>()
+    private fun lagged() {
+        val t = kb?.touchedAt ?: 0; if (t <= 0 || !prefs.inputStats || secret || prefs.quiet || noLearn) return
+        val d = SystemClock.uptimeMillis() - t; if (d !in 0..2000) return
+        val a = lag.getOrPut(if (kb?.layout == Layout.ENGLISH) "en" else "ja") { LongArray(5) }
+        a[0]++; a[1] += d; if (d >= 17) a[2]++; if (d >= 50) a[3]++; a[4] = maxOf(a[4], d)
+    }
     private fun act(a: String) {
         val ic = currentInputConnection ?: return
         forgetIfEmptied()

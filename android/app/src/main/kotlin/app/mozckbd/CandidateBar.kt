@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -87,6 +88,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         }, LayoutParams(-1, (TOOLS * dp).toInt()))
         addView(words.apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
         grid.addView(flow)
+        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { moreShown() } }
     }
 
     private fun cell(s: String, size: Float, on: (() -> Unit)?) = TextView(context).apply {
@@ -98,7 +100,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1, corrected: Int = -1) {
         val typing = now == "-"; if (!typing) side = now
         if (typing || secret) toolsOpen = false
-        last = { show(list, now, secret, strong, corrected) }; correctionIndex = corrected
+        last = { show(list, now, secret, strong, corrected) }
         for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else if (v === trBtn && !canTranslate || v === emojiBtn && !showEmoji) View.GONE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
         handBtn.setImageResource(when (side) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
         extra.removeAllViews()
@@ -110,19 +112,47 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
                 fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
             }
         }
-        cands = list; chipsShown(); row.removeAllViews(); scroll.scrollTo(0, 0)
-        more.visibility = if (list.size > 4) View.VISIBLE else View.GONE
+        if (waiting) return
+        if (holding) { later = { words(list, strong, corrected) }; return }   // 候補を押している間は、並びを変えない
+        words(list, strong, corrected)
+    }
+    /** 次の候補を計算している間。今の並びを見せたまま、押しても何もしない（一瞬消えてちらつくのを防ぐ） */
+    var waiting = false
+    private var holding = false; private var later: (() -> Unit)? = null; private var look0: List<Any?>? = null
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) holding = true
+        val r = super.dispatchTouchEvent(e)
+        // 押した知らせは指を離した後に届くので、並べ替えはその後
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) post { settle() }
+        return r
+    }
+    private fun settle() { holding = false; val f = later; later = null; f?.invoke() }
+    /** 見えている字で選ぶ。押している間に並びが変わっていても、別の候補にはならない */
+    private fun tap(i: Int) {
+        val s = cands.getOrNull(i); if (s == null || waiting) return
+        settle(); val j = if (cands.getOrNull(i) == s) i else cands.indexOf(s); if (j >= 0) pick(j)
+    }
+    private fun words(list: List<String>, strong: Int, corrected: Int) {
+        val now = listOf(list, strong, corrected, inkOnBar, pal.bg); if (now == look0 && row.childCount == list.size) return   // 同じなら、送った位置もそのまま
+        look0 = now; cands = list; correctionIndex = corrected; chipsShown(); scroll.scrollTo(0, 0)
+        // 前の部品を使い回す（1打鍵ごとに作り直すと、そのぶん遅れる）
+        while (row.childCount > list.size) row.removeViewAt(row.childCount - 1)
+        while (row.childCount < list.size) { val i = row.childCount; row.addView(cell("", 18f) { tap(i) }.apply { setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0) }, LayoutParams(-2, -1)) }
+        list.forEachIndexed { i, s -> (row.getChildAt(i) as TextView).apply {
+            if (text.toString() != s) text = s
+            val on = i == strong; setTextColor(if (!on) inkOnBar else if (i == corrected) correctionColor else topAccent)  // 空白を押すとこれになる
+            typeface = if (on) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+        } }
+        moreShown()
         if (list.isEmpty()) { if (open) open = false; return }
-        list.forEachIndexed { i, s -> row.addView(cell(s, 18f) { pick(i) }.apply {
-            setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0)
-            if (i == strong) { setTextColor(if (i == corrected) correctionColor else topAccent); setTypeface(typeface, android.graphics.Typeface.BOLD) }  // 空白を押すとこれになる
-        }, LayoutParams(-2, -1)) }
         if (open) fillGrid()
     }
 
+    /** 入りきらないときだけ、広げる印を出す。場所は空けておき、候補の並びは動かさない */
+    private fun moreShown() { more.visibility = if (open || cands.isNotEmpty() && row.width > scroll.width && scroll.width > 0) View.VISIBLE else View.INVISIBLE }
     private fun fillGrid() {
         flow.removeAllViews(); grid.scrollTo(0, 0)
-        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { pick(i) }.apply { setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
+        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { tap(i) }.apply { setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
     }
 
     /** 左から詰めて折り返す */

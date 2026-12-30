@@ -26,6 +26,11 @@ class Prefs(c: Context) : EnglishComposer.Store {
     /** 1〜10。5は従来と同じ距離。 */
     var flickSensitivity: Int get() = InputLevels.flick(sp.getInt("flickSensitivity", InputLevels.DEFAULT_FLICK)); set(v) = sp.edit().putInt("flickSensitivity", InputLevels.flick(v)).apply()
     /** かなから数字を開いたとき、横並びにする（最後に使ったほう） */
+    /** 文字のキーの上に、数字の段を出す */
+    var numRow: Boolean get() = sp.getBoolean("numRow", true); set(v) = sp.edit().putBoolean("numRow", v).apply()
+    /** キーを離してから処理が終わるまでの時間。回数, 合計ms, 17ms以上, 50ms以上, 最大ms */
+    fun lag(lang: String) = sp.getString("lag.$lang", "")!!.split(',').mapNotNull { it.toLongOrNull() }.takeIf { it.size == 5 }?.toLongArray() ?: LongArray(5)
+    fun addLag(lang: String, a: LongArray) { if (!inputStats || a[0] == 0L) return; val b = lag(lang); for (i in 0..3) b[i] += a[i]; b[4] = maxOf(b[4], a[4]); sp.edit().putString("lag.$lang", b.joinToString(",")).apply() }
     var flatNum: Boolean get() = sp.getBoolean("flatNum", false); set(v) = sp.edit().putBoolean("flatNum", v).apply()
     /** キーボードの横幅（画面の何%か） */
     var wide: Int get() = sp.getInt("wide", 100); set(v) = sp.edit().putInt("wide", v).apply()
@@ -52,7 +57,7 @@ class Prefs(c: Context) : EnglishComposer.Store {
     }
     fun clearCounters() = sp.edit().apply {
         sp.all.keys.filter { it.startsWith("stats.") || it.startsWith("practice.") }.forEach { remove(it) }
-        putInt("statsGen", statsGen + 1)
+        remove("lag.ja"); remove("lag.en"); putInt("statsGen", statsGen + 1)
     }.apply()
     fun practice(lang: String) = PracticeScore(sp.getLong("practice.$lang.chars", 0), sp.getLong("practice.$lang.errors", 0), sp.getLong("practice.$lang.trials", 0))
     fun addPractice(lang: String, result: PracticeScore) {

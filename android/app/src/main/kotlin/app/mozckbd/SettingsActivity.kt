@@ -168,6 +168,7 @@ class SettingsActivity : Activity() {
         card("大きさ") {
             slider("height", "キーの高さ", 44, 70, prefs.height, { "$it" }, "低い", "", "高い") { prefs.height = it }
             slider("wide", "横幅", 60, 100, prefs.wide, { "$it%" }, "狭い", "", "広い") { prefs.wide = it }
+            sw("上に数字の段を出す", prefs.numRow, "日本語でも英語でも、123 を押さずに数字を打てます。横向きでは出しません。") { prefs.numRow = it }
             note("キーボードを開き直すと変わります。")
         }
         card("使う手") { choice(HANDS.toList(), prefs.hand) { prefs.hand = it }; note("片手にすると、その側に寄せます。") }
@@ -267,6 +268,8 @@ class SettingsActivity : Activity() {
         val kinds = listOf("kana" to "かなフリック", "romaji" to "ローマ字", "english" to "英語")
         counterView?.text = buildString {
             append(prefs.counters().summary())
+            append("\n\n指を離してから文字が出るまで")
+            for ((l, n) in listOf("ja" to "日本語", "en" to "英語")) prefs.lag(l).let { a -> append("\n$n：").append(if (a[0] == 0L) "まだ記録がありません" else "平均 %.1fミリ秒　17以上 %.1f%%　50以上 %.1f%%　最大 ${a[4]}（${a[0]}回）".format(a[1].toDouble() / a[0], 100.0 * a[2] / a[0], 100.0 * a[3] / a[0])) }
             append("\n\n指定文の測定\n日本語：").append(prefs.practice("ja").summary())
             append("\n英語：").append(prefs.practice("en").summary())
             for ((h, title) in hands) {

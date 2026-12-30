@@ -43,7 +43,7 @@ object English {
 }
 
 /** 英語を打っている間の状態。打った語は必ず候補の先頭に残し、いつでも元に戻せるようにする。 */
-class EnglishComposer(private val ed: Editor, private val prefs: Store, private val onChange: () -> Unit, private val onCommit: () -> Unit) {
+class EnglishComposer(private val ed: Editor, private val prefs: Store, private val changed: () -> Unit, private val onCommit: () -> Unit) {
     /** 覚えた語の保存先 */
     interface Store {
         var enWords: String
@@ -60,6 +60,16 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
     fun discardFeedback() { contextPending = false }
 
+    /** 急がない計算を後に回す。画面では、空白を先に出してから次の語を考える */
+    var defer: (() -> Unit) -> Unit = { it() }
+    /** 次の語を考えている途中 */
+    var waiting = false; private set
+    private var turn = 0
+    private val onChange = { turn++; waiting = false; changed() }
+    private fun think() {
+        turn++; waiting = true; val t = turn; changed()
+        defer { if (t == turn) { cands = if (active) cands else follow(); onChange() } }
+    }
     var plain = false      // 候補も修正もしない欄
     var noFix = false      // 候補は出すが、自動では直さない欄
     var light = false      // アプリが入力の補助を断っている欄。im → I'm のような ' と I だけは直す
@@ -100,7 +110,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     fun reset() { gap = false; contextPending = false; word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; onChange() }
     /** 利用者がカーソルを動かした */
-    fun moved() { gap = false; if (cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
+    fun moved() { gap = false; if (waiting || cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
     private fun reopen(): Boolean {
         if (plain || active) return false
         val b = ed.before(80)
@@ -336,7 +346,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
     /** 何も打っていないときに、続きを出す */
     fun peek() {
-        if (active || plain || ahead < 3 || cands.isNotEmpty()) return
+        if (active || plain || waiting || ahead < 3 || cands.isNotEmpty()) return
         val b = ed.before(2); if (b.isNotEmpty() && b.last() != ' ' && b.last() !in ".!?\n") return
         cands = follow(); if (cands.isNotEmpty()) onChange()
     }
@@ -354,9 +364,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             else { if (!autoSpace) ed.commit(" "); spaced = !autoSpace }
             fixed = null; recents.clear(); correctionNotice = null
         }
-        autoSpace = false
-        cands = if (plain) emptyList() else follow()
-        onChange()
+        autoSpace = false; cands = emptyList()
+        if (plain) onChange() else think()
     }
 
     fun pick(i: Int) {
@@ -378,7 +387,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         correctionNotice = if (old.isNotEmpty() && old != w) "$old → $w" else null
         if (!replacing) reconsider(w, tail) else recents.clear()
         if (own) remember(w, if (apos || doubt) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
-        autoSpace = tail.isNotEmpty(); spaced = false; cands = follow(); onChange()
+        autoSpace = tail.isNotEmpty(); spaced = false; cands = emptyList(); think()
     }
 
     /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */

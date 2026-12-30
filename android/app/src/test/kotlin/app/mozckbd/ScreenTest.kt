@@ -161,7 +161,7 @@ class ScreenTest {
             tap(if (en) "a" else "さ"); assertEquals("送信の後 $again $en", if (en) "a" else "さ", text.lowercase()); tap("enter")
         }
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
-        tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); for (x in "dont") tap(x.toString()); tap("sym"); tap("?"); assertTrue("123 を押しても直る $text", text.endsWith("on't?")); shot("5f"); tap("abc"); for (x in "cant") tap(x.toString()); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); assertTrue("送信ボタンの前に直る $text", text.endsWith("an't")); tap("enter"); assertTrue("改行で直る", text.endsWith("an't\n")); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("more"); shot("6_symbol2"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); tap("-")
+        tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); for (x in "dont") tap(x.toString()); tap("sym"); tap("?"); assertTrue("123 を押しても直る $text", text.endsWith("on't?")); shot("5f"); tap("abc"); for (x in "cant") tap(x.toString()); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); assertTrue("送信ボタンの前に直る $text", text.endsWith("an't")); tap("enter"); assertTrue("改行で直る", text.endsWith("an't\n")); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); shot("6_symbol2"); tap("more"); tap("-")
         // 絵文字
         tap("emoji"); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)
         // 横幅をせばめる
@@ -225,6 +225,7 @@ class ScreenTest {
         press("look"); tap("abc"); for (c in "meet") tap(c.toString()); until("出会う"); shot("24_dict_en"); assertEquals("朝。dog", text); press("lookClose"); assertEquals("朝。dog", text); tap("a"); assertEquals("閉じた後はアプリに入る", "朝。doga", text.lowercase()); tap("abc")
         }
         // 翻訳：追加アプリが無いときは案内し、あるときは訳を文章に入れる（相手は偽物。訳の中身は翻訳アプリ側で確かめる）
+        val picked = ArrayList<Int>()
         part("翻訳") {
         fun pack(p: String) = shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = p; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = p } })
         Translator.offer = false; open(plain); assertTrue(all(root).none { it.tag == "translate" && it.isShown0() }); Translator.offer = true
@@ -270,6 +271,18 @@ class ScreenTest {
             fun on() = all(root).first { it.tag == "autofill" }.isShown0()
             open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); assertFalse(on()); bar.chips = listOf(chip("taro@example.com"), chip("パスワード")); assertTrue(on()); shot("28_autofill"); assertEquals("高さは変えない", h0, root.measuredHeight)
             open(plain); assertTrue(on()); kana("あ"); assertFalse(on()); assertTrue("あ" in texts()); tap("back"); assertTrue(on()); press("look"); assertFalse(on()); press("lookClose"); assertTrue(on()); s.onStartInput(s.info, false); assertFalse(on()); open(plain)
+        }
+        part("数字の段と候補欄") {
+            Prefs(s).english = false; Prefs(s).qwertyJa = false; open(plain); lay(); val tall = root.measuredHeight; shot("32_num_kana"); tap("1"); tap("0"); assertEquals("10", text); kana("し"); tap("゛"); println("10じ: " + texts().take(12)); tap("back"); tap("back"); tap("back")
+            kana("たい"); tap("back"); tap("back"); for (l in listOf("abc", "sym", "abc")) { tap(l); lay(); assertEquals("高さは同じ", tall, root.measuredHeight) }; tap("5"); assertTrue(text, text.endsWith("5")); shot("32_num_english"); tap("sym"); shot("32_num_symbol")
+            tap("abc"); tap("abc"); Prefs(s).numRow = false; open(plain); lay(); assertTrue(root.measuredHeight < tall); shot("32_num_off"); Prefs(s).numRow = true; open(plain); lay(); assertEquals(tall, root.measuredHeight)
+            // 同じ候補なら、送った位置を保つ。押している間は並びを変えず、見えていた字が入る
+            val b = CandidateBar(s, { picked += it }, {}, {}, {}, {}, {}, {}, {}); fun lb() { b.measure(View.MeasureSpec.makeMeasureSpec(1236, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); b.layout(0, 0, b.measuredWidth, b.measuredHeight); idle() }
+            fun cells() = all(b).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.text.startsWith("候補") }
+            val long = (1..20).map { "候補の言葉$it" }; b.show(long, "-", false); lb(); val sc = cells()[0].parent.parent as android.widget.HorizontalScrollView; sc.scrollTo(300, 0); b.show(long.toList(), "-", false); assertEquals("送った位置を保つ", 300, sc.scrollX)
+            b.show(long.reversed(), "-", false); assertEquals("変わったら先頭", 0, sc.scrollX); lb(); b.show(listOf("候補A", "候補B"), "-", false); lb(); assertEquals(2, cells().size)
+            val y = b.height - 20f; fun be(a: Int) = MotionEvent.obtain(0, 0, a, 20f, y, 0).let { b.dispatchTouchEvent(it) }
+            be(MotionEvent.ACTION_DOWN); b.show(listOf("候補C", "候補A"), "-", false); assertEquals("押している間は変えない", "候補A", cells()[0].text.toString()); be(MotionEvent.ACTION_UP); idle(); assertEquals("見えていた字が入る", listOf(1), picked); assertEquals("候補C", cells()[0].text.toString())
         }
         // 欄の種類に合わせた配列、横向きの高さ、速い空白
         part("欄の種類") {
