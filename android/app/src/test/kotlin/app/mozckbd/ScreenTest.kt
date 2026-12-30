@@ -288,9 +288,11 @@ class ScreenTest {
             Prefs(s).english = true
             for (way in listOf("空白", "候補")) {
                 open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
-                s.field.setText("I like  today".replace("  ", " ")); s.field.setSelection(6); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
-                if (way == "空白") tap("space") else s.field.apply { setText("I like  today"); setSelection(7); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600)) }
-                tap("i"); tap("t"); if (way == "空白") tap("space") else all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().first { it.text == "“it”" }.performClick(); idle()
+                // 空白の前に戻って空白から打つ／空白が2つある間で打って候補を選ぶ。カーソルが動いたことは、実機と同じように知らせる
+                val at = if (way == "空白") 6 else 7; s.field.setText(if (way == "空白") "I like today" else "I like  today"); s.field.setSelection(at)
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600)); s.onUpdateSelection(0, 0, at, at, -1, -1); idle()
+                if (way == "空白") tap("space"); tap("i"); tap("t")
+                if (way == "空白") tap("space") else { val l = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>(); (l.firstOrNull { it.text.toString() == "“it”" } ?: throw AssertionError("候補 " + l.map { it.text })).performClick() }; idle()
                 assertEquals("空白は1つ $way", "I like it today", text); assertEquals(10, s.field.selectionEnd)
             }
             Prefs(s).english = false
