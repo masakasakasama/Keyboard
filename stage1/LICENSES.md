@@ -23,6 +23,7 @@
 | JMdict（jmdict-simplified 3.6.2 の common） | 和英辞書（同上。和英の部分は CC BY-SA 4.0 で提供） | CC BY-SA 4.0（EDRDG の条件で出典を表示） |
 | Unicode CLDR 49（cldr-annotations-full） | 英語の言葉と絵文字の表 | Unicode License v3 |
 | 英語版 Wikiquote 2026-12-01（ドラマや映画のせりふの行） | 英語の会話のつながり（集計値だけを `en.lm` に使用） | CC BY-SA 4.0 |
+| 英語版 Wikipedia 2026-12-01 の質問コーナー（Wikipedia:Reference desk の過去ログの一部、約2,400万語） | 英語のつながり（集計値だけを `en.lm` に使用） | CC BY-SA 4.0 |
 | Tatoeba の英文（manythings.org/anki の配布物 2018-05・2019-04） | 同上 | CC BY 2.0 |
 
 使わなかったもの: Topical-Chat（利用した時点で契約 CDLA-Sharing 1.0 への同意とみなされるため、使わず削除した）
@@ -37,3 +38,5 @@
 |---|---|---|
 | Foxlet Translate v0.5.0 | MIT（中の Bergamot translator は MPL-2.0 ほか） | 配布物の LICENSE・NOTICE |
 | Mozilla の翻訳モデル（ja→en、en→ja） | MPL-2.0 | mozilla/firefox-translations-models の LICENSE、foxlet の NOTICE |
+
+使わなかったもの: Topical-Chat（CDLA-Sharing 1.0）。使うことが契約への同意になると書かれているので、集計にも測定にも使っていない。

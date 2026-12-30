@@ -279,6 +279,7 @@ https://creativecommons.org/licenses/by-sa/4.0/
 - Universal Dependencies English-EWT  https://github.com/UniversalDependencies/UD_English-EWT  CC BY-SA 4.0
 - Taskmaster（上に記載）  CC BY 4.0
 - 英語版ウィキクォート（執筆者）  https://en.wikiquote.org/  CC BY-SA 4.0
+- 英語版ウィキペディアの質問コーナー（執筆者）  https://en.wikipedia.org/wiki/Wikipedia:Reference_desk  CC BY-SA 4.0
 - Tatoeba（執筆者）  https://tatoeba.org/  http://www.manythings.org/anki/  CC BY 2.0
 
 ■ 最近の言葉の辞書（変換用の辞書の一部）

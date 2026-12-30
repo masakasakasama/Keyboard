@@ -55,7 +55,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     // 空白を入れずに続けて打つ。何語でも分ける。名前・ローマ字・のばした語は分けない
     for ((k, w) in listOf("howareyou " to "how are you ", "whatareyoudoing " to "what are you doing ", "iwanttogohome " to "I want to go home ", "idontknow " to "I don't know ", "imonmyway " to "I'm on my way ", "wheredoyouwanttoeat " to "where do you want to eat ", "ihavetogotoworktomorrowmorning " to "I have to go to work tomorrow morning ", "seeyoutomorow " to "see you tomorrow ", "howareyou?" to "how are you?", "how'are you " to "how are you ", "see'you later " to "see you later ")) t("続けて打つ", k, w)
     undo("howareyou ", "howareyou "); st.enWords = ""
-    for (k in listOf("arigatou", "sumimasen", "otsukaresama", "masakasakasama", "shibuyaeki", "hahahaha", "sooooo", "supabase", "entschuldigung", "krankenhaus", "hometown", "somewhere", "notebook")) t("分けない", "$k ", "$k ")
+    for (k in listOf("arigatou", "sumimasen", "otsukaresama", "masakasakasama", "shibuyaeki", "hahahaha", "sooooo", "entschuldigung", "krankenhaus", "hometown", "somewhere", "notebook")) t("分けない", "$k ", "$k "); t("分けない", "supabase ", "Supabase ")
     // 次の語は後から考える。その前に続きを打ったら、古い答えは捨てる
     run { val q = ArrayList<() -> Unit>(); c.defer = { q += it }; e.text.clear(); c.reset(); type("thank "); check("空白が先に出る", e.text, e.text.toString() == "thank " && c.waiting && c.labels.isEmpty()); q.removeAt(0)(); check("後から候補", c.labels, "you" in c.labels && !c.waiting)
         c.reset(); e.text.clear(); q.clear(); type("thank "); type("y"); val l = c.labels; q.forEach { it() }; check("古い答えは捨てる", c.labels, c.labels == l && !c.waiting); q.clear(); type("ou "); c.moved(); q.forEach { it() }; check("動かしたら捨てる", c.labels, c.labels.isEmpty()); c.defer = { it() } }

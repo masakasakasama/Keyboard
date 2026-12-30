@@ -48,10 +48,11 @@ struct Params {
   float oov = 15.0f;      // 辞書にない語とみなす点数
   float oov_len = 0.4f;   // その1字あたり
   float margin_known = 5.0f;    // 辞書にある語を直すのに必要な差
-  float margin_unknown = 1.5f;  // 辞書にない語を直すのに必要な差
+  float margin_unknown = 2.2f;  // 辞書にない語を直すのに必要な差
   float margin_cap = 6.0f;      // 文中の大文字始まり（名前など）への追加
   float brief = 0.7f;      // 3字以下の語を直すときの、足りない1字あたりの追加
-  float other = 3.0f;      // 打った字で始まる語があるとき、そうでない語を後ろへ下げる
+  float other = 4.0f;      // 打った字で始まる語があるとき、そうでない語を後ろへ下げる
+  float cut = 0.5f;        // 辞書にない語を2語以上に分けるのに必要な差
   float gap = 5.5f;        // 空白の打ち忘れ・余分な空白
   float apos = 1.5f;       // ' を補うのに必要な、出やすさの差
 };
@@ -73,12 +74,14 @@ class Engine {
  private:
   struct Head { uint32_t a, b, pos; uint16_t n, bo; };
   struct Node { uint32_t lo, hi; uint32_t child, nchild; char c; bool end; };
-  struct Ctx { int h2 = -1, h1 = -1; };
+  struct Ctx { int h2 = -1, h1 = -1, h3 = -1; };
+  struct Head3 { uint32_t a, b, c, pos; uint16_t n, bo; };
   int Find(const std::string& w) const;
   Ctx Context(const std::string& before) const;
   float Lm(const Ctx& c, int w) const;
   float Backoff(const Ctx& c) const;
   const Head* FindHead(const std::vector<Head>& h, uint32_t a, uint32_t b) const;
+  const Head3* FindQuad(const Ctx& c) const;   // 3語前からのつながり（ENLM3 だけ）
   bool Lookup(const Head& h, int base, uint32_t w, float* cost) const;
   // 空白の代わりに下の段の字を押した・空白を忘れた（howbare → how are）
   std::string Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, const std::vector<std::array<float, 27>>& cost, bool names, float* score, int* parts) const;
@@ -89,8 +92,9 @@ class Engine {
   std::vector<std::string> words_, disp_;
   std::vector<uint16_t> uni_;
   std::vector<Head> bh_, th_;
-  std::vector<uint32_t> bid_, tid_;
-  std::vector<uint16_t> bc_, tc_;
+  std::vector<Head3> qh_;
+  std::vector<uint32_t> bid_, tid_, qid_;
+  std::vector<uint16_t> bc_, tc_, qc_;
   std::vector<Node> trie_;
   std::map<std::string, int> short_;  // dont → don't の番号
   std::vector<uint32_t> top_;

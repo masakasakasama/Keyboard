@@ -78,17 +78,18 @@ bool Engine::Load(const std::string& path) {
 }
 bool Engine::LoadBytes(std::string s) {
   const char* q = s.data();
-  if (s.size() < 32 || memcmp(q, "ENLM2", 5)) return false;
+  if (s.size() < 40 || memcmp(q, "ENLM", 4) || (q[4] != '2' && q[4] != '3')) return false;
+  const bool four = q[4] == '3';
   q += 8;
   auto u32 = [&] { uint32_t v; memcpy(&v, q, 4); q += 4; return v; };
-  n_ = u32(); uint32_t nb = u32(), eb = u32(), nt = u32(), et = u32(), bl = u32();
+  n_ = u32(); uint32_t nb = u32(), eb = u32(), nt = u32(), et = u32(), nq = four ? u32() : 0, eq = four ? u32() : 0, bl = u32();
   const char* e = q + bl;
   while (q < e) {
     words_.emplace_back(q); q += words_.back().size() + 1;
     disp_.emplace_back(q); q += disp_.back().size() + 1;
   }
   auto arr = [&](auto& v, size_t n) { v.resize(n); memcpy(v.data(), q, n * sizeof(v[0])); q += n * sizeof(v[0]); };
-  arr(uni_, n_); arr(bh_, nb); arr(bid_, eb); arr(bc_, eb); arr(th_, nt); arr(tid_, et); arr(tc_, et);
+  arr(uni_, n_); arr(bh_, nb); arr(bid_, eb); arr(bc_, eb); arr(th_, nt); arr(tid_, et); arr(tc_, et); arr(qh_, nq); arr(qid_, eq); arr(qc_, eq);
   Build();
   return true;
 }
@@ -119,9 +120,9 @@ int Engine::Find(const std::string& w) const {
 }
 
 Engine::Ctx Engine::Context(const std::string& b) const {
-  // カーソルの前から直前の2語を取り出す。文の始めは特別な語 <s>（番号 n_）
+  // カーソルの前から直前の3語までを取り出す。文の始めは特別な語 <s>（番号 n_）
   Ctx c; std::vector<int> h; size_t i = b.size(); bool start = false, stop = false, comma = false;
-  while (h.size() < 2 && !start && !stop) {
+  while (h.size() < 3 && !start && !stop) {
     while (i > 0 && b[i - 1] == ' ') --i;
     if (i == 0 || strchr(".!?\n:;", b[i - 1])) { start = true; break; }
     size_t e = i;
@@ -132,14 +133,21 @@ Engine::Ctx Engine::Context(const std::string& b) const {
     if (w < 0) { stop = true; break; }
     h.push_back(w);
   }
-  if (start && h.size() < 2) h.push_back(n_);
+  if (start && h.size() < 3) h.push_back(n_);
   if (h.size() > 0) c.h1 = h[0];
   if (h.size() > 1) c.h2 = h[1];
+  if (h.size() > 2) c.h3 = h[2];
   return c;
 }
 const Engine::Head* Engine::FindHead(const std::vector<Head>& v, uint32_t a, uint32_t b) const {
   auto it = std::lower_bound(v.begin(), v.end(), std::make_pair(a, b), [](const Head& h, const std::pair<uint32_t, uint32_t>& k) { return h.a != k.first ? h.a < k.first : h.b < k.second; });
   return it != v.end() && it->a == a && it->b == b ? &*it : nullptr;
+}
+const Engine::Head3* Engine::FindQuad(const Ctx& c) const {
+  if (c.h3 < 0 || c.h2 < 0 || c.h1 < 0 || qh_.empty()) return nullptr;
+  const std::array<uint32_t, 3> k{(uint32_t)c.h3, (uint32_t)c.h2, (uint32_t)c.h1};
+  auto it = std::lower_bound(qh_.begin(), qh_.end(), k, [](const Head3& h, const std::array<uint32_t, 3>& k) { return std::array<uint32_t, 3>{h.a, h.b, h.c} < k; });
+  return it != qh_.end() && it->a == k[0] && it->b == k[1] && it->c == k[2] ? &*it : nullptr;
 }
 bool Engine::Lookup(const Head& h, int base, uint32_t w, float* cost) const {
   const auto& ids = base == 2 ? tid_ : bid_; const auto& cs = base == 2 ? tc_ : bc_;
@@ -148,13 +156,17 @@ bool Engine::Lookup(const Head& h, int base, uint32_t w, float* cost) const {
   *cost = cs[it - ids.begin()] * kUnit; return true;
 }
 float Engine::Lm(const Ctx& c, int w) const {
-  // 2語前まで見て、なければ1語前、それもなければ単語だけの出やすさに戻る。
+  // 3語前まで見て、なければ2語前、1語前、それもなければ単語だけの出やすさに戻る。
   // 各段の確率は足し合わせる（引いておいた分を下の段に配る）。
   double p = std::exp(-uni_[w] * kUnit); float x;
   if (c.h1 >= 0)
     if (auto* h = FindHead(bh_, c.h1, 0)) p = std::exp(-h->bo * kUnit) * p + (Lookup(*h, 1, w, &x) ? std::exp(-x) : 0);
   if (c.h1 >= 0 && c.h2 >= 0)
     if (auto* h = FindHead(th_, c.h2, c.h1)) p = std::exp(-h->bo * kUnit) * p + (Lookup(*h, 2, w, &x) ? std::exp(-x) : 0);
+  if (auto* h = FindQuad(c)) {
+    auto b = qid_.begin() + h->pos, e = b + h->n, it = std::lower_bound(b, e, (uint32_t)w);
+    p = std::exp(-h->bo * kUnit) * p + (it != e && *it == (uint32_t)w ? std::exp(-qc_[it - qid_.begin()] * kUnit) : 0);
+  }
   return -std::log(p);
 }
 
@@ -163,6 +175,7 @@ float Engine::Backoff(const Ctx& c) const {
   float s = 0;
   if (c.h1 >= 0) if (auto* h = FindHead(bh_, c.h1, 0)) s += h->bo * kUnit;
   if (c.h1 >= 0 && c.h2 >= 0) if (auto* h = FindHead(th_, c.h2, c.h1)) s += h->bo * kUnit;
+  if (auto* h = FindQuad(c)) s += h->bo * kUnit;
   return s;
 }
 
@@ -170,6 +183,7 @@ std::vector<Cand> Engine::Next(const std::string& before, int n) const {
   Ctx c = Context(before); std::vector<uint32_t> ids(top_);
   if (c.h1 >= 0) if (auto* h = FindHead(bh_, c.h1, 0)) ids.insert(ids.end(), bid_.begin() + h->pos, bid_.begin() + h->pos + h->n);
   if (c.h1 >= 0 && c.h2 >= 0) if (auto* h = FindHead(th_, c.h2, c.h1)) ids.insert(ids.end(), tid_.begin() + h->pos, tid_.begin() + h->pos + h->n);
+  if (auto* h = FindQuad(c)) ids.insert(ids.end(), qid_.begin() + h->pos, qid_.begin() + h->pos + h->n);
   std::sort(ids.begin(), ids.end()); ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
   std::vector<Cand> v; const bool start = c.h1 == n_;
   for (uint32_t w : ids) {
@@ -263,7 +277,7 @@ std::string Engine::Join(const std::string& before, const std::string& x, const 
     const int i = Find(*k == 1 ? a + b : a + *k + b); if (i < 0) continue;
     const float s = p.lm * Lm(c, i) + p.gap; if (s < best) { best = s; w = i; }
   }
-  if (w < 0 || words_[w].size() < 3 || best + (ia >= 0 && ib >= 0 ? 5.0f : 2.0f) > apart) return "";
+  if (w < 0 || words_[w].size() < 3 || best + (ia >= 0 && ib >= 0 ? 4.0f : 2.0f) > apart) return "";
   std::string r = disp_[w].empty() ? words_[w] : disp_[w]; if (x[0] >= 'A' && x[0] <= 'Z') r[0] = Up(r[0]);
   return r;
 }
@@ -415,7 +429,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     float ss; int k; float single = odd ? p.lm * Lm(ctx, lit) + dl - 3.0f : Unknown(ctx, m) + dl - p.margin_unknown;
     for (auto& x : full) single = std::min(single, x.first);
     std::string sp = Split(ctx, t, low, cost, midcap, &ss, &k);
-    if (!sp.empty() && ss + 1.0f < single) { r.autocorrect = sp; r.split = true; }
+    if (!sp.empty() && ss + p.cut < single) { r.autocorrect = sp; r.split = true; }
   }
   if (lit >= 0 && r.autocorrect.empty() && !disp_[lit].empty() && !camel) r.autocorrect = disp_[lit];
   if (upper && !r.autocorrect.empty()) r.autocorrect[0] = Up(r.autocorrect[0]);
@@ -438,11 +452,11 @@ std::string Engine::Eval(const std::string& line) {
     return s + "]";
   };
   if (f[0] == "set" && f.size() > 2) {
-    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"brief", &p.brief}, {"other", &p.other}, {"gap", &p.gap}, {"far", &p.far}, {"slip", &p.slip}, {"more", &p.more}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
+    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"brief", &p.brief}, {"other", &p.other}, {"gap", &p.gap}, {"cut", &p.cut}, {"far", &p.far}, {"slip", &p.slip}, {"more", &p.more}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
     if (!m.count(f[1])) return "{\"error\":\"param\"}";
     *m[f[1]] = strtof(f[2].c_str(), nullptr); return "{}";
   }
-  if (f[0] == "next") return "{\"next\":" + list(Next(f.size() > 1 ? f[1] : "", 5)) + "}";
+  if (f[0] == "next") return "{\"next\":" + list(Next(f.size() > 1 ? f[1] : "", 16)) + "}";
   if (f[0] == "tap" && f.size() > 3) {  // tap 前の文章 打った字 位置の列（x y をキー幅の単位で。位置のない字は -1 -1）
     std::vector<Touch> t; std::stringstream ss(f[3]);
     for (char c : f[2]) { float x = -1, y = -1; ss >> x >> y; t.push_back({x, y, c}); }

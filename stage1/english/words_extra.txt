@@ -1,0 +1,10 @@
+# 英語の辞書に足す語（自作）。日本で英字のまま打つことの多い語と、IT の語。大文字を含む語は、その形で出す
+natto udon soba yakisoba tonkotsu shoyu miso gyudon katsudon oyakodon tonkatsu karaage tempura edamame yuzu shiso wasabi mochi daifuku dango dorayaki okonomiyaki takoyaki yakitori yakiniku shabushabu sukiyaki
+onigiri bento gyoza nabe oden senbei umeboshi tsukemono hojicha genmaicha sencha matcha mugicha umeshu shochu izakaya kaiseki omakase teriyaki ponzu dashi katsuobushi nori furikake tamagoyaki chawanmushi unagi maguro
+kawaii otaku manga keitai konbini kombini shinkansen tatami futon kotatsu genkan engawa onsen ryokan sento matsuri hanami yukata kimono geta furoshiki origami ikebana bonsai karaoke pachinko purikura gachapon
+senpai kohai sensei genki arigato arigatou konnichiwa konbanwa ohayo oyasumi itadakimasu gochisousama sumimasen gomen daijoubu ganbatte otsukaresama yoroshiku sugoi yabai mottainai natsukashii ikigai wabisabi omotenashi
+Yokosuka Kamakura Hakone Nikko Atami Karuizawa Umeda Namba Dotonbori Gion Arashiyama Kanazawa Takayama Niseko Furano Otaru Hakodate Okinawa Ishigaki Miyakojima Yakushima Hiroshima Miyajima Kobe Himeji Nara Sendai Niigata
+Akihabara Harajuku Ikebukuro Ueno Asakusa Roppongi Ebisu Nakameguro Kichijoji Shimokitazawa Odaiba Ginza Shinagawa Haneda Narita Kansai Chubu Umeda Tenjin Hakata Sakae
+Suica Pasmo Icoca Rakuten Mercari Uniqlo Muji Nitori Daiso Lawson FamilyMart PayPay Doutor Komeda Saizeriya Yoshinoya Sukiya Matsuya Aisin Denso Hitachi Panasonic Olympus Shiseido
+numpy pandas pytorch tensorflow Gradle Bazel Terraform Ansible Jenkins Grafana Prometheus nginx PostgreSQL MySQL SQLite Redis Supabase Vercel Cloudflare Netlify Groq Anthropic Copilot Gemini Mistral Ollama
+allowlist denylist codespace codespaces repo repos monorepo linter autocomplete autocorrect screenshot screenshots onboard offboarding wireframe wireframes

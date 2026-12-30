@@ -1,4 +1,4 @@
-"""英語の単語データに、外国の地名などのつづりを足す。 add_words.py <en.lm> <places.tsv> <閲覧数のフォルダ> <出力>
+"""英語の単語データに、外国の地名などのつづりを足す。 add_words.py <en.lm> <places.tsv> <閲覧数のフォルダ> <出力> [自作の語の一覧]
 出典は日本語版ウィキペディアの書き出しにあるつづり（CC BY-SA 4.0）。並び順が変わるので、つながりの表の番号も付け直す。"""
 import sys, re, struct, glob, math, unicodedata
 src, places, pv, out = sys.argv[1:5]
@@ -25,8 +25,12 @@ for l in open(places, encoding='utf8'):
     for w in s.split():
         a = unicodedata.normalize('NFKD', w).encode('ascii', 'ignore').decode()
         if re.fullmatch('[A-Z][a-z]{4,17}', a) and a.lower() not in have: new[a.lower()] = (max(v, new.get(a.lower(), (0,))[0]), w if w != a else a)
+mine = {}
+for l in open(sys.argv[5], encoding='utf8') if len(sys.argv) > 5 else []:
+    for w in l.split('#')[0].split():
+        if w.lower() not in have: mine[w.lower()] = w if w != w.lower() else ''; new.pop(w.lower(), None)
 c = lambda v: int(max(8000, min(9200, 9300 - 180 * math.log2(v + 1))))   # 既存のいちばん珍しい語より少し後ろ
-A = sorted([(w, Dp[i], uni[i], i) for i, w in enumerate(W)] + [(w, d, c(v), -1) for w, (v, d) in new.items()], key=lambda r: r[0].encode())
+A = sorted([(w, Dp[i], uni[i], i) for i, w in enumerate(W)] + [(w, d, c(v), -1) for w, (v, d) in new.items()] + [(w, d, 7000, -1) for w, d in mine.items()], key=lambda r: r[0].encode())
 M = [0] * (S + 1)
 for i, r in enumerate(A):
     if r[3] >= 0: M[r[3]] = i
