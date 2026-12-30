@@ -52,6 +52,10 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     for ((k, w) in listOf("howbare you " to "how are you ", "see younlater " to "see you later ", "what is goi g on " to "what is going on ", "he told us a out his life " to "he told us about his life ", "you did 't tell me " to "you didn't tell me ", "th e end " to "the end ", "it was i  the oven " to "it was in the oven ", "thankyou so much " to "thank you so much ", "i want a car " to "I want a car ", "come on in " to "come on in ", "cabin notebook combat rainbow " to "cabin notebook combat rainbow ")) t("空白の押し間違い", k, w)
     undo("howbare ", "howbare "); st.enWords = ""
     for (k in listOf("tomor", "yester", "someth", "togeth", "becau")) { e.text.clear(); c.reset(); type(k); check("途中の語は分けない $k", c.labels.take(3), c.labels.none { ' ' in it && it.startsWith(k.take(2)) && !it.startsWith(k) }) }
+    // 空白を入れずに続けて打つ。何語でも分ける。名前・ローマ字・のばした語は分けない
+    for ((k, w) in listOf("howareyou " to "how are you ", "whatareyoudoing " to "what are you doing ", "iwanttogohome " to "I want to go home ", "idontknow " to "I don't know ", "imonmyway " to "I'm on my way ", "wheredoyouwanttoeat " to "where do you want to eat ", "ihavetogotoworktomorrowmorning " to "I have to go to work tomorrow morning ", "seeyoutomorow " to "see you tomorrow ", "howareyou?" to "how are you?")) t("続けて打つ", k, w)
+    undo("howareyou ", "howareyou "); st.enWords = ""
+    for (k in listOf("arigatou", "sumimasen", "otsukaresama", "masakasakasama", "shibuyaeki", "hahahaha", "sooooo", "supabase", "entschuldigung", "krankenhaus", "hometown", "somewhere", "notebook")) t("分けない", "$k ", "$k ")
     // , や ? の前に空白を残さない
     t("句読点の前", "hello ,", "hello,"); t("句読点の前", "are you ok ?", "are you OK?"); t("顔文字は詰めない", "thanks :)", "thanks :)")
     e.text.clear(); c.reset(); type("how are yo"); c.pick(c.labels.indexOf("you")); c.finish(keep = true); c.symbol("?"); check("候補の後に123から?", e.text, e.text.toString() == "how are you?")

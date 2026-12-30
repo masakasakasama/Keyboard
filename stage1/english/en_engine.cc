@@ -120,12 +120,13 @@ int Engine::Find(const std::string& w) const {
 
 Engine::Ctx Engine::Context(const std::string& b) const {
   // カーソルの前から直前の2語を取り出す。文の始めは特別な語 <s>（番号 n_）
-  Ctx c; std::vector<int> h; size_t i = b.size(); bool start = false, stop = false;
+  Ctx c; std::vector<int> h; size_t i = b.size(); bool start = false, stop = false, comma = false;
   while (h.size() < 2 && !start && !stop) {
     while (i > 0 && b[i - 1] == ' ') --i;
     if (i == 0 || strchr(".!?\n:;", b[i - 1])) { start = true; break; }
     size_t e = i;
     while (i > 0 && (Alpha(b[i - 1]) || b[i - 1] == '\'')) --i;
+    if (e == i && h.empty() && !comma && b[i - 1] == ',') { --i; comma = true; continue; }   // コンマの後も、前の語を手がかりにする
     if (e == i) { stop = true; break; }  // 日本語や記号の後ろ
     int w = Find(Lower(b.substr(i, e - i)));
     if (w < 0) { stop = true; break; }
@@ -182,23 +183,76 @@ std::vector<Cand> Engine::Next(const std::string& before, int n) const {
   return v;
 }
 
-std::string Engine::Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, bool names, float* score) const {
-  const int m = low.size(); std::string best; *score = kInf;
-  auto fine = [&](int w, size_t len) { return w >= 0 && (len > 1 || words_[w] == "a" || words_[w] == "i") && uni_[w] * kUnit < (len < 3 ? 9.0f : 14.5f); };
-  auto show = [&](int w) { return disp_[w].empty() ? words_[w] : disp_[w]; };
-  for (int i = 1; i < m; ++i) for (int skip = 0; skip < 2; ++skip) {
-    if (names && !(i == 1 && low[0] == 'i')) continue;   // 文中の大文字始まりは名前かもしれないので、「I」だけを分ける
-    if (skip && (i + 1 >= m || !strchr("cvbnm", low[i]))) continue;
-    const std::string x = low.substr(0, i), y = low.substr(i + skip);
-    const int a = Find(x); if (!fine(a, x.size())) continue;
-    auto sh = short_.find(y); const int b = sh != short_.end() ? sh->second : Find(y); if (!fine(b, y.size())) continue;
-    float g = p.gap;
-    if (skip) { float d = t[i].y < 0 ? 1.4f : 3.5f * kRow - t[i].y; g = std::min(p.sub_cap, d * d / (2 * p.sigma * p.sigma * kRow * kRow)); }
-    Ctx n; n.h2 = c.h1; n.h1 = a;
-    const float s = g + p.lm * (Lm(c, a) + Lm(n, b));
-    if (s < *score) { *score = s; best = show(a) + " " + show(b); }
+// 空白を入れずに続けて打ったもの・空白の代わりに下の段の字を押したものを、何語でも分ける（whatareyoudoing・howbare）。
+// 位置 i から始まる語を木でたどり、打ち間違いの点数と、前の語とのつながりの合計がいちばん小さい分け方を選ぶ。
+std::string Engine::Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, const std::vector<std::array<float, 27>>& cost, bool names, float* score, int* parts) const {
+  const int m = low.size(); *score = kInf; *parts = 0;
+  struct State { float s; int h2, h1, from, back, n; };  // back: 前の状態の番号
+  struct Arc { int w, end; float d; };
+  std::vector<State> all; std::vector<std::vector<int>> at(m + 1);
+  all.push_back({0, c.h2, c.h1, 0, -1, 0}); at[0].push_back(0);
+  std::vector<Arc> arcs; std::string path;
+  auto gap = [&](int i, bool slip) {   // i の字を、空白の打ち間違いとみなす
+    if (!slip) return p.gap;
+    const float d = t[i].y < 0 ? 1.4f : 3.5f * kRow - t[i].y; return std::min(p.sub_cap, d * d / (2 * p.sigma * p.sigma * kRow * kRow)) + p.slip;
+  };
+  for (int i = 0; i < m; ++i) {
+    auto& q = at[i]; if (q.empty()) continue;
+    std::sort(q.begin(), q.end(), [&](int a, int b) { return all[a].s < all[b].s; });
+    if (q.size() > 10) q.resize(10);
+    arcs.clear(); path.clear();
+    auto walk = [&](auto&& self, int node, int k, float d, int edits) -> void {
+      const Node& nd = trie_[node]; const int len = path.size();
+      if (len && nd.end) {
+        const float u = uni_[nd.lo] * kUnit;
+        if (len == 1 ? (path[0] == 'a' || path[0] == 'i') && d < 1.5f : u < (len < 3 ? 8.0f : len < 5 ? 14.0f : 15.5f) && (len > 2 || d < 4.0f)) arcs.push_back({(int)nd.lo, k, d});
+      }
+      if (len >= 20) return;
+      for (uint32_t x = 0; x < nd.nchild; ++x) {
+        const int ch = nd.child + x; const char a = trie_[ch].c; path.push_back(a);
+        const float lim = 5.5f + 0.75f * (len + 1);
+        if (a == '\'' && k < m && low[k] == '\'') self(self, ch, k + 1, d, edits);   // 打った '
+        else if (a == '\'') { if (d + p.quote < lim) self(self, ch, k, d + p.quote, edits); }
+        else {
+          if (k < m && low[k] != '\'') { const float e = d + cost[k][a - 'a']; if (e < lim) self(self, ch, k + 1, e, edits); }
+          if (!edits && len) {
+            if (path[len - 1] == a && d + p.twin < lim) self(self, ch, k, d + p.twin, 1);                 // 重なる字の抜け
+            if (k + 1 < m && low[k] != low[k + 1] && low[k + 1] == a) for (uint32_t y = 0; y < trie_[ch].nchild; ++y) {  // 入れ替え
+              const int c2 = trie_[ch].child + y; if (trie_[c2].c != low[k]) continue;
+              const float e = d + p.swap; if (e < lim + 1) { path.push_back(low[k]); self(self, c2, k + 2, e, 1); path.pop_back(); }
+            }
+            if (k + 1 < m && low[k] == low[k - 1] && low[k + 1] == a) { const float e = d + p.twin + cost[k + 1][a - 'a']; if (e < lim) self(self, ch, k + 2, e, 1); }  // 重なる字の余分
+          }
+        }
+        path.pop_back();
+      }
+    };
+    walk(walk, 0, i, 0, 0);
+    // 同じ終わりの語は、よさそうなものだけ残す
+    std::sort(arcs.begin(), arcs.end(), [&](const Arc& a, const Arc& b) { return a.end != b.end ? a.end < b.end : a.d + uni_[a.w] * kUnit < b.d + uni_[b.w] * kUnit; });
+    const std::vector<int> from = q;
+    for (size_t x = 0, n = 0; x < arcs.size(); ++x) {
+      n = x && arcs[x].end == arcs[x - 1].end ? n + 1 : 0; if (n >= 12) continue;
+      const Arc& a = arcs[x];
+      for (int b : from) {
+        const State g = all[b]; if (names && g.n == 1 && !(g.from == 0 && words_[g.h1][0] == 'i')) continue;   // 文中の大文字始まりは名前かもしれないので、I・I'm などだけを分ける
+        Ctx h; h.h2 = g.h2; h.h1 = g.h1;
+        const float s = g.s + a.d + p.lm * Lm(h, a.w);
+        for (int slip = 0; slip < 2; ++slip) {
+          const int e = a.end + slip; if (a.end == m) { if (slip) continue; } else if (slip && (e >= m || !strchr("cvbnm", low[a.end]))) continue;
+          const float v = s + (a.end == m ? 0 : gap(a.end, slip) * (g.n && !slip ? p.more : 1.0f));   // 続けて打つ人は、次も続けて打つ
+          bool worse = false; for (int o : at[e]) if (all[o].h1 == a.w && all[o].h2 == g.h1 && all[o].s <= v) { worse = true; break; }
+          if (worse) continue;
+          at[e].push_back(all.size()); all.push_back({v, g.h1, a.w, i, b, g.n + 1});
+        }
+      }
+    }
   }
-  return best;
+  int best = -1; for (int o : at[m]) if (all[o].n > 1 && all[o].s < *score) { *score = all[o].s; best = o; }
+  if (best < 0) return "";
+  *parts = all[best].n; std::string r;
+  for (int o = best; all[o].back >= 0; o = all[o].back) { const int w = all[o].h1; r = (disp_[w].empty() ? words_[w] : disp_[w]) + (r.empty() ? "" : " ") + r; }
+  return r;
 }
 std::string Engine::Join(const std::string& before, const std::string& x, const std::string& y) const {
   const Ctx c = Context(before); const std::string a = Lower(x), b = Lower(y); const int ia = Find(a), ib = Find(b);
@@ -218,13 +272,13 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   Result r; for (auto& x : t) r.literal += x.c;
   const int m = t.size(); if (!m) return r;
   const std::string low = Lower(r.literal);
-  bool letters = true, camel = false;
+  bool letters = true, camel = false, mixed = false;
   for (int i = 0; i < m; ++i) {
     if (!Alpha(r.literal[i]) && r.literal[i] != '\'') letters = false;
-    if (i && r.literal[i] >= 'A' && r.literal[i] <= 'Z') camel = true;
+    if (i && r.literal[i] >= 'A' && r.literal[i] <= 'Z') { camel = true; if (r.literal[i] != 'I') mixed = true; }
   }
   const int lit = Find(low); r.literal_known = lit >= 0;
-  if (!letters || m > 30) return r;
+  if (!letters || m > 80) return r;
   const Ctx ctx = Context(before);
 
   // タッチ i がキー c だったとしたときの点数
@@ -239,6 +293,13 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   }
   auto C = [&](int i, char c) { return c == '\'' ? cost[i][26] : cost[i][c - 'a']; };
 
+  if (m > 30) {  // 1語ではありえない長さ
+    float ss; int k; r.autocorrect = Split(ctx, t, low, cost, false, &ss, &k); r.split = k > 1;
+    if (ss > 8.0f * k + p.gap) { r.autocorrect.clear(); r.split = false; }
+    if (r.split && low[0] != 'i' && r.literal[0] < 'a') r.autocorrect[0] = Up(r.autocorrect[0]);
+    return r;
+  }
+
   // 単語の木をたどりながら、打った列との食い違いを動的計画法で測る
   struct Hit { int w; float d; int ahead; };
   std::unordered_map<int, std::pair<float, int>> best;
@@ -252,6 +313,12 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     auto it = best.find(w);
     if (it == best.end() || d + ahead * p.ahead < it->second.first + it->second.second * p.ahead) best[w] = {d, ahead};
   };
+  // 余分な字は、前後の字の隣のキーならありそうな打ち間違い。遠いキーなら、続けて打った別の語の字かもしれない
+  std::vector<float> extra(m + 1, p.extra);
+  for (int j = 2; j <= m; ++j) {
+    auto near = [&](int a, int b) { return t[a].x < 0 || t[b].x < 0 || (std::fabs(t[a].x - t[b].x) < 1.8f && std::fabs(t[a].y - t[b].y) < 2.0f); };
+    extra[j] = Low(t[j - 2].c) == Low(t[j - 1].c) ? p.twin : near(j - 1, j - 2) || (j < m && near(j - 1, j)) ? p.extra : p.extra + p.far;
+  }
   for (int j = 0; j <= m; ++j) rows[0][j] = j * p.extra + (j ? p.first : 0);
   auto dfs = [&](auto&& self, int node, int d) -> void {
     const Node& nd = trie_[node];
@@ -273,7 +340,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
         if (j == 1 && d == 0 && cc > 2.5f) cc += p.first;
         float v = R[j - 1] + cc;
         v = std::min(v, R[j] + sk);
-        float ex = (j > 1 && Low(t[j - 2].c) == Low(t[j - 1].c)) ? p.twin : p.extra;
+        float ex = extra[j];
         v = std::min(v, Q[j - 1] + ex);
         if (j > 1 && d > 0 && c != '\'') v = std::min(v, rows[d - 1][j - 2] + C(j - 2, c) + C(j - 1, path.back()) + p.swap + (d == 1 ? p.first : 0));
         Q[j] = v; mn = std::min(mn, v);
@@ -342,10 +409,12 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   }
   // 打っている途中の普通の語（tomor → tomorrow）は分けない
   bool half = false; for (auto& x : v) if (begins(x.second) && uni_[x.second] * kUnit < 11.5f) half = true;
-  if (lit < 0 && !camel && quote < 0 && m >= 4 && !half) {
-    float ss, single = Unknown(ctx, m) + dl - p.margin_unknown;
+  // 辞書に混じっている inthe・onthe や、珍しい語（tome）も、分けたほうがずっと自然なら分ける
+  const bool odd = lit >= 0 && uni_[lit] * kUnit > 13.0f && r.autocorrect.empty() && disp_[lit].empty();
+  if ((lit < 0 && !half || odd) && !mixed && quote < 0 && m >= 4) {
+    float ss; int k; float single = odd ? p.lm * Lm(ctx, lit) + dl - 3.0f : Unknown(ctx, m) + dl - p.margin_unknown;
     for (auto& x : full) single = std::min(single, x.first);
-    std::string sp = Split(ctx, t, low, midcap, &ss);
+    std::string sp = Split(ctx, t, low, cost, midcap, &ss, &k);
     if (!sp.empty() && ss + 1.0f < single) { r.autocorrect = sp; r.split = true; }
   }
   if (lit >= 0 && r.autocorrect.empty() && !disp_[lit].empty() && !camel) r.autocorrect = disp_[lit];
@@ -369,7 +438,7 @@ std::string Engine::Eval(const std::string& line) {
     return s + "]";
   };
   if (f[0] == "set" && f.size() > 2) {
-    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"brief", &p.brief}, {"other", &p.other}, {"gap", &p.gap}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
+    std::map<std::string, float*> m = {{"sigma", &p.sigma}, {"sub_cap", &p.sub_cap}, {"skip", &p.skip}, {"extra", &p.extra}, {"swap", &p.swap}, {"first", &p.first}, {"ahead", &p.ahead}, {"lm", &p.lm}, {"oov", &p.oov}, {"oov_len", &p.oov_len}, {"margin_known", &p.margin_known}, {"margin_unknown", &p.margin_unknown}, {"margin_cap", &p.margin_cap}, {"apos", &p.apos}, {"brief", &p.brief}, {"other", &p.other}, {"gap", &p.gap}, {"far", &p.far}, {"slip", &p.slip}, {"more", &p.more}, {"alike", &p.alike}, {"skip_vowel", &p.skip_vowel}, {"twin", &p.twin}, {"quote", &p.quote}, {"oov_long", &p.oov_long}};
     if (!m.count(f[1])) return "{\"error\":\"param\"}";
     *m[f[1]] = strtof(f[2].c_str(), nullptr); return "{}";
   }

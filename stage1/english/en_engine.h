@@ -3,6 +3,7 @@
 // （すべて -ln(確率) の足し算。小さいほど良い）
 #ifndef EN_ENGINE_H_
 #define EN_ENGINE_H_
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -37,6 +38,9 @@ struct Params {
   float oov_long = 1.5f;  // 辞書にない語の、6字目からの1字あたりの追加。長いほど打ち間違いとみなす
   float skip = 6.0f;      // 1字抜け
   float extra = 6.0f;     // 1字余分
+  float more = 0.3f;      // 続けて打った3語目からの、空白の打ち忘れの割合
+  float slip = 1.2f;      // 空白の代わりに下の段の字を押したことの追加
+  float far = 2.0f;       // 離れたキーが余分に入ったときの追加
   float swap = 5.5f;      // 隣り合う2字の入れ替え
   float first = 2.0f;     // 1文字目を直すときの追加
   float ahead = 0.25f;    // 補完で先に足す1字あたり
@@ -77,7 +81,7 @@ class Engine {
   const Head* FindHead(const std::vector<Head>& h, uint32_t a, uint32_t b) const;
   bool Lookup(const Head& h, int base, uint32_t w, float* cost) const;
   // 空白の代わりに下の段の字を押した・空白を忘れた（howbare → how are）
-  std::string Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, bool names, float* score) const;
+  std::string Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, const std::vector<std::array<float, 27>>& cost, bool names, float* score, int* parts) const;
   float Unknown(const Ctx& c, int len) const { return p.oov + p.oov_len * len + p.oov_long * std::max(0, len - 5) + p.lm * Backoff(c); }
   void Build();
 

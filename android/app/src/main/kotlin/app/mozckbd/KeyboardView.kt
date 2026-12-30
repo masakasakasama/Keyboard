@@ -53,6 +53,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         set(v) { if (field != v) { flush(); flicks.values.forEach { it.discard() }; field = v; page = 0; marked = false; keys = build(v); place(); prev.clear() }; invalidate() }
     var padSwitch = false                                       // かなから開いた数字。電卓型と横並びを切り替えられる
     var jaSymbols = false                                       // 記号の画面を日本語から開いた
+    /** メールの欄なら "@"、URL の欄なら "/"。英語の下の段に、これと . を出す */
+    var extra = ""; set(v) { if (field != v) { field = v; if (layout == Layout.ENGLISH) { flush(); keys = build(layout); place() } } }
     var stay = false                                            // 数字の欄など、記号の画面のままにする
     private var marked = false                                  // 記号の画面で何か打った
     var composing = false; set(v) { if (field != v) { field = v; invalidate() } }
@@ -79,7 +81,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private inner class Press(val key: Key, val x: Float, val y: Float) { val flickDistance = InputLevels.flickDp(prefs.flickSensitivity) * dp; var slide = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
+    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long) { val flickDistance = InputLevels.flickDp(prefs.flickSensitivity) * dp; var slide = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
     private val presses = LinkedHashMap<Int, Press>()
 
     // ---- 配列 ----
@@ -100,7 +102,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             lang("ABC") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + Key(",", "、", 3.75f, 3, chars = listOf("、")) + f("space", "空白", 4.75f, 3, 2f) + Key(".", "。", 6.75f, 3, chars = listOf("。")) + f("enter", "↵", 7.75f, 3, 2.25f))
             .map { Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) }
         Layout.ENGLISH -> row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, .5f) + f("shift", "⇧", 0f, 2, 1.5f) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + f("space", "space", 3.75f, 3, 4f) + f("enter", "↵", 7.75f, 3, 2.25f)
+            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + (if (extra.isEmpty()) listOf(f("space", "space", 3.75f, 3, 4f)) else listOf(f("space", "space", 3.75f, 3, 2f), Key(extra, extra, 5.75f, 3, chars = listOf(extra)), Key(".", ".", 6.75f, 3, chars = listOf(".")))) + f("enter", "↵", 7.75f, 3, 2.25f)
         // 123 と #+=。日本語（ローマ字）から開いたときは、？ ！ などを全角にする（半角の ? は出さない）
         Layout.SYMBOL -> when {
             page == 0 -> row("1234567890", 0, 0f) + row(if (jaSymbols) "-/：@（）「」¥&" else "-/:;()¥&@\"", 1, 0f)
@@ -118,7 +120,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private fun f(id: String, label: String, col: Float, r: Int, w: Float = 1f, repeat: Boolean = false) = Key(id, label, col, r, w, act = id, repeat = repeat)
     private fun row(s: String, r: Int, from: Float) = s.mapIndexed { i, ch -> Key(ch.toString(), ch.toString(), from + i, r, chars = listOf(ch.toString()), alts = ALTS[ch]?.map { it.toString() } ?: emptyList()) }
 
-    override fun onMeasure(ws: Int, hs: Int) = setMeasuredDimension(MeasureSpec.getSize(ws), (prefs.height * 4 * dp + 8 * dp).toInt())
+    override fun onMeasure(ws: Int, hs: Int) = setMeasuredDimension(MeasureSpec.getSize(ws), (keyHeight(context, prefs) * 4 * dp + 8 * dp).toInt())
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) = place()
     override fun onConfigurationChanged(n: Configuration?) { pal = Palette(context, tint); invalidate() }
 
@@ -243,7 +245,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 for (o in presses.keys.toList()) release(o)  // 前の指を離す前に次を押しても、順番どおりに入れる
-                val k = hit(e.getX(i), e.getY(i)); val p = Press(k, e.getX(i), e.getY(i)); presses[id] = p
+                val k = hit(e.getX(i), e.getY(i)); val p = Press(k, e.getX(i), e.getY(i), e.eventTime); presses[id] = p
                 if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (k.act == "space") p.tick = object : Runnable {  // 画面の端まで滑らせたら、押している間ずっと動かす
                     override fun run() { if (p.slide) { if (p.at < 14 * dp) step(-1) else if (p.at > width - 14 * dp) step(1) }; main.postDelayed(this, 80) }
@@ -255,7 +257,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 if (p.alt >= 0) p.alt = ((p.key.rect.centerX() + e.getX(n) - p.x - altLeft(p)) / cell(p)).toInt().coerceIn(0, p.key.alts.size - 1)
                 if (p.key.act == "space") {  // 空白キーを横に滑らせると、カーソルが動く
                     p.at = e.getX(n)
-                    if (!p.slide && abs(p.at - p.x) > 16 * dp) { p.slide = true; p.from = p.at; prev.clear(); step(if (p.at > p.x) 1 else -1) }
+                    // 速く打って指が流れただけなら、空白のまま
+                    if (!p.slide && abs(p.at - p.x) > (if (e.eventTime - p.since < 130) 44 else 16) * dp) { p.slide = true; p.from = p.at; prev.clear(); step(if (p.at > p.x) 1 else -1) }
                     while (p.slide && abs(p.at - p.from) >= 10 * dp) { val d = if (p.at > p.from) 1 else -1; p.from += d * 10 * dp; step(d) }
                 }
                 if (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA) {
@@ -338,6 +341,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         for ((h, m) in flicks) prefs.saveFlick(h, m.save())
     }
     companion object {
+        /** キーの高さ。横向きでは、打っている欄が隠れないように低くする */
+        fun keyHeight(c: Context, p: Prefs) = if (c.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) minOf(p.height, 38) else p.height
         /** 長押しで出る字。1つ目はキーの右上に小さく出す */
         private val ALTS = mapOf('q' to "1", 'w' to "2", 'e' to "3èéêë", 'r' to "4", 't' to "5", 'y' to "6ÿ", 'u' to "7ùúûü", 'i' to "8ìíîï", 'o' to "9òóôöø", 'p' to "0",
             'a' to "@àáâäãå", 's' to "#ß", 'd' to "$", 'f' to "&", 'g' to "*", 'h' to "(", 'j' to ")", 'k' to "'", 'l' to "\"",

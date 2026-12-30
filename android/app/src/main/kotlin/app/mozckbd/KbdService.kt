@@ -115,7 +115,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             override fun moved(old: Int, now: Int, from: Int, to: Int) = selected(old, old, now, now, from, to)
         }); look = lp
         b.calc = { comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = { openLook(false) }; b.translate = { openLook(true) }
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (prefs.height * 4 * h + 8 * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (KeyboardView.keyHeight(this@KbdService, prefs) * 4 * h + 8 * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
@@ -157,7 +157,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         // 補助を断る欄でも、文章を書く欄（複数行・送信のある欄）なら、ふつうに直す。直ったものは ⌫ で戻せる
         en.light = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 && info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 && action() != EditorInfo.IME_ACTION_SEND
         plainKeys = numeric || latin
-        if (!restarting) { english = keep ?: (latin || prefs.english); latinField = latin; go(if (numeric) Layout.SYMBOL else base()) }
+        k.extra = if (uri) "/" else if (latin && !secret) "@" else ""
+        if (!restarting) { english = keep ?: (latin || prefs.english); latinField = latin; go(if (numeric) (if (prefs.flatNum) Layout.SYMBOL else Layout.NUMBER) else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         if (k.layout == Layout.ENGLISH && editorEmpty()) resetEnglishAfterSend()
         render(); peek()
@@ -233,7 +234,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.jaLetters = !english; kb?.padSwitch = base() == Layout.KANA && !plainKeys; kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.jaLetters = !english; kb?.padSwitch = base() == Layout.KANA && !(plainKeys && latinField); kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private var latinField = false       // メールや URL など、英字で始める欄

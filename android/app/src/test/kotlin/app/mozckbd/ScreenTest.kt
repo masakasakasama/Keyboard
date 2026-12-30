@@ -74,7 +74,7 @@ class ScreenTest {
         fun flickUp(id: String) = tap(id, dy = -90f)
         // 確定の取り消しと、空白キーの滑らせ
         val d1 = s.resources.displayMetrics.density
-        fun slide(dx: Float) { lay(); val (x, y) = kb.center("space"); ev(MotionEvent.ACTION_DOWN, x, y); ev(MotionEvent.ACTION_MOVE, x + dx * d1, y); idle(); ev(MotionEvent.ACTION_UP, x + dx * d1, y); idle() }
+        fun slide(dx: Float, ms: Long = 200) { lay(); val (x, y) = kb.center("space"); ev(MotionEvent.ACTION_DOWN, x, y); MotionEvent.obtain(0, ms, MotionEvent.ACTION_MOVE, x + dx * d1, y, 0).also { kb.dispatchTouchEvent(it) }; idle(); ev(MotionEvent.ACTION_UP, x + dx * d1, y); idle() }
         open(plain); tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); shot("4b_undo")
         all(root).first { it.tag == "undo" }.performClick(); idle(); assertEquals("きょうは", text); shot("4c_undone"); tap("enter"); assertEquals("きょうは", text)
         slide(-17f); assertEquals("きょうは", text); assertEquals(3, s.field.selectionEnd); s.field.setSelection(1); slide(17f); assertEquals(2, s.field.selectionEnd)
@@ -269,6 +269,13 @@ class ScreenTest {
             open(plain or InputType.TYPE_TEXT_VARIATION_PASSWORD); assertFalse(on()); bar.chips = listOf(chip("taro@example.com"), chip("パスワード")); assertTrue(on()); shot("28_autofill"); assertEquals("高さは変えない", h0, root.measuredHeight)
             open(plain); assertTrue(on()); kana("あ"); assertFalse(on()); assertTrue("あ" in texts()); tap("back"); assertTrue(on()); press("look"); assertFalse(on()); press("lookClose"); assertTrue(on()); s.onStartInput(s.info, false); assertFalse(on()); open(plain)
         }
+        // 欄の種類に合わせた配列、横向きの高さ、速い空白
+        part("欄の種類") {
+            open(InputType.TYPE_CLASS_PHONE); assertEquals(Layout.NUMBER, kb.layout); tap("0"); tap("9"); assertEquals("09", text); shot("29_phone"); open(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD); assertEquals(Layout.NUMBER, kb.layout); tap("1"); assertEquals("1", text)
+            open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); for (k in listOf("a", "@", "b", ".", "c")) tap(k); assertEquals("a@b.c", text); shot("29_email")
+            open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); tap("a"); tap("."); tap("b"); tap("/"); assertEquals("a.b/", text.lowercase()); shot("29_url")
+            open(plain); tap("abc"); tap("a"); slide(30f, 60); assertEquals("速く打つと空白", "a ", text.lowercase()); Prefs(s).english = false
+        }
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄
         val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)
         fun waitFor(f: () -> Boolean) { val t = System.currentTimeMillis() + 10000; while (!f() && System.currentTimeMillis() < t) { Thread.sleep(20); idle() }; assertTrue(f()) }
@@ -329,6 +336,7 @@ class ScreenTest {
         settings("look"); assertTrue(all(root).any { it.tag == "height" } && all(root).any { it.tag == "wide" }); all(root).first { it.tag == "pick-left" }.performClick(); assertEquals("left", Prefs(s).hand); Prefs(s).hand = "both"
         settings("words"); (all(root).first { it.tag == "yomi" } as EditText).setText("メアド"); (all(root).first { it.tag == "word" } as EditText).setText("taro@example.com"); all(root).first { it is android.widget.TextView && it.text == "登録する" }.performClick(); assertEquals(listOf("めあど" to "taro@example.com"), Prefs(s).words); assertTrue(shows("taro@example.com")); shot("11_words_added"); Prefs(s).words = emptyList()
         settings("layout"); all(root).first { it.tag == "pick-romaji" }.performClick(); assertTrue(Prefs(s).qwertyJa); Prefs(s).qwertyJa = false
+        run { RuntimeEnvironment.setQualifiers("w915dp-h412dp-land-xxhdpi"); val v = s.onCreateInputView(); v.measure(View.MeasureSpec.makeMeasureSpec(2745, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); println("横向きの高さ ${v.measuredHeight / 3}dp"); assertTrue("横向きは画面の6割まで", v.measuredHeight / 3 < 247) }
         bad.firstOrNull()?.let { throw AssertionError("失敗した項目 ${bad.size}", it) }
     }
 }
