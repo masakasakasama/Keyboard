@@ -128,10 +128,10 @@ class SettingsActivity : Activity() {
     private fun example(level: Int): String {
         if (level == 0) return ""
         if (!Mozc.ready) return "\n\n例は、上の欄で一度キーボードを開くと出ます。"
-        Mozc.eval("cancel"); Mozc.eval("level", "$level"); Mozc.eval("fix", "1"); Mozc.eval("context", "新聞の")
-        val t = android.os.SystemClock.elapsedRealtimeNanos(); val a = Mozc.eval("type", "きじ")?.cands ?: emptyList(); val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t) / 1e6
-        Mozc.eval("context", "山で"); val b = Mozc.eval("type", "きじ")?.cands ?: emptyList(); Mozc.eval("cancel"); Mozc.eval("level", "${prefs.ahead}")
-        return "\n\n例「新聞の」の後に「きじ」：${a.take(4).joinToString("、")}\n例「山で」の後に「きじ」：${b.take(4).joinToString("、")}\nこの端末でかかった時間：${if (ms < 1) "1ミリ秒未満" else "%.0fミリ秒".format(ms)}"
+        Mozc.eval("cancel"); Mozc.eval("level", "$level"); Mozc.eval("fix", "1"); Mozc.eval("context", "服を")
+        val t = android.os.SystemClock.elapsedRealtimeNanos(); val a = Mozc.eval("type", "きる")?.cands ?: emptyList(); val ms = (android.os.SystemClock.elapsedRealtimeNanos() - t) / 1e6
+        Mozc.eval("context", "髪を"); val b = Mozc.eval("type", "きる")?.cands ?: emptyList(); Mozc.eval("cancel"); Mozc.eval("level", "${prefs.ahead}")
+        return "\n\n例「服を」の後に「きる」：${a.take(4).joinToString("、")}\n例「髪を」の後に「きる」：${b.take(4).joinToString("、")}\nこの端末でかかった時間：${if (ms < 1) "1ミリ秒未満" else "%.0fミリ秒".format(ms)}"
     }
 
     private fun layouts() {

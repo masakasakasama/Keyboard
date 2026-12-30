@@ -280,9 +280,17 @@ class ScreenTest {
             val b = CandidateBar(s, { picked += it }, {}, {}, {}, {}, {}, {}, {}); org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get().setContentView(b, android.view.ViewGroup.LayoutParams(1236, -2)); idle(); fun lb() { b.measure(View.MeasureSpec.makeMeasureSpec(1236, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); b.layout(0, 0, b.measuredWidth, b.measuredHeight); idle() }
             fun cells() = all(b).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.text.startsWith("候補") }
             val long = (1..20).map { "候補の言葉$it" }; b.show(long, "-", false); lb(); val sc = cells()[0].parent.parent as android.widget.HorizontalScrollView; sc.scrollTo(300, 0); b.show(long.toList(), "-", false); assertEquals("送った位置を保つ", 300, sc.scrollX)
-            b.show(long.reversed(), "-", false); assertEquals("変わったら先頭", 0, sc.scrollX); lb(); b.show(listOf("候補A", "候補B"), "-", false); lb(); assertEquals(2, cells().size)
+            b.show(long.reversed(), "-", false); assertEquals("変わったら先頭", 0, sc.scrollX); lb(); b.show(listOf("候補A", "候補B"), "-", false); lb(); assertEquals(2, cells().size); fun mark() = all(b).filterIsInstance<android.widget.TextView>().first { it.text == "▾" }.visibility; lb(); assertEquals("入りきるなら印を出さない", View.INVISIBLE, mark()); b.lines = 2; b.show(long.take(6), "-", false); lb(); lb(); assertEquals("2段に入りきる", if (cells().maxOf { it.right } <= sc.width) View.INVISIBLE else View.VISIBLE, mark()); b.show(long, "-", false); lb(); lb(); assertEquals(View.VISIBLE, mark()); b.lines = 1; b.show(listOf("候補A", "候補B"), "-", false); lb()
             val y = b.height - 20f; fun be(a: Int) = MotionEvent.obtain(0, 0, a, 20f, y, 0).let { b.dispatchTouchEvent(it) }
             be(MotionEvent.ACTION_DOWN); b.show(listOf("候補C", "候補A"), "-", false); assertEquals("押している間は変えない", "候補A", cells()[0].text.toString()); be(MotionEvent.ACTION_UP); idle(); assertEquals("見えていた字が入る", listOf(1), picked); assertEquals("候補C", cells()[0].text.toString())
+        }
+        part("英語の後の日本語") {
+            fun eng(w: String) { Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); for (x in w) tap(if (x == ' ') "space" else x.toString()) }
+            Prefs(s).qwertyJa = false; eng("hello "); val h = text; assertTrue(h, h.endsWith(" ")); tap("abc"); kana("は"); assertEquals("空白を詰める", h.trimEnd() + "は", text); tap("enter")
+            eng("hello "); tap("abc"); tap("、"); tap("enter"); assertEquals("記号でも", h.trimEnd() + "、", text)
+            eng("hello "); tap("abc"); tap("space"); kana("は"); assertEquals("自分で打った空白は残す", h + " は", text); tap("enter")
+            eng("hello "); tap("abc"); tap("5"); assertEquals("数字の前は残す", h + "5", text)
+            eng("hello "); tap("abc"); tap("abc"); tap("b"); assertTrue("英語に戻ったら残す $text", text.lowercase() == "hello b")
         }
         part("候補の2段") {
             Prefs(s).english = false; Prefs(s).twoRows = false; open(plain); lay(); val one = root.measuredHeight; kana("かい"); lay(); assertEquals(one, root.measuredHeight); shot("33_rows1")
@@ -292,7 +300,7 @@ class ScreenTest {
             assertEquals("候補が出ても高さは同じ", two, root.measuredHeight); assertEquals("2段", 2, cells().map { it.top }.distinct().size); assertEquals("字の大きさは同じ", size, cells()[0].textSize); assertEquals("キーの大きさは同じ", rh, kb.center("た").second - kb.center("あ").second, 1f)
             val w = (cells()[0].parent.parent as View).width; val seen = cells().filter { it.right <= w }; println("見える候補 " + seen.map { it.text }); assertTrue("上の段から順に並ぶ", seen.map { it.top }.zipWithNext().all { (a, b) -> a <= b }); assertTrue("長くても幅の6割まで", cells().all { it.width <= w * 6 / 10 + 1 }); assertTrue("重ならない", cells().groupBy { it.top }.values.all { r -> r.zipWithNext().all { (a, b) -> a.right <= b.left } })
             val c = seen.first { it.top > 0 }; val t = c.text.toString(); c.performClick(); idle(); assertEquals("下の段も選べる", t, text)
-            open(plain); kana("きょうはともだちとえいがをみにいくのでよるごはんはいりません"); lay(); shot("33_rows_long"); assertTrue(cells().all { it.width <= w * 6 / 10 + 1 })
+            open(plain); kana("あしたはともたちとえきまえのみせにいくからよるのめしはいらない"); lay(); shot("33_rows_long"); assertTrue(cells().all { it.width <= w * 6 / 10 + 1 })
             open(plain); tap("abc"); for (x in "mor") tap(x.toString()); lay(); shot("33_rows_en"); assertEquals("英語でも高さは同じ", two, root.measuredHeight); assertEquals("英語も2段", 2, cells().map { it.top }.distinct().size); open(plain); tap("abc")
             press("clip"); lay(); assertEquals("貼り付けの一覧でも同じ", two, root.measuredHeight); shot("33_rows_clip"); press("clip"); tap("emoji"); lay(); assertEquals("絵文字でも同じ", two, root.measuredHeight); shot("33_rows_emoji"); open(plain)
         }

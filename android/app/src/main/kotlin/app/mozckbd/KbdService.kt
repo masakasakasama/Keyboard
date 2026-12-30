@@ -42,6 +42,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private var lastEdit = 0L
     private var plainKeys = false        // 数字・URLなどの欄。記号は半角のまま
     private var english = false          // 記号から戻るときに使う
+    private var fromEnglish = false      // 英語から日本語に切り替えたばかりで、まだ何も打っていない
     private var noLearn = false
     private var compFrom = -1            // 打っている途中の文字の始まりの位置
 
@@ -94,7 +95,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
-        val b = CandidateBar(this, { k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { k.saveTouches(); k.discardFlicks(); en.discardFeedback(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
+        val b = CandidateBar(this, { k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else { joinJapanese(); comp.pick(it) } }, { k.saveTouches(); k.discardFlicks(); en.discardFeedback(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render(); panel?.fill()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
@@ -168,7 +169,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         en.light = info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 && info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0 && action() != EditorInfo.IME_ACTION_SEND
         plainKeys = numeric || latin
         k.extra = if (uri) "/" else if (latin && !secret) "@" else ""
-        if (!restarting) { english = keep ?: (latin || prefs.english); latinField = latin; go(if (numeric) (if (prefs.flatNum) Layout.SYMBOL else Layout.NUMBER) else base()) }
+        if (!restarting) { fromEnglish = false; english = keep ?: (latin || prefs.english); latinField = latin; go(if (numeric) (if (prefs.flatNum) Layout.SYMBOL else Layout.NUMBER) else base()) }
         k.enterLabel = when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
         if (k.layout == Layout.ENGLISH && editorEmpty()) resetEnglishAfterSend()
         render(); peek()
@@ -197,7 +198,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             resetEnglishAfterSend(); peek(); return
         }
         if (!looking && SystemClock.uptimeMillis() - lastEdit < 400) return
-        kb?.discardFlicks()
+        kb?.discardFlicks(); fromEnglish = false
         if (en.active) {
             val stillHere = shown.isNotEmpty() && ns == ne && currentInputConnection?.getTextBeforeCursor(shownAt, 0)?.toString() == shown.take(shownAt)
             if (!(ns == ne && ns == ce) && !stillHere) { finishComposing(); en.reset() }
@@ -297,6 +298,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     override fun onText(s: String, x: Float, y: Float) {
         soon()
         val cleared = forgetIfEmptied()
+        if (!english && !(kb?.layout != Layout.ENGLISH && s[0].isDigit())) joinJapanese() else fromEnglish = false
         when (kb?.layout) {
             // 上の段の数字。打っている途中なら読みに入れ（だい3かい → 第3回）、そうでなければそのまま入れる
             Layout.KANA, Layout.ROMAJI -> if (!comp.active && s[0].isDigit()) comp.direct(s) else comp.input(s)
@@ -307,7 +309,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         lagged()
     }
 
-    override fun onAction(a: String) { act(a); soon(); lagged() }
+    override fun onAction(a: String) { if (a in MOVES) fromEnglish = false; act(a); soon(); lagged() }
     /** 指を離してから、文字を出し終えるまでの時間を数える。何を打ったかは残さない */
     private val lag = HashMap<String, LongArray>()
     private fun lagged() {
@@ -344,7 +346,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             "pad" -> { comp.submit(); prefs.flatNum = false; go(Layout.NUMBER) }
             "sym" -> { comp.submit(); go(if (base() == Layout.KANA && !plainKeys && !prefs.flatNum) Layout.NUMBER else Layout.SYMBOL) }
             "abc", "lang" -> {
-                comp.submit(); if (a == "lang" || kb?.layout?.sym != true) { comp.reset(); english = !english; if (!latinField) prefs.english = english }
+                comp.submit(); if (a == "lang" || kb?.layout?.sym != true) { comp.reset(); english = !english; fromEnglish = !english; if (!latinField) prefs.english = english }
                 go(base()); render()   // 前の言語の候補と「空白・改行」の字を残さない
             }
             "emoji" -> openEmoji()
@@ -443,6 +445,12 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     // 画面に出している、打っている途中の文字と、その中のカーソルの位置
     private var shown = ""; private var shownAt = 0; private var plainShown = true
     /** 打っている途中のものを、入力欄には何も書かずに忘れる（送信などで、アプリが欄を空にしたとき） */
+    /** 英単語の後の空白は、続けて日本語を打つなら要らない（hello は → helloは）。切り替えた後に自分で打った空白は残す */
+    private fun joinJapanese() {
+        if (!fromEnglish) return; fromEnglish = false
+        if (plainKeys || secret || comp.active) return
+        val b = before(2); if (b.length == 2 && b[1] == ' ' && (b[0] in 'a'..'z' || b[0] in 'A'..'Z' || b[0] in '0'..'9' || b[0] in "'’")) delete(1)
+    }
     private fun forget() { composed(); comp.reset(); en.reset() }
     /** 送信などで欄が空になっていたら、前の文字を書き戻さないように忘れる */
     private fun editorEmpty(): Boolean {
@@ -465,4 +473,5 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun finishComposing() { currentInputConnection?.finishComposingText(); composed() }
     private fun composed() { shown = ""; shownAt = 0; compFrom = -1 }
     override fun before(n: Int) = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString()?.substringAfterLast('\n') ?: ""
+    private companion object { val MOVES = setOf("space", "back", "enter", "left", "right", "slideL", "slideR") }
 }
