@@ -10,7 +10,7 @@ A = sys.argv; sys.argv = ['x', b, d, 'kana_b.lm']; src = open(H + '/../typo/eval
 b, d, q, rare = A[1:5]; Q = json.load(open(q)); B = '/home/user/build/'
 RARE = [l.split('\t')[0] for l in open(rare, encoding='utf8')]; random.Random(3).shuffle(RARE); RARE = RARE[:300]
 def start(lv):
-    e = Mozc(b, d); e('clear'); e('fixdata', B + 'kana_b.lm'); e('rankdata', B + 'rank.tab'); e('level', lv); return e
+    e = Mozc(b, d); e('clear'); e('fixdata', B + 'kana_b.lm'); e('worddata', os.environ.get('WLM', B + 'w/word.wlm')); e('level', lv); return e
 def pred(a):
     lv, it = a; e = start(lv); r = []; t = n = 0
     for x in it:

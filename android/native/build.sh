@@ -9,6 +9,7 @@ if [ ! -d "$W/.git" ]; then
   git -C "$W" apply "$HERE/mozc.patch"
 fi
 cd "$W/src"
+cp "$HERE/word_lm.h" converter/   # 言葉のつながりを変換の計算に足す部分
 gzip -dc "$ROOT/stage1/phrases/phrases.txt.gz" "$ROOT/stage1/phrases/loan.txt.gz" "$ROOT/stage1/phrases/numbers.txt.gz" "$ROOT/stage1/phrases/wiki.txt.gz" > data/dictionary_oss/dictionary_phrases.txt
 # 砕けた話し言葉。つながりの表と辞書を書き換え、足りない言い方を足す
 for f in connection_single_column 0 1 2 3 4 5 6 7 8 9; do case $f in ?) f=dictionary0$f;; esac; git show "HEAD:src/data/dictionary_oss/$f.txt" > "data/dictionary_oss/$f.txt"; done

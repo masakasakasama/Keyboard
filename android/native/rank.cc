@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <numeric>
 
+#include "converter/word_lm.h"
+
 namespace kbd {
 namespace {
 // 重み。stage1/rank/fit.py で、調整用の文から決めた
@@ -26,29 +28,14 @@ uint32_t Code(std::string_view s, int at) {
 }
 }  // namespace
 
-bool Ranker::Load(const std::string& path) {
-  FILE* f = fopen(path.c_str(), "rb");
-  if (!f) return false;
-  uint32_t h[3];
-  bool ok = fread(h, 4, 3, f) == 3 && h[0] == 0x314B4E52 && h[1] <= 24 && h[2] < 50000000;
-  if (ok) {
-    bits_ = h[1]; start_.resize((1u << bits_) + 1); tag_.resize(h[2]); val_.resize((h[2] + 1) / 2);
-    std::vector<uint8_t> n(1u << bits_);
-    ok = fread(n.data(), 1, n.size(), f) == n.size() && fread(tag_.data(), 2, tag_.size(), f) == tag_.size() && fread(val_.data(), 1, val_.size(), f) == val_.size();
-    uint32_t s = 0;
-    for (size_t i = 0; i < n.size(); ++i) { start_[i] = s; s += n[i]; }
-    start_.back() = s; ok = ok && s == h[2];
-  }
-  fclose(f);
-  if (!ok) tag_.clear();
-  return ok;
-}
+bool Ranker::ready() const { return mozc::wlm::g.table.ready(); }
 
-int Ranker::Get(uint64_t key) const {
-  const uint32_t b = key >> (64 - bits_); const uint16_t t = key & 0xFFFF;
-  for (uint32_t i = start_[b]; i < start_[b + 1]; ++i) if (tag_[i] == t) return val_[i / 2] >> (i % 2 * 4) & 15;
-  return -1;
-}
+namespace {
+using mozc::wlm::Key; using mozc::wlm::Mix; using mozc::wlm::Table; using mozc::wlm::kSeed; using mozc::wlm::kStep;
+// 0〜15。無ければ -1。つながりは自然対数の2倍、出やすさは log(回数)-7
+float Pair(uint64_t a, uint64_t b) { const int v = mozc::wlm::Find(a, b); return v == Table::kNone || v < .5f * kStep ? -1 : std::min(15.f, v / kStep * 2); }
+float Alone(uint64_t b) { const int v = mozc::wlm::Find(0, b); return v == Table::kNone ? -1 : std::clamp(v / kStep + 7, 0.f, 15.f); }
+}  // namespace
 
 std::vector<Ranker::Row> Ranker::Features(const std::string& before, const std::string& typed, const std::vector<std::string>& cands) const {
   std::vector<Row> out;
@@ -57,17 +44,17 @@ std::vector<Ranker::Row> Ranker::Features(const std::string& before, const std::
   const auto bc = Cuts(b);
   struct P { uint64_t h; int n; };
   std::vector<P> pre;
-  for (int n = 1; n <= 10 && n < static_cast<int>(bc.size()); ++n) pre.push_back({Mix(Mix(0xcbf29ce484222325ULL, b.substr(bc[bc.size() - 1 - n])), "\t"), n});
-  const uint64_t none = Mix(0xcbf29ce484222325ULL, "\t");
+  for (int n = 1; n <= 10 && n < static_cast<int>(bc.size()); ++n) pre.push_back({Mix(kSeed, b.substr(bc[bc.size() - 1 - n])), n});
   for (size_t i = 0; i < cands.size(); ++i) {
     const std::string& x = cands[i]; const auto xc = Cuts(x); const int len = xc.size() - 1;
+    uint64_t head[9] = {}; for (int m = 1; m <= std::min(len, 8); ++m) head[m] = Mix(kSeed, std::string_view(x).substr(0, xc[m]));
     float best = 0; bool any = false; float uni = 0;
     for (int m = std::min(len, 8); m > 0; --m) {
-      const int v = Get(Finish(Mix(none, std::string_view(x).substr(0, xc[m]))));
+      const float v = Alone(head[m]);
       if (v >= 0) { uni = std::max(0.f, (v + 7) - 3.f * (len - m)); break; }
     }
     for (const auto& p : pre) for (int m = std::min(len, 8); m > 0; --m) {
-      const int v = Get(Finish(Mix(p.h, std::string_view(x).substr(0, xc[m]))));
+      const float v = Pair(p.h, head[m]);
       if (v < 0) continue;
       const float q = v * .5f * (m == len ? 1 : .7f) * (p.n > 1 ? 1 : .7f);
       if (!any || q > best) best = q;

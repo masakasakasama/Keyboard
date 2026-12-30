@@ -26,7 +26,10 @@ fun main(a: Array<String>) {
     c.convert(); check("変換", e.comp, e.comp == "今日はいい天気"); c.submit(); check("確定", e.text, e.text.toString() == "今日はいい天気" && !c.active)
     check("次の語", c.cands.take(5), c.cands.isNotEmpty()); val n = c.cands[0]; c.pick(0); check("次の語を選ぶ", e.text, e.text.toString() == "今日はいい天気$n")
     if (a.size > 4 && File(a[4]).exists()) {
-        Mozc.eval("fixdata", a[4]); check("並べ替えの表", "", Mozc.eval("rankdata", File(a[4]).parent + "/rank.tab") != null)
+        Mozc.eval("fixdata", a[4]); check("並べ替えの表", "", Mozc.eval("worddata", File(a[4]).parent + "/word.wlm").let { it != null && !it.toString().contains("error") })
+        // 前後の言葉で同音語を選ぶ
+        for ((b, y, w) in listOf(Triple("これが要件に書かれてるドイツの", "おれにあうきゅうじんある", "俺に合う求人ある"), Triple("", "じぶんにあうきゅうじん", "自分に合う求人"), Triple("", "ともだちにあう", "友達に会う"), Triple("", "はしをわたる", "橋を渡る"), Triple("", "はしでたべる", "箸で食べる"))) { clear(); e.text.append(b); type(y); check("同音語 $y", c.cands.take(4), c.cands[0] == w) }
+        clear(); type("どこであう？"); check("？を付けても別の漢字が出る", c.cands.take(4), c.cands[0] == "どこで会う？" && "どこで合う？" in c.cands.take(4)); c.pick(c.cands.indexOf("どこで合う？")); check("選ぶと全角のまま", e.text, e.text.toString() == "どこで合う？"); Mozc.eval("clear")
         clear(); type("よほくへんかん"); check("打ち間違いを直す", c.cands.take(3), "予測変換" in c.cands.take(3)); c.pick(c.cands.indexOf("予測変換")); check("直した言葉で確定", e.text, e.text.toString() == "予測変換" && !c.active)
         clear(); type("よほくへんかん"); check("1番目は打った分だけの変換、直しは2番目", c.cands.take(3), c.cands[0] != "予測変換" && c.cands[1] == "予測変換"); c.convert(); check("変換キーも打った分だけ", e.comp, e.comp != "予測変換"); c.backspace(); check("消すキーで打ったままに戻る", e.comp, e.comp == "よほくへんかん"); c.reset(); e.comp = ""
         // 1番目は、打った分だけの変換。続きの予測や直しは2番目から
@@ -104,7 +107,7 @@ fun main(a: Array<String>) {
     }
     // 確定キーで、打った範囲だけを変換して確定する
     fun ok(k: String, want: String) { clear(); type(k); c.confirm(); check("確定 $k", e.text, e.text.toString() == want && !c.active) }
-    ok("せっていこうもくくそわかりづらい。かてごりもみにくいし", "設定項目クソ分かりづらい。カテゴリも醜いし"); ok("おつかれさまです", "お疲れ様です"); ok("ありがとう", "ありがとう"); ok("きょうは", "今日は")
+    ok("せっていこうもくくそわかりづらい。かてごりもみにくいし", "設定項目クソわかりづらい。カテゴリも見にくいし"); ok("おつかれさまです", "お疲れ様です"); ok("ありがとう", "ありがとう"); ok("きょうは", "今日は")
     for (w in listOf("した", "おけ", "どこ", "うける", "いや", "うん？")) ok(w, w)
     for (d in listOf(0, 5, 10)) { c.ahead = d; ok("あしたはえいがをみにいく", "明日は映画を見に行く") }; c.ahead = 10
     clear(); type("きょうは"); c.convert(); c.backspace(); c.confirm(); check("取り消した後は打ったまま", e.text, e.text.toString() == "きょうは")

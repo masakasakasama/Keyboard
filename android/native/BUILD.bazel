@@ -16,6 +16,7 @@ mozc_cc_library(
     name = "rank",
     srcs = ["rank.cc"],
     hdrs = ["rank.h"],
+    deps = ["//converter:word_lm"],
 )
 
 mozc_cc_library(
@@ -31,6 +32,7 @@ mozc_cc_library(
         "//engine",
         "//dictionary:user_dictionary_util",
         "//engine:modules",
+        "//converter:word_lm",
         "//prediction:result_filter",
         "//protocol:user_dictionary_storage_cc_proto",
         "//protocol:candidate_window_cc_proto",

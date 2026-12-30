@@ -1,5 +1,10 @@
 #include "kbd/kbd_bridge.h"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,6 +16,7 @@
 
 #include "base/system_util.h"
 #include "base/util.h"
+#include "converter/word_lm.h"
 #include "data_manager/data_manager.h"
 #include "dictionary/user_dictionary_util.h"
 #include "engine/engine.h"
@@ -60,6 +66,14 @@ bool HalfMark(const std::string& s) {
     if (s[i] == '!' && !(i && isalnum(static_cast<unsigned char>(s[i - 1])))) return true;
   }
   return false;
+}
+
+// 文の終わりの半角の ? ! を全角に（どこで合う? → どこで合う？）。Yahoo! のような英字の後は変えない
+std::string Wide(std::string s) {
+  size_t n = s.size(); while (n && (s[n - 1] == '?' || s[n - 1] == '!')) --n;
+  if (n == s.size() || !n || static_cast<unsigned char>(s[n - 1]) < 0x80) return s;
+  std::string end; for (size_t i = n; i < s.size(); ++i) end += s[i] == '?' ? "？" : "！";
+  return s.substr(0, n) + end;
 }
 
 bool Closed(const std::string& s) {
@@ -216,7 +230,7 @@ struct Bridge::Impl {
       r->add_additional_renderable_character_groups(g);
     Run(req);
     context_set = false;
-    context.clear();
+    context.clear(); mozc::wlm::g.SetContext("");
     last.Clear();
   }
   void SetConfig(bool incognito = false) {
@@ -289,7 +303,7 @@ struct Bridge::Impl {
   static bool Plain(const mozc::commands::CandidateWord& c, const std::string& typed) {
     if (c.has_key() && c.key() != typed) return false;
     for (const int a : c.attributes()) if (a == mozc::commands::TYPING_CORRECTION) return false;
-    if (HalfMark(c.value())) return false;
+    if (HalfMark(Wide(c.value()))) return false;
     const unsigned char x = c.value().empty() ? 0xFF : c.value()[0];
     return x < 0xE2 || (x >= 0xE3 && x < 0xEF) || (x == 0xEF && typed == c.value());
   }
@@ -320,16 +334,19 @@ struct Bridge::Impl {
       if (it == at.begin() + std::min<size_t>(3, at.size())) it = std::find_if(at.begin(), at.end(), [&](int i) { return !wrong(i) && cand(i).value() != typed; });
       if (it != at.end()) std::rotate(at.begin(), it, it + 1);
     }
+    std::set<std::string> shown;
     for (int i = 0; i < o.all_candidate_words().candidates_size(); ++i) {
       const auto& c = o.all_candidate_words().candidates(order ? at[i] : i);
       if (n >= limit) break;
-      if (HalfMark(c.value())) continue;
+      const std::string v = Wide(c.value());
+      if (HalfMark(v) || (v != c.value() && !shown.insert(v).second)) continue;
+      shown.insert(v);
       if (order) {
         if (c.value() != typed && Plain(c, typed)) plain.push_back(n);
         for (const int a : c.attributes()) if (a == mozc::commands::TYPING_CORRECTION) { fixes.push_back(n); break; }
       }
       if (n++) s += ",";
-      s += Q(c.value());
+      s += Q(v);
     }
     s += "]";
     for (const auto& [k, v] : {std::pair{"plain", &plain}, std::pair{"fixes", &fixes}}) if (!v->empty()) {
@@ -350,7 +367,7 @@ struct Bridge::Impl {
       }
       if (fixed) s += ",\"fixed\":" + Q(c.key());
     }
-    if (o.has_result()) s += ",\"result\":" + Q(o.result().value());
+    if (o.has_result()) s += ",\"result\":" + Q(Wide(o.result().value()));
     return s + "}";
   }
 };
@@ -401,15 +418,20 @@ std::string Bridge::Eval(const std::string& line) {
   }
   if (f[0] == "context") {  // カーソルの前の文章
     m.context_set = true;
-    m.context = arg;
+    m.context = arg; mozc::wlm::g.SetContext(arg);
     return "{}";
   }
   if (f[0] == "fixdata") {  // かなの打ち間違いを直すための表を読む
     return m.fix->LoadTable(arg) ? "{}" : "{\"error\":\"load\"}";
   }
-  if (f[0] == "rankdata") {  // 並べ替えの表を読む
-    return m.rank.Load(arg) ? "{}" : "{\"error\":\"load\"}";
+  if (f[0] == "worddata") {  // 言葉のつながりの表。写さずに直接参照する
+    const int fd = open(arg.c_str(), O_RDONLY); struct stat st;
+    if (fd < 0 || fstat(fd, &st) || st.st_size < 16) { if (fd >= 0) close(fd); return "{\"error\":\"load\"}"; }
+    void* p = mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0); close(fd);
+    const bool ok = p != MAP_FAILED && mozc::wlm::g.table.Attach(static_cast<const char*>(p), st.st_size); mozc::wlm::Reset(); mozc::wlm::g.SetContext(m.context);
+    return ok ? "{}" : "{\"error\":\"load\"}";
   }
+  if (f[0] == "wordset") { sscanf(arg.c_str(), "%f %f %f %f %f %f", &mozc::wlm::g.weight, &mozc::wlm::g.unseen, &mozc::wlm::g.top, &mozc::wlm::g.low, &mozc::wlm::g.less, &mozc::wlm::g.mean); return "{}"; }
   if (f[0] == "level") {  // 予測変換の強さ
     m.Level(atoi(arg.c_str()));
     return "{}";
@@ -490,7 +512,7 @@ std::string Bridge::Eval(const std::string& line) {
   }
   if (f[0] == "pick") {  // 候補欄から表記を選んで確定する（学習される）
     for (const auto& c : m.last.all_candidate_words().candidates()) {
-      if (c.value() == arg) {
+      if (c.value() == arg || Wide(c.value()) == arg) {
         m.last = m.Cmd(SessionCommand::SUBMIT_CANDIDATE, c.id());
         return m.Json(m.last);
       }

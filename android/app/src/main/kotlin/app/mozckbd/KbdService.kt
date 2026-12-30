@@ -63,9 +63,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
-            val rank = Engine.unpack(this, "rank", "rank.tab.xz").path
+            val word = runCatching { File(filesDir, "rank.at").delete(); filesDir.listFiles { x -> x.name.startsWith("rank-") }?.forEach { it.delete() }; Engine.unpack(this, "word", "word.kp").path }.getOrNull()   // rank は前の版の表
             EmojiWords.init(this)
-            main.post { Mozc.eval("rankdata", rank); giveWords(); wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
+            main.post { word?.let { Mozc.eval("worddata", it) }; giveWords(); wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
     }
 

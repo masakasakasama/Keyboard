@@ -399,7 +399,40 @@ bool RunKana(Coder<kEnc>& c, Kana& k) {
 }
 }  // namespace
 
+// 言葉のつながりの表（src/converter/word_lm.h の WLM1）。印は区画の番号とつなげると小さい順の列になるので、
+// 前との差だけを、上の桁は予測しながら、下の桁（ほぼ一様で縮まない）はそのまま書く。値は出方の偏りで詰める
+constexpr int kLow = 12;
+std::string PackWords(std::string_view raw) {
+  u32 h[4]; if (raw.size() < 16) return ""; memcpy(h, raw.data(), 16); const size_t b = size_t{1} << h[1], n = h[2]; if (h[1] > 24 || raw.size() != 16 + 4 * (b + 1) + 3 * n) return "";
+  std::vector<u32> start(b + 1); memcpy(start.data(), raw.data() + 16, 4 * (b + 1)); std::vector<u16> tag(n); memcpy(tag.data(), raw.data() + 16 + 4 * (b + 1), 2 * n); const char* val = raw.data() + 16 + 4 * (b + 1) + 2 * n;
+  std::string low, high; Coder<true> c(&high); std::vector<Bit> q(64), v(256); u64 last = 0; u32 keep = 0;
+  for (size_t k = 0; k < b; ++k) for (u32 i = start[k]; i < start[k + 1]; ++i) {
+    const u64 at = static_cast<u64>(k) << 16 | tag[i]; if (at < last) return ""; const u64 d = at - last; last = at;
+    const u32 l = d & ((1u << kLow) - 1); if (i & 1) { const u32 x = keep << kLow | l; low.push_back(x >> 16); low.push_back(x >> 8); low.push_back(x); } else keep = l;
+    u64 t = d >> kLow; for (int j = 0; ; ++j) { if (!c.One(t > 0, q[std::min(j, 63)], 1023)) break; --t; }
+    const u8 y = val[i]; u32 node = 1; for (int j = 7; j >= 0; --j) node = node << 1 | c.One(y >> j & 1, v[node], 1023);
+  }
+  if (n & 1) { low.push_back(keep >> 8); low.push_back(keep); }
+  c.Finish(); return "KP1W" + std::string(raw.substr(0, 16)) + low + high;
+}
+std::string UnpackWords(std::string_view s) {
+  u32 h[4]; if (s.size() < 16) return ""; memcpy(h, s.data(), 16); const size_t b = size_t{1} << h[1], n = h[2], lows = n / 2 * 3 + (n & 1) * 2; if (h[1] > 24 || s.size() < 16 + lows) return "";
+  std::string out(16 + 4 * (b + 1) + 3 * n, '\0'); memcpy(out.data(), h, 16); u32* start = reinterpret_cast<u32*>(out.data() + 16); u16* tag = reinterpret_cast<u16*>(start + b + 1); char* val = reinterpret_cast<char*>(tag + n);
+  const u8* low = reinterpret_cast<const u8*>(s.data() + 16); Coder<false> c(s.substr(16 + lows)); std::vector<Bit> q(64), v(256); u64 at = 0; size_t k = 0;
+  for (size_t i = 0; i < n; ++i) {
+    const u8* p = low + i / 2 * 3; const u32 l = i & 1 ? (p[1] & 15u) << 8 | p[2] : i + 1 == n ? p[0] << 8 | p[1] : p[0] << 4 | p[1] >> 4;
+    u64 t = 0; while (c.One(0, q[std::min<u64>(t, 63)], 1023)) if (++t > (static_cast<u64>(b) << 16 >> kLow)) return "";
+    at += t << kLow | l; if (at >> 16 >= b || c.over()) return "";
+    while (k <= at >> 16) start[k++] = i;
+    tag[i] = at; u32 node = 1; for (int j = 0; j < 8; ++j) node = node << 1 | c.One(0, v[node], 1023);
+    val[i] = static_cast<char>(node);
+  }
+  while (k <= b) start[k++] = n;
+  return out;
+}
+
 std::string Pack(std::string_view raw) {
+  if (raw.substr(0, 4) == "WLM1") { const std::string o = PackWords(raw); return !o.empty() && Unpack(o) == raw ? o : ""; }
   if (raw.substr(0, 4) != "ENLM") {
     std::string o = "KP1K"; Kana k; if (!ParseKana(raw, &k)) return "";
     Coder<true> c(&o); if (!RunKana(c, k)) return "";
@@ -411,6 +444,7 @@ std::string Pack(std::string_view raw) {
 }
 std::string Unpack(std::string_view s, bool aligned) {
   if (s.substr(0, 4) == "KP1K") { Coder<false> c(s.substr(4)); Kana k; return RunKana(c, k) ? aligned ? RowsKana(k) : JoinKana(k) : ""; }
+  if (s.substr(0, 4) == "KP1W") return UnpackWords(s.substr(4));
   if (s.substr(0, 4) != "KP1E") return "";
   Coder<false> c(s.substr(4)); En e; return RunEn(c, e) ? Join(e, aligned) : "";
 }

@@ -333,6 +333,9 @@ class ScreenTest {
             long("abc", -1, false); assertTrue(kb.menuOpen); val (kx, ky) = kb.center("p"); ev(MotionEvent.ACTION_DOWN, kx, ky); ev(MotionEvent.ACTION_UP, kx, ky); assertFalse("外を押すと閉じる", kb.menuOpen); assertEquals("The ", text)
             long("abc", 0, false); assertEquals(Layout.KANA, kb.layout); tap("abc", 0f, -90f); assertTrue("上へのフリックは記号のまま", kb.layout.sym); open(plain)
         }
+        part("前後の言葉で同音語を選ぶ") {
+            open(plain); kana("おれにあうき"); tap("や", dy = -90f); tap("゛"); kana("うし"); tap("゛"); tap("わ", dy = -90f); kana("ある"); assertEquals("おれにあうきゅうじんある", text); idle(); shot("41_homophone"); tap("space"); tap("enter"); assertEquals("俺に合う求人ある", text)
+        }
         part("候補の2段") {
             Prefs(s).english = false; Prefs(s).twoRows = false; open(plain); lay(); val one = root.measuredHeight; kana("かい"); lay(); assertEquals(one, root.measuredHeight); shot("33_rows1")
             fun cells() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }

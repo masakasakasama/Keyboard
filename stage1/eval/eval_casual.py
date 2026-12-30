@@ -1,10 +1,10 @@
 """砕けた話し言葉の変換。casual.tsv（自作）の奇数番を調整用、偶数番を最終評価用にする。
-使い方: python3 eval_casual.py <mozc_kbd> <mozc.data> <kana.lm> <rank.tab> <dev|test|all> [v]"""
+使い方: python3 eval_casual.py <mozc_kbd> <mozc.data> <kana.lm> <word.wlm> <dev|test|all> [v]"""
 import json, os, subprocess, sys, tempfile
 exe, data, kana, rank, part = sys.argv[1:6]
 Q = [l.rstrip('\n').split('\t') for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'casual.tsv'), encoding='utf8')]
 Q = {'dev': Q[::2], 'test': Q[1::2], 'all': Q}[part]
-o = [f'fixdata\t{kana}', f'rankdata\t{rank}', 'level\t10']
+o = [f'fixdata\t{kana}', f'worddata\t{rank}', 'level\t10']
 for y, _ in Q: o += ['new', 'fix\t1', 'context\t', 'type\t' + y, 'cancel', 'new', 'type\t' + y, 'space', 'cancel']
 with tempfile.TemporaryDirectory() as t: r = subprocess.run([exe, '--data=' + data, '--profile=' + t], input='\n'.join(o) + '\n', capture_output=True, text=True).stdout.split('\n')[3:]
 a = b = c = 0

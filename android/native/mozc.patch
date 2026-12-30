@@ -1,3 +1,213 @@
+diff --git a/src/converter/BUILD.bazel b/src/converter/BUILD.bazel
+index c81aacc..258232f 100644
+--- a/src/converter/BUILD.bazel
++++ b/src/converter/BUILD.bazel
+@@ -215,11 +215,18 @@ mozc_cc_test(
+     ],
+ )
+ 
++mozc_cc_library(
++    name = "word_lm",
++    hdrs = ["word_lm.h"],
++    visibility = ["//visibility:public"],
++)
++
+ mozc_cc_library(
+     name = "node",
+     hdrs = ["node.h"],
+     visibility = ["//data_manager:__pkg__"],
+     deps = [
++        ":word_lm",
+         "//dictionary:dictionary_token",
+     ],
+ )
+diff --git a/src/converter/immutable_converter.cc b/src/converter/immutable_converter.cc
+index a195b04..d8f8d60 100644
+--- a/src/converter/immutable_converter.cc
++++ b/src/converter/immutable_converter.cc
+@@ -780,6 +780,10 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+         rnode->prev = rnode->constrained_prev;
+         rnode->cost = rnode->prev->cost + rnode->wcost +
+                       conn.GetTransitionCost(rnode->prev->rid, rnode->lid);
++        if (wlm::g.on()) {
++          rnode->cost += wlm::Cost(rnode->prev->mark, rnode->mark, conn.GetTransitionCost(rnode->prev->rid, rnode->lid));
++          wlm::SetPrev(&rnode->mark, rnode->value, &rnode->prev->mark);
++        }
+       }
+       continue;
+     }
+@@ -793,7 +797,9 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+         continue;
+       }
+ 
+-      int cost = lnode->cost + conn.GetTransitionCost(lnode->rid, rnode->lid);
++      const int trans = conn.GetTransitionCost(lnode->rid, rnode->lid);
++      int cost = lnode->cost + trans;
++      if (wlm::g.on()) cost += wlm::Cost(lnode->mark, rnode->mark, trans);
+       if (cost < best_cost) {
+         best_cost = cost;
+         best_node = lnode;
+@@ -802,6 +808,7 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+ 
+     rnode->prev = best_node;
+     rnode->cost = best_cost + rnode->wcost;
++    if (wlm::g.on() && best_node) wlm::SetPrev(&rnode->mark, rnode->value, &best_node->mark);
+   }
+ }
+ 
+@@ -830,6 +837,10 @@ bool ImmutableConverter::Viterbi(const ConversionOptions& options,
+       rnode->cost = bos_node->cost +
+                     connector_.GetTransitionCost(bos_node->rid, rnode->lid) +
+                     rnode->wcost;
++      if (wlm::g.on()) {
++        rnode->cost += wlm::Cost(bos_node->mark, rnode->mark, connector_.GetTransitionCost(bos_node->rid, rnode->lid));
++        wlm::SetPrev(&rnode->mark, rnode->value, &bos_node->mark);
++      }
+     }
+   }
+ 
+@@ -982,10 +993,50 @@ BestMap::iterator LowerBound(BestMap& best_map,
+          const std::pair<int, CostAndNode>& r) { return l.first < r.first; });
+ }
+ 
++// 言葉のつながりを見るときの計算。品詞の番号に加えて、表を引く言葉も同じものを1つにまとめる
++constexpr int kLmBeamCost = 4000;
++constexpr size_t kLmBeamSize = 32;
++template <typename TConnector>
++void LmViterbi(TConnector& connector, size_t pos, int calc_end_pos, Lattice* lattice) {
++  struct Right { uint64_t head; Node* node; uint16_t lid; };
++  static thread_local std::vector<Node*> left;
++  static thread_local std::vector<Right> right;
++  left.clear(); right.clear();
++  for (Node* node : lattice->end_nodes(pos)) if (pos == 0 || node->prev != nullptr) left.push_back(node);
++  if (left.empty()) return;
++  std::sort(left.begin(), left.end(), [](const Node* a, const Node* b) { return a->cost < b->cost; });
++  size_t n = 0;   // 同じ品詞・同じ言葉で終わるものは、いちばん安いものだけでよい
++  for (size_t i = 0; i < left.size() && n < kLmBeamSize && left[i]->cost <= left[0]->cost + kLmBeamCost; ++i) {
++    bool same = false; for (size_t k = 0; k < n && !same; ++k) same = left[k]->rid == left[i]->rid && left[k]->mark.h == left[i]->mark.h && left[k]->mark.h2 == left[i]->mark.h2;
++    if (!same) left[n++] = left[i];
++  }
++  for (Node* node : lattice->begin_nodes(pos)) if (node->end_pos <= calc_end_pos) right.push_back({node->mark.head, node, node->lid});
++  std::sort(right.begin(), right.end(), [](const Right& a, const Right& b) { return a.lid != b.lid ? a.lid < b.lid : a.head < b.head; });
++  const int most = 500 * wlm::g.weight * wlm::g.top + wlm::g.less * wlm::g.mean + 1;   // つながりで安くなる額の上限
++  int best = INT_MAX; Node* prev = nullptr;
++  for (size_t r = 0; r < right.size(); ++r) {
++    if (r == 0 || right[r].lid != right[r - 1].lid || right[r].head != right[r - 1].head) {
++      connector.ResetCacheIfNecessary(right[r].lid); best = INT_MAX; prev = nullptr;
++      for (size_t i = 0; i < n; ++i) {
++        if (prev && left[i]->cost - most > best) break;
++        const int trans = connector.GetTransitionCost(left[i]->rid, right[r].lid);
++        if (prev && left[i]->cost + static_cast<int>(trans * (1 - wlm::g.less)) - most > best) continue;
++        const int cost = left[i]->cost + trans + wlm::Cost(left[i]->mark, right[r].node->mark, trans);
++        if (cost < best) { best = cost; prev = left[i]; }
++      }
++    }
++    Node* node = right[r].node;
++    node->cost = best + node->wcost;
++    node->prev = prev;
++    wlm::SetPrev(&node->mark, node->value, &prev->mark);
++  }
++}
++
+ template <typename TConnector>
+ void PredictionViterbiInternalImpl(TConnector& connector, size_t pos,
+                                    int calc_end_pos, Lattice* lattice,
+                                    BestMap* lbest, BestMap* rbest) {
++  if (wlm::g.on()) return LmViterbi(connector, pos, calc_end_pos, lattice);
+   lbest->clear();
+   const CostAndNode kInvalidValue(INT_MAX, nullptr);
+ 
+@@ -1642,7 +1693,7 @@ void ImmutableConverter::InsertCandidatesForConversion(
+ void ImmutableConverter::InsertCandidatesForRealtimeWithCandidateChecker(
+     const ConversionOptions& options, const Lattice& lattice,
+     absl::Span<const uint16_t> group, Segments* segments) const {
+-  constexpr int kSingleSegmentCharCoverage = 12;
++  constexpr int kSingleSegmentCharCoverage = 60;  // 長い文でも、同じ区切りの別の変換を出す
+   Segment* target_segment = segments->mutable_conversion_segment(0);
+   absl::flat_hash_set<std::string> added;
+   Segments tmp_segments = *segments;
+@@ -1745,6 +1796,14 @@ std::vector<uint16_t> ImmutableConverter::MakeGroup(
+   return group;
+ }
+ 
++namespace {
++// カーソルの前の文章の末尾を、前の単語として使う
++void SetContextMark(Node* node) {
++  const auto& g = wlm::g;
++  node->mark = wlm::Mark(); node->mark.h = g.h1; node->mark.b1 = g.b1; node->mark.h2 = g.h2; node->mark.b2 = g.b2;
++}
++}  // namespace
++
+ bool ImmutableConverter::Convert(const ConversionOptions& options,
+                                  Segments* segments, Lattice* lattice) const {
+   const bool is_prediction = (options.request_type == RequestType::PREDICTION ||
+@@ -1755,6 +1814,16 @@ bool ImmutableConverter::Convert(const ConversionOptions& options,
+     return false;
+   }
+ 
++  if (wlm::g.on() && options.request_type != RequestType::REVERSE_CONVERSION) {
++    for (size_t pos = 0; pos < lattice->key().size(); ++pos) {
++      for (Node* node : lattice->begin_nodes(pos)) {
++        wlm::SetWord(&node->mark, node->value);
++        if (node->node_type == Node::HIS_NODE) SetContextMark(node);
++      }
++    }
++    SetContextMark(lattice->bos_node());
++  }
++
+   if (is_prediction) {
+     if (!PredictionViterbi(options, *segments, lattice)) {
+       LOG(WARNING) << "prediction_viterbi failed";
+diff --git a/src/converter/nbest_generator.cc b/src/converter/nbest_generator.cc
+index b6e8cd0..4d58eb1 100644
+--- a/src/converter/nbest_generator.cc
++++ b/src/converter/nbest_generator.cc
+@@ -751,7 +751,8 @@ int NBestGenerator<TConnector>::GetTransitionCost(const Node& lnode,
+     return kInvalidPenaltyCost;
+   }
+   connector_.ResetCacheIfNecessary(rnode.lid);
+-  return connector_.GetTransitionCost(lnode.rid, rnode.lid);
++  const int cost = connector_.GetTransitionCost(lnode.rid, rnode.lid);
++  return wlm::g.on() ? cost + wlm::Cost(lnode.mark, rnode.mark, cost) : cost;
+ }
+ 
+ template class NBestGenerator<CachingConnector<true>>;
+diff --git a/src/converter/node.h b/src/converter/node.h
+index ff4937f..6ab7684 100644
+--- a/src/converter/node.h
++++ b/src/converter/node.h
+@@ -34,6 +34,7 @@
+ #include <string>
+ #include <utility>
+ 
++#include "converter/word_lm.h"
+ #include "dictionary/dictionary_token.h"
+ 
+ namespace mozc {
+@@ -97,6 +98,7 @@ struct Node {
+   // value: The surface form of the word.
+   std::string key;
+   std::string value;
++  wlm::Mark mark;   // 言葉のつながりの表を引くための印
+ 
+   Node() { Init(); }
+ 
+@@ -112,6 +114,7 @@ struct Node {
+     wcost = 0;
+     cost = 0;
+     attributes = 0;
++    mark = wlm::Mark();
+     key.clear();
+     value.clear();
+   }
+@@ -128,6 +131,7 @@ struct Node {
+     wcost = token.cost;
+     cost = 0;
+     attributes = 0;
++    mark = wlm::Mark();
+     if (token.attributes & dictionary::Token::READING_CORRECTION) {
+       attributes |= READING_CORRECTION;
+     }
 diff --git a/src/data/dictionary_oss/BUILD.bazel b/src/data/dictionary_oss/BUILD.bazel
 index f97cb80..c94257f 100644
 --- a/src/data/dictionary_oss/BUILD.bazel
@@ -267,11 +477,31 @@ index 2a438e2..15ee767 100644
    // Returns true if we add weekday zero query results.
    bool AggregateWeekdayZeroQuery(const ConversionRequest& request,
                                   std::vector<Result>* results) const;
+diff --git a/src/rewriter/BUILD.bazel b/src/rewriter/BUILD.bazel
+index 13a2ed7..0fb3550 100644
+--- a/src/rewriter/BUILD.bazel
++++ b/src/rewriter/BUILD.bazel
+@@ -87,6 +87,7 @@ mozc_cc_library(
+         "//base/strings:unicode",
+         "//converter:attribute",
+         "//converter:segments",
++        "//converter:word_lm",
+         "//dictionary:pos_matcher",
+         "//request:conversion_request",
+         "//storage:existence_filter",
 diff --git a/src/rewriter/collocation_rewriter.cc b/src/rewriter/collocation_rewriter.cc
-index 0f7c283..f0c3a69 100644
+index 0f7c283..eb56f64 100644
 --- a/src/rewriter/collocation_rewriter.cc
 +++ b/src/rewriter/collocation_rewriter.cc
-@@ -191,6 +191,31 @@ void ResolveCompoundSegment(const absl::string_view top_value,
+@@ -53,6 +53,7 @@
+ #include "converter/attribute.h"
+ #include "converter/candidate.h"
+ #include "converter/segments.h"
++#include "converter/word_lm.h"
+ #include "dictionary/pos_matcher.h"
+ #include "request/conversion_request.h"
+ #include "rewriter/collocation_util.h"
+@@ -191,6 +192,47 @@ void ResolveCompoundSegment(const absl::string_view top_value,
    }
  }
  
@@ -300,10 +530,26 @@ index 0f7c283..f0c3a69 100644
 +// 自作の一覧で入れ替えるときに許す費用の差
 +constexpr int kMaxStemCost = 2000;
 +
++// 後ろの言葉が、cand よりも今の1番目のほうと結びつくか。「俺に|会う」の結びつきだけで
++// 「俺に合う求人」を「俺に会う求人」に変えてしまわないようにする
++constexpr int kMaxLinkLoss = 300;
++bool TiedToNext(const converter::Candidate& top,
++                const converter::Candidate& cand, const Segment* after) {
++  if (after == nullptr || after->candidates_size() == 0 || !wlm::g.on()) {
++    return false;
++  }
++  wlm::Mark a, b, n;
++  wlm::SetWord(&a, top.value);
++  wlm::SetWord(&b, cand.value);
++  wlm::SetWord(&n, after->candidate(0).value);
++  const int mean = wlm::g.mean;
++  return wlm::Cost(b, n, mean) > wlm::Cost(a, n, mean) + kMaxLinkLoss;
++}
++
  // Generates strings for looking up collocation target for |cand|.
  // Returns true if |cand| is valid for collocation look up.
  // strings in |output| will be normalized for look up method.
-@@ -231,6 +256,20 @@ bool GenerateLookupTokens(const converter::Candidate& cand,
+@@ -231,6 +273,20 @@ bool GenerateLookupTokens(const converter::Candidate& cand,
      }
    }
  
@@ -324,7 +570,73 @@ index 0f7c283..f0c3a69 100644
    // we don't rewrite NUMBER to others and vice versa
    if (ContainsNumber(value) != ContainsNumber(top_value)) {
      return false;
-@@ -585,6 +624,10 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+@@ -461,6 +517,10 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+   }
+ 
+   std::vector<bool> segs_changed(segments->segments_size(), false);
++  const auto next = [&](size_t i) -> const Segment* {
++    return i + 1 < segments->segments_size() ? &segments->segment(i + 1)
++                                             : nullptr;
++  };
+   bool changed = false;
+ 
+   for (size_t i = segments->history_segments_size();
+@@ -472,7 +532,7 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+     }
+ 
+     if (i + 1 < segments->segments_size() &&
+-        RewriteUsingNextSegment(segments->mutable_segment(i + 1),
++        RewriteUsingNextSegment(segments->mutable_segment(i + 1), next(i + 1),
+                                 segments->mutable_segment(i))) {
+       changed = true;
+       rewrote_next = true;
+@@ -481,7 +541,7 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+     }
+ 
+     if (!segs_changed[i] && !rewrote_next && i > 0 &&
+-        RewriteFromPrevSegment(segments->segment(i - 1).candidate(0),
++        RewriteFromPrevSegment(segments->segment(i - 1).candidate(0), next(i),
+                                segments->mutable_segment(i))) {
+       changed = true;
+       segs_changed[i - 1] = true;
+@@ -501,14 +561,14 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+         (cand.content_value != cand.value ||
+          cand.value != "・")) {  // "・" workaround
+       if (!segs_changed[i - 2] && !segs_changed[i] &&
+-          RewriteUsingNextSegment(segments->mutable_segment(i),
++          RewriteUsingNextSegment(segments->mutable_segment(i), next(i),
+                                   segments->mutable_segment(i - 2))) {
+         changed = true;
+         segs_changed[i] = true;
+         segs_changed[i - 2] = true;
+       } else if (!segs_changed[i] &&
+                  RewriteFromPrevSegment(segments->segment(i - 2).candidate(0),
+-                                        segments->mutable_segment(i))) {
++                                        next(i), segments->mutable_segment(i))) {
+         changed = true;
+         segs_changed[i] = true;
+         segs_changed[i - 2] = true;
+@@ -560,7 +620,8 @@ bool CollocationRewriter::IsName(const converter::Candidate& cand) const {
+ }
+ 
+ bool CollocationRewriter::RewriteFromPrevSegment(
+-    const converter::Candidate& prev_cand, Segment* seg) const {
++    const converter::Candidate& prev_cand, const Segment* after,
++    Segment* seg) const {
+   std::string prev;
+   CollocationUtil::GetNormalizedScript(prev_cand.value, true, &prev);
+ 
+@@ -578,6 +639,9 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+     if (suppression_filter_.Exists(seg->candidate(i))) {
+       continue;
+     }
++    if (i != 0 && TiedToNext(seg->candidate(0), seg->candidate(i), after)) {
++      continue;
++    }
+     curs.clear();
+     if (!GenerateLookupTokens(seg->candidate(i), seg->candidate(0), RIGHT,
+                               &curs)) {
+@@ -585,6 +649,10 @@ bool CollocationRewriter::RewriteFromPrevSegment(
      }
  
      for (absl::string_view cur : curs) {
@@ -335,7 +647,26 @@ index 0f7c283..f0c3a69 100644
        if (collocation_filter_.Exists(prev, cur)) {
          if (i != 0) {
            MOZC_VLOG(3) << prev << cur << " " << seg->candidate(0).value << "->"
-@@ -654,6 +697,18 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
+@@ -601,6 +669,7 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+ }
+ 
+ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
++                                                  const Segment* after,
+                                                   Segment* seg) const {
+   const size_t i_max = std::min(seg->candidates_size(), kCandidateSize);
+   const size_t j_max = std::min(next_seg->candidates_size(), kCandidateSize);
+@@ -617,6 +686,10 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
+     if (suppression_filter_.Exists(next_seg->candidate(j))) {
+       continue;
+     }
++    if (j != 0 &&
++        TiedToNext(next_seg->candidate(0), next_seg->candidate(j), after)) {
++      continue;
++    }
+     if (!GenerateLookupTokens(next_seg->candidate(j), next_seg->candidate(0),
+                               RIGHT, &nexts[j])) {
+       continue;
+@@ -654,6 +727,18 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
          }
  
          for (absl::string_view next : nexts[j]) {
@@ -354,3 +685,21 @@ index 0f7c283..f0c3a69 100644
            if (collocation_filter_.Exists(cur, next)) {
              DCHECK(VerifyNaturalContent(next_seg->candidate(j),
                                          next_seg->candidate(0), RIGHT))
+diff --git a/src/rewriter/collocation_rewriter.h b/src/rewriter/collocation_rewriter.h
+index 88f4488..3b4509d 100644
+--- a/src/rewriter/collocation_rewriter.h
++++ b/src/rewriter/collocation_rewriter.h
+@@ -96,9 +96,12 @@ class CollocationRewriter : public RewriterInterface {
+ 
+  private:
+   bool IsName(const converter::Candidate& cand) const;
++  // after: seg（next_seg）のさらに後ろの文節。なければ nullptr
+   bool RewriteFromPrevSegment(const converter::Candidate& prev_cand,
++                              const Segment* after,
+                               Segment* seg) const;
+-  bool RewriteUsingNextSegment(Segment* next_seg, Segment* seg) const;
++  bool RewriteUsingNextSegment(Segment* next_seg, const Segment* after,
++                               Segment* seg) const;
+   bool RewriteCollocation(Segments* segments) const;
+ 
+   const dictionary::PosMatcher pos_matcher_;
