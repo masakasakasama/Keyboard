@@ -307,25 +307,24 @@ struct Bridge::Impl {
     if (order) {
       at = Places(o);
       for (const auto& g : o.preedit().segment()) typed += g.key();
-      // 1番目は必ず、打った分だけの変換にする。予測や直しは2番目から
-      const auto it = std::find_if(at.begin(), at.end(), [&](int i) { return Plain(o.all_candidate_words().candidates(i), typed); });
-      const bool found = it != at.end();
-      // かなにしかならず、しかも元の順で1番目でもないなら（ありが→アリガ）、打ったままのかなを出す
-      const auto kana = [&](int i) { for (const auto& x : Chars(o.all_candidate_words().candidates(i).value())) if (x < "ぁ" || x > "ー") return false; return true; };
-      if (typed.empty() || at.empty()) {
-      } else if (found && (it == at.begin() || !kana(*it))) std::rotate(at.begin(), it, it + 1);
-      else {
-        const auto raw = std::find_if(at.begin(), at.end(), [&](int i) { return o.all_candidate_words().candidates(i).value() == typed; });
-        if (raw != at.end()) std::rotate(at.begin(), raw, raw + 1);
-        else { s += Q(typed); plain.push_back(n++); }
-      }
+      const auto cand = [&](int i) -> const auto& { return o.all_candidate_words().candidates(i); };
+      const auto kana = [&](int i) { for (const auto& x : Chars(cand(i).value())) if (x < "ぁ" || x > "ー") return false; return true; };
+      const auto wrong = [&](int i) { for (const int a : cand(i).attributes()) if (a == mozc::commands::TYPING_CORRECTION) return true; return false; };
+      // 打ったままのかなは確定キーで入るので、前には出さない（8番目へ）
+      if (const auto raw = std::find_if(at.begin(), at.end(), [&](int i) { return cand(i).value() == typed; }); raw != at.end() && raw - at.begin() < 7) std::rotate(raw, raw + 1, at.begin() + std::min<size_t>(8, at.size()));
+      // 1番目は、打った分だけを漢字などにしたもの。予測や直しは2番目から。
+      // かたかなは、もとの順でも1番目のとき（ラーメン）だけ。漢字にならない途中の読み（ありが）は、いちばんの予測を出す
+      // 上位3つに入らない変換（ほんと→本と、おはよ→尾羽よ）は、無理に当てた漢字なので上げない
+      auto it = std::find_if(at.begin(), at.begin() + std::min<size_t>(3, at.size()), [&](int i) { return cand(i).value() != typed && Plain(cand(i), typed) && (!kana(i) || i == at[0]); });
+      if (it == at.begin() + std::min<size_t>(3, at.size())) it = std::find_if(at.begin(), at.end(), [&](int i) { return !wrong(i) && cand(i).value() != typed; });
+      if (it != at.end()) std::rotate(at.begin(), it, it + 1);
     }
     for (int i = 0; i < o.all_candidate_words().candidates_size(); ++i) {
       const auto& c = o.all_candidate_words().candidates(order ? at[i] : i);
       if (n >= limit) break;
       if (HalfMark(c.value())) continue;
       if (order) {
-        if (Plain(c, typed)) plain.push_back(n);
+        if (c.value() != typed && Plain(c, typed)) plain.push_back(n);
         for (const int a : c.attributes()) if (a == mozc::commands::TYPING_CORRECTION) { fixes.push_back(n); break; }
       }
       if (n++) s += ",";
