@@ -9,6 +9,7 @@
 - 組み立ては GitHub Actions（`.github/workflows/android-native.yml`）。APK は下書きのリリースに置く
 
 英語の補完・自動修正・次の語は `../stage1/english/en_engine.cc`、入力の流れは `English.kt`。単語データ `en.lm` は `../stage1/english/build_lm.py` で作る。
+英独の単語データとかなの表は `../stage1/english/pack.cc` で縮めて `assets/*.kp` に入れる（`g++ -O3 -std=c++20 pack_main.cc pack.cc -o pk; ./pk en.lm en.kp`、戻すのは `./pk -d`）。端末では中身が変わったときだけ取り出し、ファイルを直接参照する（`Engine.kt`）。
 
 実機での速さ・電池・指のずれは未測定。
 署名の鍵 `app/debug.keystore` は公開されている試作用。一般公開するときは作り直す。

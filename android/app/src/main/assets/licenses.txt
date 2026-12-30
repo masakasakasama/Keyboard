@@ -270,7 +270,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Copyright Google LLC  https://github.com/google-research-datasets/Taskmaster
 CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
 
-■ ドイツ語の単語データ（assets/de.lm.xz・german.tsv）
+■ ドイツ語の単語データ（assets/de.kp・german.tsv）
 次のデータを集計・加工して作りました。CC BY-SA 4.0 で提供します。
 https://creativecommons.org/licenses/by-sa/4.0/
 - ドイツ語版 Wikipedia（質問コーナーの過去ログと記事の一部、2026-12-01）: Wikipedia contributors, CC BY-SA 4.0
@@ -278,7 +278,7 @@ https://creativecommons.org/licenses/by-sa/4.0/
 - Universal Dependencies German-GSD: CC BY-SA 4.0
 - wordfreq (Robyn Speer): data CC BY-SA 4.0
 
-■ 英語の単語データ（assets/en.lm）
+■ 英語の単語データ（assets/en.kp）
 次のデータを集計・加工して作りました。en.lm は CC BY-SA 4.0 で提供します。
 https://creativecommons.org/licenses/by-sa/4.0/
 - wordfreq（語の頻度）Robyn Speer ほか  https://github.com/rspeer/wordfreq  データ CC BY-SA 4.0

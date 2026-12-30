@@ -2,6 +2,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <map>
 
 namespace kbd {
@@ -33,6 +38,12 @@ uint8_t One(const std::string& s) { return Encode(s)[0]; }
 
 // 書き方は stage1/typo/build_kana_lm.py を参照
 bool KanaFix::LoadTable(const std::string& path) {
+  // 端末では、取り出すときに並べ終えた形（KROW）にしてある。写さずに直接参照する
+  if (const int fd = open(path.c_str(), O_RDONLY); fd >= 0) {
+    struct stat st; char h[8] = {}; const bool rows = fstat(fd, &st) == 0 && st.st_size > 16 && read(fd, h, 8) == 8 && !memcmp(h, "KROW", 4);
+    void* m = rows ? mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED; close(fd);
+    if (rows) { if (m == MAP_FAILED) return false; Use(reinterpret_cast<const uint64_t*>(static_cast<const char*>(m) + 8), (st.st_size - 8) / 8); return true; }   // アプリが終わるまで使う
+  }
   FILE* f = fopen(path.c_str(), "rb");
   if (!f) return false;
   std::string d; char buf[1 << 16];
@@ -51,14 +62,16 @@ bool KanaFix::LoadTable(const std::string& path) {
     x |= static_cast<uint64_t>(p[at++]) << sh; key += x;
     r[i] = key << 16 | static_cast<uint64_t>(p[end + i]) << 8 | p[end + n + i];
   }
-  rows_ = std::move(r);
-  BuildAlts();
+  own_ = std::move(r); Use(own_.data(), own_.size());
   return true;
 }
+void KanaFix::Use(const uint64_t* p, size_t n) { rows_ = p; count_ = n; seen_.assign(size_t{1} << kSeen, {0, nullptr}); BuildAlts(); }
 
 const uint64_t* KanaFix::Find(uint64_t key) const {
-  auto it = std::lower_bound(rows_.begin(), rows_.end(), key << 16);
-  return it != rows_.end() && (*it >> 16) == key ? &*it : nullptr;
+  // 1字打つたびに同じ並びを何度も調べるので、結果を取っておく
+  auto& s = seen_[key * 0x9E3779B97F4A7C15ull >> (64 - kSeen)];
+  if (s.first != key + 1) { const uint64_t* e = rows_ + count_; const uint64_t* it = std::lower_bound(rows_, e, key << 16); s = {key + 1, it != e && (*it >> 16) == key ? it : nullptr}; }
+  return s.second;
 }
 
 // 直前の字の並び（下位が最後の字）の後に c が来る起きにくさ
@@ -114,7 +127,7 @@ void KanaFix::BuildAlts() {
 std::vector<KanaFix::Hyp> KanaFix::Fix(const std::string& typed, float* identity) const {
   const std::vector<uint8_t> t = Encode(typed);
   const int n = t.size();
-  if (n < 3 || n > 24 || rows_.empty()) return {};
+  if (n < 3 || n > 24 || !count_) return {};
   struct St { std::vector<uint8_t> o; uint64_t ctx; float lm, ch; int e; bool ins; };
   std::vector<std::vector<St>> b(n + 3);
   b[0].push_back({{}, 1, 0, 0, 0, false});
@@ -177,7 +190,7 @@ float KanaFix::Sum(const std::string& s) const {
 
 std::vector<KanaFix::Hyp> KanaFix::Pick(const std::string& typed, float* identity) const {
   std::vector<Hyp> out;
-  if (rows_.empty() || roman_.empty()) return out;
+  if (!count_ || roman_.empty()) return out;
   *identity = Sum(typed);
   for (const auto& [s, ch] : roman_) {
     const float lm = Sum(s);

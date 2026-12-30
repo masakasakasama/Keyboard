@@ -28,7 +28,7 @@ class KanaFix : public mozc::engine::SupplementalModelInterface {
   void SetRoman(std::vector<std::pair<std::string, float>> v) { roman_ = std::move(v); }
   std::vector<Hyp> Pick(const std::string& typed, float* identity) const;
   std::vector<Hyp> Best(const std::string& typed, float* id) const { return roman ? Pick(typed, id) : Fix(typed, id); }
-  bool IsAvailable() const override { return on && !off && !rows_.empty(); }
+  bool IsAvailable() const override { return on && !off && !!count_; }
   std::optional<std::vector<mozc::composer::TypeCorrectedQuery>> CorrectComposition(const mozc::ConversionRequest& request) const override;
 
   void Tune() { BuildAlts(); }
@@ -45,7 +45,10 @@ class KanaFix : public mozc::engine::SupplementalModelInterface {
   const uint64_t* Find(uint64_t key) const;
   float Sum(const std::string& s) const;
   std::vector<std::pair<std::string, float>> roman_;
-  std::vector<uint64_t> rows_;
+  static constexpr int kSeen = 14;
+  void Use(const uint64_t* p, size_t n);
+  std::vector<uint64_t> own_; const uint64_t* rows_ = nullptr; size_t count_ = 0;
+  mutable std::vector<std::pair<uint64_t, const uint64_t*>> seen_;   // Find の結果
   std::vector<Alt> alts_[128];
 };
 

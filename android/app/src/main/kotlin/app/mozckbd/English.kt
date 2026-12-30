@@ -2,6 +2,7 @@ package app.mozckbd
 
 import android.content.Context
 import org.json.JSONObject
+import java.io.File
 
 /** 英語とドイツ語の候補を出すエンジン（stage1/english/en_engine.cc）への窓口 */
 object English {
@@ -13,13 +14,16 @@ object English {
     @Volatile private var deReady = false
     val ready get() = if (german) deReady else enReady
 
-    @JvmStatic private external fun nativeInit(lm: ByteArray): Boolean
+    @JvmStatic private external fun nativeInit(path: ByteArray): Boolean
     @JvmStatic private external fun nativeEval(line: ByteArray, de: Boolean): ByteArray
 
-    fun init(c: Context) { if (!enReady) load(Engine.unpack(c, "en", "en.lm.xz").readBytes()) }
+    fun init(c: Context) { if (!enReady) load(Engine.unpack(c, "en", "en.kp")) }
     /** ドイツ語は、初めて使うときに読み込む */
-    fun initGerman(c: Context) { if (!deReady) load(Engine.unpack(c, "de", "de.lm.xz").readBytes()) }
-    @Synchronized fun load(lm: ByteArray) { if (lm[5] == 'G'.code.toByte()) { if (!deReady) deReady = nativeInit(lm) } else if (!enReady) enReady = nativeInit(lm) }
+    fun initGerman(c: Context) { if (!deReady) load(Engine.unpack(c, "de", "de.kp")) }
+    @Synchronized fun load(lm: File) {
+        val de = lm.inputStream().use { i -> i.skip(5); i.read() == 'G'.code }
+        if (de) { if (!deReady) deReady = nativeInit(lm.path.toByteArray()) } else if (!enReady) enReady = nativeInit(lm.path.toByteArray())
+    }
 
     // エンジンは1字を1バイトで扱うので、ドイツ語の ä ö ü ß は { | } ~ に置き換えて渡す（build_de.py と同じ）
     private const val DE = "äöüßÄÖÜẞ"; private const val AS = "{|}~[\\]^"
@@ -451,11 +455,13 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     fun settle() { if (active && auto.isNotEmpty() && !plain && !editingExisting && !noFix) ed.previewCorrection(auto) }
 
     // ---- 辞書にない語を覚える（2回使うか、わざわざ選んだら本物とみなす） ----
-    private fun all() = prefs.enWords.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap(LinkedHashMap())
-    private fun users() = all().filterValues { it >= 2 }
+    // 1字打つたびに見るので、中身が変わったときだけ読み直す
+    private var read: String? = null; private var known: Map<String, Int> = emptyMap(); private var used: Map<String, Int> = emptyMap()
+    private fun all(): Map<String, Int> { val s = prefs.enWords; if (s != read) { known = s.split('\n').mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap(LinkedHashMap()); used = known.filterValues { it >= 2 }; read = s }; return known }
+    private fun users(): Map<String, Int> { all(); return used }
     private fun remember(w: String, n: Int) {
         if (!learn || plain || w.length < 2 || n < KEEP / 2 && English.word("", w, w.map { -1f to -1f })?.known != false) return
-        val m = all(); val c = (m.remove(w) ?: 0) + n; m[w] = c
+        val m = LinkedHashMap(all()); val c = (m.remove(w) ?: 0) + n; m[w] = c
         prefs.enWords = m.entries.toList().takeLast(2000).joinToString("\n") { "${it.key}\t${it.value}" }
     }
 

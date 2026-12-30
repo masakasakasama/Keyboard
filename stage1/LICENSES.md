@@ -28,7 +28,7 @@
 
 使わなかったもの: Topical-Chat（利用した時点で契約 CDLA-Sharing 1.0 への同意とみなされるため、使わず削除した）
 
-ドイツ語（`android/app/src/main/assets/de.lm.xz`・`german.tsv`。集計値だけを使用。CC BY-SA 4.0 で提供し、アプリのライセンス画面にも記載）:
+ドイツ語（`android/app/src/main/assets/de.kp`・`german.tsv`。集計値だけを使用。CC BY-SA 4.0 で提供し、アプリのライセンス画面にも記載）:
 
 | データ | 用途 | ライセンス |
 |---|---|---|
@@ -37,7 +37,7 @@
 | UD German-GSD | train はつながり、dev は調整用に取り置き、test は最終評価用 | CC BY-SA 4.0 |
 | wordfreq（ドイツ語 large） | 語の頻度 | データ CC BY-SA 4.0 |
 
-英語の単語データ `android/app/src/main/assets/en.lm` は、上の英語のデータを集計・加工したもの。CC BY-SA 4.0 で提供する（アプリのライセンス画面にも記載）。
+英語の単語データ `android/app/src/main/assets/en.kp` は、上の英語のデータを集計・加工したもの。CC BY-SA 4.0 で提供する（アプリのライセンス画面にも記載）。
 - よくあるつづり間違いの一覧: codespell `dictionary.txt`（英語版 Wikipedia 由来、CC BY-SA 3.0）。英語の測定だけに使い、アプリにもリポジトリにも含めない。
 - キーの並びの確認: azooKey（MIT）。配置データを見ただけで、コードは使っていない。
 
@@ -49,3 +49,5 @@
 | Mozilla の翻訳モデル（ja→en、en→ja） | MPL-2.0 | mozilla/firefox-translations-models の LICENSE、foxlet の NOTICE |
 
 使わなかったもの: Topical-Chat（CDLA-Sharing 1.0）。使うことが契約への同意になると書かれているので、集計にも測定にも使っていない。
+
+砕けた話し言葉の規則と一覧（`stage1/phrases/casual.py`）と、その問題集（`stage1/eval/casual.tsv`）は自作。外の文章は使っていない。

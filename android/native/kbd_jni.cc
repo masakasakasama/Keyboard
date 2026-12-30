@@ -2,14 +2,17 @@
 #include <jni.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 
 #include "kbd/en_engine.h"
 #include "kbd/kbd_bridge.h"
+#include "kbd/pack.h"
 
 namespace {
 std::unique_ptr<kbd::Bridge> g_bridge;
+std::mutex g_word;   // 英独のエンジンは作業場所を使い回すので、同時には1つだけ動かす
 std::unique_ptr<en::Engine> g_en, g_de;   // 英語とドイツ語（データの6バイト目が G）
 std::string FromBytes(JNIEnv* env, jbyteArray a) {
   std::string s(env->GetArrayLength(a), '\0');
@@ -19,15 +22,17 @@ std::string FromBytes(JNIEnv* env, jbyteArray a) {
 }  // namespace
 
 extern "C" {
-JNIEXPORT jboolean JNICALL Java_app_mozckbd_English_nativeInit(JNIEnv* env, jclass, jbyteArray lm) {
+JNIEXPORT jboolean JNICALL Java_app_mozckbd_English_nativeInit(JNIEnv* env, jclass, jbyteArray path) {
   auto e = std::make_unique<en::Engine>();
-  const std::string data = FromBytes(env, lm);
-  if (!e->LoadBytes(data)) return false;
-  (data[5] == 'G' ? g_de : g_en) = std::move(e);
+  if (!e->Load(FromBytes(env, path))) return false;
+  std::lock_guard<std::mutex> hold(g_word); (e->german() ? g_de : g_en) = std::move(e);
   return true;
 }
+JNIEXPORT jboolean JNICALL Java_app_mozckbd_Engine_nativeUnpack(JNIEnv* env, jclass, jbyteArray from, jbyteArray to) {
+  return pack::UnpackFile(FromBytes(env, from), FromBytes(env, to));
+}
 JNIEXPORT jbyteArray JNICALL Java_app_mozckbd_English_nativeEval(JNIEnv* env, jclass, jbyteArray line, jboolean de) {
-  const std::string r = (de ? g_de : g_en)->Eval(FromBytes(env, line));
+  std::string r; { std::lock_guard<std::mutex> hold(g_word); r = (de ? g_de : g_en)->Eval(FromBytes(env, line)); }
   jbyteArray out = env->NewByteArray(r.size());
   env->SetByteArrayRegion(out, 0, r.size(), reinterpret_cast<const jbyte*>(r.data()));
   return out;

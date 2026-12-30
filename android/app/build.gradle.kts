@@ -17,7 +17,7 @@ android {
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
     buildTypes { release { signingConfig = signingConfigs.getByName("debug"); isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    androidResources { noCompress += "xz" }
+    androidResources { noCompress += listOf("xz", "kp") }
     packaging { jniLibs.useLegacyPackaging = true; dex.useLegacyPackaging = true }  // ダウンロードを小さくするため圧縮して入れる
     lint { checkReleaseBuilds = false }
     testOptions { unitTests { isIncludeAndroidResources = true; all { it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"); it.jvmArgs("-Djava.library.path=" + rootDir + "/build-host", "-Xmx3g"); it.testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } } } }

@@ -32,7 +32,7 @@ class EnEditor : Editor {
 class Mem : EnglishComposer.Store { override var enWords = ""; override var enFix = true; override var contextFix = true; override var contextMargin = 0.0 }
 object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     var bad = 0; fun check(n: String, got: Any?, ok: Boolean) { println((if (ok) "OK  " else "NG  ") + n + " → " + got); if (!ok) bad++ }
-    System.load(a[0]); val t0 = System.nanoTime(); English.load(File(a[1]).readBytes()); println("読み込み ${(System.nanoTime() - t0) / 1000000} ms")
+    System.load(a[0]); val t0 = System.nanoTime(); English.load(File(a[1])); println("読み込み ${(System.nanoTime() - t0) / 1000000} ms")
     val e = EnEditor(); val st = Mem(); val c = EnglishComposer(e, st, {}, {})
     val rows = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
     fun key(ch: Char) { val l = ch.lowercaseChar(); val r = rows.indexOfFirst { l in it.first }; if (r < 0) c.input(ch.toString(), -1f, -1f) else c.input(ch.toString(), rows[r].second + rows[r].first.indexOf(l) + .5f, (r + .5f) * 1.4f) }
@@ -156,6 +156,6 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     c.learn = false
     t("学習禁止で記録されない", "teh ", "the ")
     check("禁止欄の計測", observed, observed.isEmpty()); c.learn = true
-    if (a.size > 2) { English.load(File(a[2]).readBytes()); GermanTest.run(st, ::check); t("英語に戻っても同じ", "teh i dont ", "the I don't ") }
+    if (a.size > 2) { English.load(File(a[2])); GermanTest.run(st, ::check); t("英語に戻っても同じ", "teh i dont ", "the I don't ") }
     println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
 } }

@@ -8,19 +8,17 @@ import java.io.File
  */
 class Habits(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
     private class V(var n: Int, var t: Long)
-    private val map = LinkedHashMap<String, LinkedHashMap<String, V>>()   // 直前の言葉 → 続き → 回数。START は書き始め
+    private val map = LinkedHashMap<String, LinkedHashMap<String, V>>()   // 直前の言葉 → 続き → 回数
     private val buf = ArrayList<String>()                                 // 今の文で確定した区切り
-    private var fresh = true                                              // 今の文は書き始めから見ている
     private var dirty = false
 
     init {
-        runCatching { if (file.exists()) file.readLines().forEach { l -> val f = l.split('\t'); if (f.size == 4) map.getOrPut(f[0]) { LinkedHashMap() }[f[1]] = V(f[2].toInt(), f[3].toLong()) } }
+        runCatching { if (file.exists()) file.readLines().forEach { l -> val f = l.split('\t'); if (f.size == 4 && f[0] != "^") map.getOrPut(f[0]) { LinkedHashMap() }[f[1]] = V(f[2].toInt(), f[3].toLong()) } }
     }
 
     /** 確定した。before は、その直前の文章 */
     fun add(s: String, before: String) {
-        if (buf.isEmpty()) fresh = before.isEmpty() || before.last() in END
-        else if (!before.endsWith(buf.last().takeLast(8))) { learn(); fresh = false }  // カーソルを動かして別の所に書いた
+        if (buf.isNotEmpty() && !before.endsWith(buf.last().takeLast(8))) learn()  // カーソルを動かして別の所に書いた
         if (s == "\n" || s.length > 24 || '\n' in s || SECRET.containsMatchIn(s)) { learn(); return }
         buf += s
         if (s.trimEnd().lastOrNull()?.let { it in END } == true) learn()
@@ -35,7 +33,7 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
         for (i in 0 until b.size + 0) for (len in 1..5) {
             if (i + len > b.size) break
             val next = b.subList(i, i + len).joinToString(""); if (next.length > 30 || next.isBlank()) break
-            if (i == 0) { if (fresh) put(START, next); continue }
+            if (i == 0) continue
             put(b[i - 1], next)
             if (i > 1) put(b[i - 2] + b[i - 1], next)
         }
@@ -46,7 +44,7 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
         val m = map.remove(k) ?: LinkedHashMap(); map[k] = m  // 最近使ったものを後ろへ
         val x = m.getOrPut(v) { V(0, 0) }; x.n++; x.t = now()
         if (m.size > 60) m.remove(m.entries.minBy { it.value.n * 1e15 + it.value.t }.key)
-        if (map.size > 4000) map.remove(map.keys.first { it != START })
+        if (map.size > 4000) map.remove(map.keys.first())
     }
 
     /** before の続きとして、本人がよく書くもの。長くまとめて書いているものを先に */
@@ -59,7 +57,8 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
                 .sortedByDescending { it.value.n * (1 + .05 * it.key.length) + if (now() - it.value.t < 7 * 86400_000L) .5 else 0.0 }
                 .forEach { val s = it.key.trim(); if (s !in out) out += s }
         }
-        if (before.isEmpty() || before.trimEnd().lastOrNull()?.let { it in END } == true) from(map[START])
+        // 文の始めには、前に書き始めた言葉を出さない（次に何を書くかの手がかりがなく、関係のない言葉が並ぶだけになる）
+        if (before.isEmpty() || before.trimEnd().lastOrNull()?.let { it in END } == true) return out
         for (n in minOf(24, before.length) downTo 2) { if (out.size >= max) break; from(map[before.takeLast(n)]) }
         return out.take(max)
     }
@@ -73,9 +72,7 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
     fun forget() { buf.clear() }
 
     companion object {
-        /** 書き始めに出すものは、今の言語のものだけにする（日本語の画面に Do you を出さない） */
-        fun fits(s: String, english: Boolean) = if (english) s.none { it in 'ぁ'..'ヿ' || it in '一'..'鿿' } else s.none { it in 'a'..'z' || it in 'A'..'Z' } || s.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' }
-        private const val START = "^"; private const val END = "。！？!?\n"
+        private const val END = "。！？!?\n"
         private val MARKS = setOf("、", "。", "！", "？", ".", ",", "!", "?", "")
         /** 番号・メールアドレスのようなものは覚えない */
         private val SECRET = Regex("[0-9０-９]{4,}|@|://|\t")

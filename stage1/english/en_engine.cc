@@ -5,9 +5,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <sstream>
-#include <unordered_map>
+#include <type_traits>
 
 namespace en {
 namespace {
@@ -44,10 +47,10 @@ bool Alike(char a, char b) {
   return false;
 }
 // ' を省いただけの形（dont・wasnt・hes・lets）。省いた形がふつうの語でもあるもの（its・were・well など）は入れない
-bool Contraction(const std::string& w) {
+bool Contraction(std::string_view w) {
   if (gDe) return false;
   const size_t i = w.find('\''); if (i == std::string::npos) return false;
-  const std::string h = w.substr(0, i), t = w.substr(i + 1); std::string a = h + t;
+  const std::string h(w.substr(0, i)), t(w.substr(i + 1)); std::string a = h + t;
   for (const char* x : {"its", "were", "well", "ill", "id", "wed", "hell", "shell", "shed", "hed"}) if (a == x) return false;
   if (t == "t") { for (const char* x : {"don", "doesn", "didn", "can", "won", "isn", "aren", "wasn", "weren", "haven", "hasn", "hadn", "wouldn", "couldn", "shouldn", "mustn", "ain", "mightn", "needn"}) if (h == x) return true; return false; }
   if (t == "m") return h == "i";
@@ -55,18 +58,24 @@ bool Contraction(const std::string& w) {
   if (t == "s") for (const char* x : {"that", "what", "he", "she", "there", "here", "who", "where", "how", "let"}) if (h == x) return true;
   return false;
 }
-bool Vowel(char c) { return c && (strchr("aeiou", c) || (gDe && strchr("{|}", c))); }
+bool Vowel0(char c) { return c && (strchr("aeiou", c) || (gDe && strchr("{|}", c))); }
 // 同じ語の、語尾の変化だけの違いか（harmlosem と harmlosen）
-bool Ending(const std::string& a, const std::string& b) {
+bool Ending(std::string_view a, std::string_view b) {
   if (!gDe) return false;
   size_t i = 0; while (i < a.size() && i < b.size() && a[i] == b[i]) ++i;
   for (; i >= 4; --i) {
-    int ok = 0; const std::string x = a.substr(i), y = b.substr(i);
+    int ok = 0; const std::string_view x = a.substr(i), y = b.substr(i);
     for (const char* e : {"", "e", "en", "er", "es", "em", "s", "n", "t", "te", "ten", "st", "et", "ere", "eren", "ste", "sten", "r", "m"}) ok |= (x == e) | (y == e) << 1;
     if (ok == 3) return true;
   }
   return false;
 }
+struct Pairs {   // 字の組の表。毎回は調べない
+  bool v[2][128] = {}, a[2][128][128] = {};
+  Pairs() { const bool was = gDe; for (int g = 0; g < 2; ++g) { gDe = g; for (int i = 1; i < 127; ++i) { v[g][i] = Vowel0(i); for (int j = 1; j < 127; ++j) a[g][i][j] = Alike(i, j); } } gDe = was; }
+};
+const Pairs& T() { static const Pairs t; return t; }
+bool Vowel(char c) { return T().v[gDe][c & 127]; }
 // 点を省いた字（fur → für）
 bool Dots(char typed, char want) { return gDe && ((typed == 'a' && want == '{') || (typed == 'o' && want == '|') || (typed == 'u' && want == '}') || (typed == 's' && want == '~')); }
 struct Lang { bool was; explicit Lang(bool de) : was(gDe) { gDe = de; } ~Lang() { gDe = was; } };
@@ -93,41 +102,55 @@ std::vector<Touch> Engine::Centers(const std::string& s) {
   return t;
 }
 
+Engine::~Engine() { if (map_) munmap(map_, len_map_); }
 bool Engine::Load(const std::string& path) {
-  std::ifstream f(path, std::ios::binary);
-  if (!f) return false;
-  std::stringstream ss; ss << f.rdbuf();
-  return LoadBytes(ss.str());
+  const int f = open(path.c_str(), O_RDONLY); if (f < 0) return false;
+  struct stat st; if (fstat(f, &st) || st.st_size < 40) { close(f); return false; }
+  void* m = mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, f, 0); close(f); if (m == MAP_FAILED) return false;
+  const char* q = static_cast<const char*>(m);
+  if (!memcmp(q, "ENLM4", 5)) { map_ = m; len_map_ = st.st_size; return Attach(q, st.st_size); }
+  std::string s(q, st.st_size); munmap(m, st.st_size); return LoadBytes(std::move(s));
 }
 bool Engine::LoadBytes(std::string s) {
-  const char* q = s.data();
-  if (s.size() < 40 || memcmp(q, "ENLM", 4) || (q[4] != '2' && q[4] != '3')) return false;
-  const bool four = q[4] == '3'; de_ = q[5] == 'G';
-  const Lang lang(de_);
-  q += 8;
-  auto u32 = [&] { uint32_t v; memcpy(&v, q, 4); q += 4; return v; };
-  n_ = u32(); uint32_t nb = u32(), eb = u32(), nt = u32(), et = u32(), nq = four ? u32() : 0, eq = four ? u32() : 0, bl = u32();
-  const char* e = q + bl;
-  while (q < e) {
-    words_.emplace_back(q); q += words_.back().size() + 1;
-    disp_.emplace_back(q); q += disp_.back().size() + 1;
+  if (s.size() < 40 || memcmp(s.data(), "ENLM", 4) || (s[4] != '2' && s[4] != '3' && s[4] != '4')) return false;
+  if (s[4] != '4') {   // どの並びも4の倍数の場所から始まるように詰め直す（直接参照するため）
+    const bool four = s[4] == '3'; uint32_t h[8] = {}; memcpy(h, s.data() + 8, four ? 32 : 24); if (!four) { h[7] = h[5]; h[5] = h[6] = 0; }
+    std::string o = s.substr(0, 8); o[4] = '4'; o.append(reinterpret_cast<const char*>(h), 32); size_t q = four ? 40 : 32; bool ok = true;
+    auto put = [&](size_t n) { if (q + n > s.size()) { ok = false; return; } o.append(s, q, n); q += n; while (o.size() & 3) o += '\0'; };
+    put(h[7]); put(h[0] * size_t{2});
+    for (int k = 0; k < 3; ++k) { put(h[1 + 2 * k] * size_t{k == 2 ? 20u : 16u}); put(h[2 + 2 * k] * size_t{4}); put(h[2 + 2 * k] * size_t{2}); }
+    if (!ok) return false;
+    s = std::move(o);
   }
-  auto arr = [&](auto& v, size_t n) { v.resize(n); memcpy(v.data(), q, n * sizeof(v[0])); q += n * sizeof(v[0]); };
-  arr(uni_, n_); arr(bh_, nb); arr(bid_, eb); arr(bc_, eb); arr(th_, nt); arr(tid_, et); arr(tc_, et); arr(qh_, nq); arr(qid_, eq); arr(qc_, eq);
+  own_ = std::move(s); return Attach(own_.data(), own_.size());
+}
+bool Engine::Attach(const char* s, size_t size) {
+  static_assert(sizeof(Head) == 16 && sizeof(Head3) == 20);
+  uint32_t h[8]; memcpy(h, s + 8, 32); size_t q = 40; bool ok = true;
+  de_ = s[5] == 'G'; const Lang lang(de_); n_ = h[0];
+  auto arr = [&](auto& v, size_t n) { using E = std::remove_cv_t<std::remove_reference_t<decltype(v[0])>>; if (q + n * sizeof(E) > size) { ok = false; return; } v.p = reinterpret_cast<const E*>(s + q); v.n = n; q += (n * sizeof(E) + 3) & ~size_t{3}; };
+  Arr<char> blob; arr(blob, h[7]); arr(uni_, n_); arr(bh_, h[1]); arr(bid_, h[2]); arr(bc_, h[2]); arr(th_, h[3]); arr(tid_, h[4]); arr(tc_, h[4]); arr(qh_, h[5]); arr(qid_, h[6]); arr(qc_, h[6]);
+  if (!ok || !blob.n || blob[blob.n - 1]) return false;
+  words_.base = disp_.base = alt_.base = blob.p; words_.at.resize(n_); disp_.at.resize(n_); size_t b = 0;
+  for (int i = 0; i < n_; ++i) for (auto* v : {&words_, &disp_}) { if (b >= blob.n) return false; v->at[i] = b; b += strlen(blob.p + b) + 1; }
   // ドイツ語で、大文字と小文字の両方がある語（essen・Essen）は「+Essen」。前が冠詞などのときだけ大文字にする
-  alt_.resize(n_); det_.assign(n_ + 1, false);
+  const uint32_t none = blob.n - 1; if (de_) alt_.at.assign(n_, none);   // none は空の語
+  det_.assign(n_ + 1, false);
   if (de_) {
-    for (int i = 0; i < n_; ++i) if (disp_[i][0] == '+') { alt_[i] = disp_[i].substr(1); disp_[i].clear(); }
+    for (int i = 0; i < n_; ++i) if (blob.p[disp_.at[i]] == '+') { alt_.at[i] = disp_.at[i] + 1; disp_.at[i] = none; }
     for (const char* x : {"der", "die", "das", "des", "dem", "den", "ein", "eine", "einen", "einem", "einer", "eines", "kein", "keine", "keinen", "mein", "meine", "meinen", "meinem", "meiner", "dein", "deine", "sein", "seine", "seinen", "unser", "unsere", "beim", "zum", "zur", "im", "am", "vom", "ins", "f}rs", "viel", "vielen", "herzlichen", "besten", "lieben", "guten", "gute", "gutes", "sch|nen", "sch|nes", "n{chsten", "n{chste", "letzten", "ganzen", "ersten", "dieses", "diese", "dieser", "jeden"})
       if (const int k = Find(x); k >= 0) det_[k] = true;
   }
   Build();
   return true;
 }
-const std::string& Engine::Show(int w, const Ctx& c) const {
-  return !disp_[w].empty() ? disp_[w] : c.h1 >= 0 && !alt_[w].empty() && det_[c.h1] ? alt_[w] : words_[w];
+std::string_view Engine::Show(int w, const Ctx& c) const {
+  return !disp_[w].empty() ? disp_[w] : de_ && c.h1 >= 0 && !alt_[w].empty() && det_[c.h1] ? alt_[w] : words_[w];
 }
 void Engine::Build() {
+  exp_.resize(65536); for (int i = 0; i < 65536; ++i) exp_[i] = std::exp(-i * kUnit);
+  len_.resize(n_); mark_.resize(n_);
+  for (int i = 0; i < n_; ++i) { len_[i] = words_[i].size(); mark_[i] = (words_[i].find('\'') != std::string_view::npos) | Contraction(words_[i]) << 1; }
   trie_.push_back({0, (uint32_t)n_, 0, 0, 0, false});
   std::vector<int> depth{0};
   for (size_t i = 0; i < trie_.size(); ++i) {
@@ -142,15 +165,15 @@ void Engine::Build() {
     }
     trie_[i].nchild = cnt;
   }
-  for (int i = 0; i < n_; ++i) if (Contraction(words_[i])) { std::string a = words_[i]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end()); short_[a] = i; }
+  for (int i = 0; i < n_; ++i) if (Contraction(words_[i])) { std::string a(words_[i]); a.erase(std::remove(a.begin(), a.end(), '\''), a.end()); short_[a] = i; }
   top_.resize(n_);
   for (int i = 0; i < n_; ++i) top_[i] = i;
   std::sort(top_.begin(), top_.end(), [&](int a, int b) { return uni_[a] < uni_[b]; });
   top_.resize(std::min(n_, 60));
 }
-int Engine::Find(const std::string& w) const {
-  auto it = std::lower_bound(words_.begin(), words_.end(), w);
-  return it != words_.end() && *it == w ? it - words_.begin() : -1;
+int Engine::Find(std::string_view w) const {
+  int a = 0, z = n_; while (a < z) { const int m = (a + z) / 2; if (words_[m] < w) a = m + 1; else z = m; }
+  return a < n_ && words_[a] == w ? a : -1;
 }
 
 Engine::Ctx Engine::Context(const std::string& b) const {
@@ -173,7 +196,7 @@ Engine::Ctx Engine::Context(const std::string& b) const {
   if (h.size() > 2) c.h3 = h[2];
   return c;
 }
-const Engine::Head* Engine::FindHead(const std::vector<Head>& v, uint32_t a, uint32_t b) const {
+const Engine::Head* Engine::FindHead(const Arr<Head>& v, uint32_t a, uint32_t b) const {
   auto it = std::lower_bound(v.begin(), v.end(), std::make_pair(a, b), [](const Head& h, const std::pair<uint32_t, uint32_t>& k) { return h.a != k.first ? h.a < k.first : h.b < k.second; });
   return it != v.end() && it->a == a && it->b == b ? &*it : nullptr;
 }
@@ -183,26 +206,36 @@ const Engine::Head3* Engine::FindQuad(const Ctx& c) const {
   auto it = std::lower_bound(qh_.begin(), qh_.end(), k, [](const Head3& h, const std::array<uint32_t, 3>& k) { return std::array<uint32_t, 3>{h.a, h.b, h.c} < k; });
   return it != qh_.end() && it->a == k[0] && it->b == k[1] && it->c == k[2] ? &*it : nullptr;
 }
-bool Engine::Lookup(const Head& h, int base, uint32_t w, float* cost) const {
-  const auto& ids = base == 2 ? tid_ : bid_; const auto& cs = base == 2 ? tc_ : bc_;
-  auto b = ids.begin() + h.pos, e = b + h.n, it = std::lower_bound(b, e, w);
-  if (it == e || *it != w) return false;
-  *cost = cs[it - ids.begin()] * kUnit; return true;
+// 文脈に合う段を1回だけ探しておく。多くの語を続けて調べるときに使う
+Engine::Links Engine::Find(const Ctx& c) const {
+  Links l;
+  if (c.h1 >= 0) if (auto* h = FindHead(bh_, c.h1, 0)) l.v[l.n++] = {bid_.data() + h->pos, bc_.data() + h->pos, h->n, exp_[h->bo]};
+  if (c.h1 >= 0 && c.h2 >= 0) if (auto* h = FindHead(th_, c.h2, c.h1)) l.v[l.n++] = {tid_.data() + h->pos, tc_.data() + h->pos, h->n, exp_[h->bo]};
+  if (auto* h = FindQuad(c)) l.v[l.n++] = {qid_.data() + h->pos, qc_.data() + h->pos, h->n, exp_[h->bo]};
+  return l;
 }
-float Engine::Lm(const Ctx& c, int w) const {
+float Engine::Lm(const Links& l, int w) const {
   // 3語前まで見て、なければ2語前、1語前、それもなければ単語だけの出やすさに戻る。
   // 各段の確率は足し合わせる（引いておいた分を下の段に配る）。
-  double p = std::exp(-uni_[w] * kUnit); float x;
-  if (c.h1 >= 0)
-    if (auto* h = FindHead(bh_, c.h1, 0)) p = std::exp(-h->bo * kUnit) * p + (Lookup(*h, 1, w, &x) ? std::exp(-x) : 0);
-  if (c.h1 >= 0 && c.h2 >= 0)
-    if (auto* h = FindHead(th_, c.h2, c.h1)) p = std::exp(-h->bo * kUnit) * p + (Lookup(*h, 2, w, &x) ? std::exp(-x) : 0);
-  if (auto* h = FindQuad(c)) {
-    auto b = qid_.begin() + h->pos, e = b + h->n, it = std::lower_bound(b, e, (uint32_t)w);
-    p = std::exp(-h->bo * kUnit) * p + (it != e && *it == (uint32_t)w ? std::exp(-qc_[it - qid_.begin()] * kUnit) : 0);
+  double p = exp_[uni_[w]];
+  for (int i = 0; i < l.n; ++i) {
+    const auto& s = l.v[i]; const uint32_t* e = s.id + s.n; const uint32_t* it = std::lower_bound(s.id, e, (uint32_t)w);
+    p = s.bo * p + (it != e && *it == (uint32_t)w ? exp_[s.cost[it - s.id]] : 0);
   }
   return -std::log(p);
 }
+// 番号の小さい順に調べるとき。前の続きから探すので速い
+float Engine::LmNext(Links& l, int w) const {
+  double p = exp_[uni_[w]];
+  for (int i = 0; i < l.n; ++i) {
+    auto& s = l.v[i]; int& a = l.at[i]; int step = 1;
+    while (a + step < s.n && s.id[a + step] < (uint32_t)w) { a += step; step *= 2; }
+    a = std::lower_bound(s.id + a, s.id + std::min(s.n, a + step + 1), (uint32_t)w) - s.id;
+    p = s.bo * p + (a < s.n && s.id[a] == (uint32_t)w ? exp_[s.cost[a]] : 0);
+  }
+  return -std::log(p);
+}
+float Engine::Lm(const Ctx& c, int w) const { return Lm(Find(c), w); }
 
 float Engine::Backoff(const Ctx& c) const {
   // 前の語の後で一度も見たことがない語が来るときの、つながりの点数。辞書にない語にも同じだけ足す
@@ -215,19 +248,18 @@ float Engine::Backoff(const Ctx& c) const {
 
 std::vector<Cand> Engine::Next(const std::string& before, int n) const {
   const Lang lang(de_);
-  Ctx c = Context(before); std::vector<uint32_t> ids(top_);
-  if (c.h1 >= 0) if (auto* h = FindHead(bh_, c.h1, 0)) ids.insert(ids.end(), bid_.begin() + h->pos, bid_.begin() + h->pos + h->n);
-  if (c.h1 >= 0 && c.h2 >= 0) if (auto* h = FindHead(th_, c.h2, c.h1)) ids.insert(ids.end(), tid_.begin() + h->pos, tid_.begin() + h->pos + h->n);
-  if (auto* h = FindQuad(c)) ids.insert(ids.end(), qid_.begin() + h->pos, qid_.begin() + h->pos + h->n);
-  std::sort(ids.begin(), ids.end()); ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+  Ctx c = Context(before); std::vector<uint32_t> ids(top_); std::vector<size_t> cut{ids.size()}; Links l = Find(c);
+  for (int i = 0; i < l.n; ++i) { ids.insert(ids.end(), l.v[i].id, l.v[i].id + l.v[i].n); cut.push_back(ids.size()); }
+  // top_ のほかは、もとから番号順
+  std::sort(ids.begin(), ids.begin() + top_.size());
+  for (size_t i = 1; i < cut.size(); ++i) std::inplace_merge(ids.begin(), ids.begin() + cut[i - 1], ids.begin() + cut[i]);
+  ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
   std::vector<Cand> v; const bool start = c.h1 == n_;
-  for (uint32_t w : ids) {
-    float s = Lm(c, w), u = uni_[w] * kUnit;
-    v.push_back({Show(w, c), s, u, s - u, 0, false});
-  }
-  size_t k = std::min<size_t>(n, v.size());
-  std::partial_sort(v.begin(), v.begin() + k, v.end(), [](const Cand& a, const Cand& b) { return a.score < b.score; });
-  v.resize(k);
+  std::vector<std::pair<float, int>> o; o.reserve(ids.size());
+  for (uint32_t w : ids) o.push_back({LmNext(l, w), (int)w});
+  size_t k = std::min<size_t>(n, o.size());
+  std::partial_sort(o.begin(), o.begin() + k, o.end(), [](auto& a, auto& b) { return a.first < b.first; });
+  for (size_t i = 0; i < k; ++i) { const float s = o[i].first, u = uni_[o[i].second] * kUnit; v.push_back({std::string(Show(o[i].second, c)), s, u, s - u, 0, false}); }
   if (start) for (auto& x : v) x.word[0] = Up(x.word[0]);
   return v;
 }
@@ -300,7 +332,7 @@ std::string Engine::Split(const Ctx& c, const std::vector<Touch>& t, const std::
   int best = -1; for (int o : at[m]) if (all[o].n > 1 && all[o].s < *score) { *score = all[o].s; best = o; }
   if (best < 0) return "";
   *parts = all[best].n; std::string r;
-  for (int o = best; all[o].back >= 0; o = all[o].back) { const int w = all[o].h1; r = (disp_[w].empty() ? words_[w] : disp_[w]) + (r.empty() ? "" : " ") + r; }
+  for (int o = best; all[o].back >= 0; o = all[o].back) { const int w = all[o].h1; r = std::string(disp_[w].empty() ? words_[w] : disp_[w]) + (r.empty() ? "" : " ") + r; }
   return r;
 }
 std::string Engine::Join(const std::string& before, const std::string& x, const std::string& y) const {
@@ -314,7 +346,7 @@ std::string Engine::Join(const std::string& before, const std::string& x, const 
     const float s = p.lm * Lm(c, i) + p.gap; if (s < best) { best = s; w = i; }
   }
   if (w < 0 || words_[w].size() < 3 || best + (ia >= 0 && ib >= 0 ? 4.0f : 2.0f) > apart) return "";
-  std::string r = disp_[w].empty() ? words_[w] : disp_[w]; if (Big(x[0])) r[0] = Up(r[0]);
+  std::string r(disp_[w].empty() ? words_[w] : disp_[w]); if (Big(x[0])) r[0] = Up(r[0]);
   return r;
 }
 
@@ -355,11 +387,12 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   // タッチ i がキー c だったとしたときの点数
   std::vector<std::array<float, 31>> cost(m);
   for (int i = 0; i < m; ++i) {
-    for (int k = 0; k < Letters(); ++k) {
+    const bool letter = t[i].c != '\'' && Alpha(t[i].c); const char lc = Low(t[i].c); const bool* like = T().a[gDe][lc & 127];
+    for (int k = 0, n = Letters(); k < n; ++k) {
       float dx = t[i].x - K().x[k], dy = (t[i].y - K().y[k]) / kRow * 1.0f;
       cost[i][k] = t[i].x < 0 ? p.sub_cap : std::min(p.sub_cap, (dx * dx + dy * dy) / (2 * p.sigma * p.sigma)) ;
-      if (t[i].c != '\'' && Alpha(t[i].c) && Alike(Low(t[i].c), 'a' + k)) cost[i][k] = std::min(cost[i][k], p.alike);
-      if (Dots(Low(t[i].c), 'a' + k)) cost[i][k] = std::min(cost[i][k], p.dots);
+      if (letter && like['a' + k]) cost[i][k] = std::min(cost[i][k], p.alike);
+      if (gDe && Dots(lc, 'a' + k)) cost[i][k] = std::min(cost[i][k], p.dots);
     }
     cost[i][kQuote] = t[i].c == '\'' ? 0 : p.sub_cap;
   }
@@ -377,92 +410,106 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
 
   // 単語の木をたどりながら、打った列との食い違いを動的計画法で測る
   struct Hit { int w; float d; int ahead; };
-  std::unordered_map<int, std::pair<float, int>> best;
-  std::unordered_map<int, float> whole;  // 補完ではなく、打ち終えた語とみなしたときの距離
+  // 語の番号で引く表。seen_ が今回の番号のところだけが有効（毎回消さなくてよい）
+  if (seen_.empty()) { seen_.assign(n_, 0); full_.assign(n_, 0); near_.resize(n_); whole_.resize(n_); }
+  if (++turn_ == 0) { std::fill(seen_.begin(), seen_.end(), 0); std::fill(full_.begin(), full_.end(), 0); turn_ = 1; }
+  const uint32_t turn = turn_; uint32_t* seen = seen_.data(); auto* near = near_.data();
+  std::vector<int> met;
   const float limit = 14.0f + 0.3f * m;
-  std::vector<std::vector<float>> rows(40, std::vector<float>(m + 1));
+  float rows[40][32];   // m は30字まで
   std::string path;
   auto add = [&](int w, float d, int ahead) {
-    if (d > 8 && words_[w].find('\'') != std::string::npos) d += 5;  // つづりが大きく違うのに、続きだけで I'm や we're にしない（wierd → we're）
-    if (!ahead) { auto h = whole.emplace(w, d).first; h->second = std::min(h->second, d); }
-    auto it = best.find(w);
-    if (it == best.end() || d + ahead * p.ahead < it->second.first + it->second.second * p.ahead) best[w] = {d, ahead};
+    if (d > 8 && mark_[w] & 1) d += 5;  // つづりが大きく違うのに、続きだけで I'm や we're にしない（wierd → we're）
+    if (!ahead) { if (full_[w] != turn) { full_[w] = turn; whole_[w] = d; } else whole_[w] = std::min(whole_[w], d); }
+    if (seen[w] != turn) { seen[w] = turn; near[w] = {d, ahead}; met.push_back(w); }
+    else if (d + ahead * p.ahead < near[w].first + near[w].second * p.ahead) near[w] = {d, ahead};
   };
   // 余分な字は、前後の字の隣のキーならありそうな打ち間違い。遠いキーなら、続けて打った別の語の字かもしれない
   std::vector<float> extra(m + 1, p.extra);
   for (int j = 2; j <= m; ++j) {
-    auto near = [&](int a, int b) { return t[a].x < 0 || t[b].x < 0 || (std::fabs(t[a].x - t[b].x) < 1.8f && std::fabs(t[a].y - t[b].y) < 2.0f); };
-    extra[j] = Low(t[j - 2].c) == Low(t[j - 1].c) ? p.twin : near(j - 1, j - 2) || (j < m && near(j - 1, j)) ? p.extra : p.extra + p.far;
+    auto close = [&](int a, int b) { return t[a].x < 0 || t[b].x < 0 || (std::fabs(t[a].x - t[b].x) < 1.8f && std::fabs(t[a].y - t[b].y) < 2.0f); };
+    extra[j] = Low(t[j - 2].c) == Low(t[j - 1].c) ? p.twin : close(j - 1, j - 2) || (j < m && close(j - 1, j)) ? p.extra : p.extra + p.far;
   }
   for (int j = 0; j <= m; ++j) rows[0][j] = j * p.extra + (j ? p.first : 0);
-  auto dfs = [&](auto&& self, int node, int d) -> void {
+  float by[kMax + 1][32]; for (int k = 0; k <= kMax; ++k) for (int i = 0; i < m; ++i) by[k][i] = cost[i][k];   // キーごとに並べ直した点数
+  struct Given { float key = kInf; bool wide = false; };   // 先祖の所で、この先の語に付けた点数（長さによらない部分）と、' の追加が付いたか
+  auto dfs = [&](auto&& self, int node, int d, Given up) -> void {
     const Node& nd = trie_[node];
-    const auto& R = rows[d];
+    const float* R = rows[d];
     if (d > 0) {
       if (nd.end && R[m] < limit) add(nd.lo, R[m], 0);
       // すべて打ち終わっているなら、この先の語はすべて補完の候補
       if (R[m] < 9.0f && path.back() != '\'') {
-        for (uint32_t w = nd.lo + (nd.end ? 1 : 0); w < nd.hi; ++w) add(w, R[m], (int)words_[w].size() - d);
+        // 先祖で付けた点数のほうがはっきり良ければ、この先の語はどれも変わらない
+        const float key = R[m] - d * p.ahead; const bool wide = R[m] > 8;
+        if (!(up.key + 1e-3f < key && (!up.wide || wide))) for (uint32_t w = nd.lo + (nd.end ? 1 : 0); w < nd.hi; ++w) add(w, R[m], len_[w] - d);
+        if (key < up.key && (!wide || up.key == kInf)) up = {key, wide};
       }
     }
     if (d + 1 >= 40) return;
     for (uint32_t k = 0; k < nd.nchild; ++k) {
-      const int ch = nd.child + k; const char c = trie_[ch].c; auto& Q = rows[d + 1];
+      const int ch = nd.child + k; const char c = trie_[ch].c; float* Q = rows[d + 1];
       const float sk = c == '\'' ? p.quote : (d && path.back() == c) ? p.twin : (Vowel(c) ? p.skip_vowel : p.skip) + (d == 0 ? p.first : 0);
       Q[0] = R[0] + sk; float mn = Q[0];
+      const float* cs = by[c == '\'' ? kQuote : c - 'a']; const float* P2 = d > 0 && c != '\'' ? rows[d - 1] : nullptr; const float* cp = P2 ? by[path.back() == '\'' ? kQuote : path.back() - 'a'] : nullptr;
       for (int j = 1; j <= m; ++j) {
-        float cc = C(j - 1, c);
+        float cc = cs[j - 1];
         if (j == 1 && d == 0 && cc > 2.5f) cc += p.first;
         float v = R[j - 1] + cc;
         v = std::min(v, R[j] + sk);
         float ex = extra[j];
         v = std::min(v, Q[j - 1] + ex);
-        if (j > 1 && d > 0 && c != '\'') v = std::min(v, rows[d - 1][j - 2] + C(j - 2, c) + C(j - 1, path.back()) + p.swap + (d == 1 ? p.first : 0));
+        if (P2 && j > 1) v = std::min(v, P2[j - 2] + cs[j - 2] + cp[j - 1] + p.swap + (d == 1 ? p.first : 0));
         if (gDe && j > 1) {   // ss → ß、ae・oe・ue → ä・ö・ü
           const char a = low[j - 2], b = low[j - 1];
           if ((c == '~' && a == 's' && b == 's') || (b == 'e' && ((c == '{' && a == 'a') || (c == '|' && a == 'o') || (c == '}' && a == 'u')))) v = std::min(v, R[j - 2] + p.dots);
         }
         Q[j] = v; mn = std::min(mn, v);
       }
-      if (mn < limit) { path.push_back(c); self(self, ch, d + 1); path.pop_back(); }
+      if (mn < limit) { path.push_back(c); self(self, ch, d + 1, up); path.pop_back(); }
     }
   };
-  dfs(dfs, 0, 0);
+  dfs(dfs, 0, 0, Given());
   if (lit >= 0) { float d = 0; for (int i = 0; i < m; ++i) d += C(i, low[i]); add(lit, d, 0); }
 
-  std::vector<std::pair<Cand, int>> v; v.reserve(best.size());
+  struct Item { float score, freq, link, dist; bool complete; int w; };
+  std::vector<Item> v;
   const float dl = [&] { float d = 0; for (int i = 0; i < m; ++i) d += C(i, low[i]); return d; }();
   // 先に「出やすさ＋距離」で粗く絞り、つながりは残った分だけ調べる
   std::vector<std::pair<float, int>> rough;
-  for (auto& [w, x] : best) rough.push_back({x.first + x.second * p.ahead + p.lm * uni_[w] * kUnit, w});
+  rough.reserve(met.size()); for (int w : met) rough.push_back({near[w].first + near[w].second * p.ahead + p.lm * uni_[w] * kUnit, w});
   // つながりの強い語は、単独では珍しくても残す
   size_t keep = std::min<size_t>(400, rough.size());
   std::nth_element(rough.begin(), rough.begin() + keep, rough.end());
   std::vector<int> pool; for (size_t i = 0; i < keep; ++i) pool.push_back(rough[i].second);
-  if (ctx.h1 >= 0) if (auto* h = FindHead(bh_, ctx.h1, 0)) for (int i = 0; i < h->n; ++i) if (best.count(bid_[h->pos + i])) pool.push_back(bid_[h->pos + i]);
+  if (ctx.h1 >= 0) if (auto* h = FindHead(bh_, ctx.h1, 0)) for (int i = 0; i < h->n; ++i) if (seen[bid_[h->pos + i]] == turn) pool.push_back(bid_[h->pos + i]);
   if (lit >= 0) pool.push_back(lit);
   std::sort(pool.begin(), pool.end()); pool.erase(std::unique(pool.begin(), pool.end()), pool.end());
+  Links links = Find(ctx); std::vector<float> lms; lms.reserve(pool.size()); v.reserve(pool.size());
   for (int w : pool) {
-    auto x = best[w]; float s = Lm(ctx, w), u = uni_[w] * kUnit;
-    v.push_back({{Show(w, ctx), x.first + x.second * p.ahead + p.lm * s, u, s - u, x.first, x.second == 0}, w});
+    const auto x = near[w]; const float s = LmNext(links, w), u = uni_[w] * kUnit;
+    v.push_back({x.first + x.second * p.ahead + p.lm * s, u, s - u, x.first, x.second == 0, w}); lms.push_back(s);
   }
   // ' を省いただけの形は、ほかのどの直し方よりも優先する
   int quote = -1;
-  for (int w : pool) if (Contraction(words_[w])) {
-    std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
-    if (a == low) { quote = w; for (auto& x : v) if (x.second == w) x.first.score = -1; }
+  for (int w : pool) if (mark_[w] & 2) {
+    std::string a(words_[w]); a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
+    if (a == low) { quote = w; for (auto& x : v) if (x.w == w) x.score = -1; }
   }
   // 打った字で始まる語があるなら、それを先に並べる（wo で two、din で in を前に出さない）
-  auto begins = [&](int w) { return words_[w].size() > low.size() && words_[w].compare(0, low.size(), low) == 0; };
-  bool any = false; for (auto& x : v) if (begins(x.second) && uni_[x.second] * kUnit < 12.5f) any = true;
-  if (any) for (auto& x : v) if (!begins(x.second) && x.second != quote) x.first.score += p.other;
-  std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first.score < b.first.score; });
+  // 語は字の順に並んでいるので、low で始まる語は1つながり
+  auto edge = [&](bool after) { int a = 0, z = n_; while (a < z) { const int k = (a + z) / 2; const int x = words_[k].compare(0, low.size(), low); if (x < 0 || (after && !x)) a = k + 1; else z = k; } return a; };
+  const int lo = edge(false), hi = edge(true);
+  auto begins = [&](int w) { return w >= lo && w < hi && len_[w] > m; };
+  bool any = false; for (auto& x : v) if (begins(x.w) && uni_[x.w] * kUnit < 12.5f) any = true;
+  if (any) for (auto& x : v) if (!begins(x.w) && x.w != quote) x.score += p.other;
+  std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.score < b.score; });
 
   // 自動修正: 打ったままの語より十分に良いときだけ直す
   const bool upper = Big(r.literal[0]);
   const bool midcap = upper && ctx.h1 != n_;
   std::vector<std::pair<float, int>> full;
-  for (int w : pool) if (auto h = whole.find(w); h != whole.end()) full.push_back({h->second + p.lm * Lm(ctx, w), w});
+  for (size_t i = 0; i < pool.size(); ++i) if (const int w = pool[i]; full_[w] == turn) full.push_back({whole_[w] + p.lm * lms[i], w});
   if (!camel && quote >= 0 && !(midcap && low[0] != 'i')) r.autocorrect = words_[quote][0] == 'i' ? disp_[quote] : words_[quote];
   else if (!camel && !full.empty()) do {
     const auto [score, w] = *std::min_element(full.begin(), full.end());
@@ -470,7 +517,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     float own = dl + (lit >= 0 ? p.lm * Lm(ctx, lit) : Unknown(ctx, m));
     float mg = (lit >= 0 ? p.margin_known : p.margin_unknown) + (midcap ? (gDe ? p.margin_noun : p.margin_cap) : 0);   // ドイツ語は名詞がいつも大文字なので、名前とは限らない
     if (disp_[w].size() > 1 && Big(disp_[w][1])) mg += 5;  // NATO のような略語には、めったに直さない
-    std::string a = words_[w]; a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
+    std::string a(words_[w]); a.erase(std::remove(a.begin(), a.end(), '\''), a.end());
     if (a == low) {  // ' を補うだけ。dont → don't は直すが、its・well・games のようにそれ自体よく使う語は触らない
       const bool rare = lit < 0 || (uni_[lit] - uni_[w]) * kUnit > p.apos;
       mg = rare ? 0.5f : 99.f;
@@ -488,7 +535,7 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
     if (t[0].x >= 0 && own - std::min(C(0, *o), 4.0f) - p.lm * Lm(ctx, w) > 3.0f && !(midcap && *o == 'a')) { r.autocorrect = *o == 'i' ? "I" : "a"; break; }
   }
   // 打っている途中の普通の語（tomor → tomorrow）は分けない
-  bool half = false; for (auto& x : v) if (begins(x.second) && uni_[x.second] * kUnit < 11.5f) half = true;
+  bool half = false; for (auto& x : v) if (begins(x.w) && uni_[x.w] * kUnit < 11.5f) half = true;
   // 辞書に混じっている inthe・onthe や、珍しい語（tome）も、分けたほうがずっと自然なら分ける
   const bool odd = lit >= 0 && uni_[lit] * kUnit > 13.0f && r.autocorrect.empty() && disp_[lit].empty();
   if (!gDe && (lit < 0 && !half || odd) && !mixed && quote < 0 && m >= 4) {
@@ -502,8 +549,9 @@ Result Engine::Suggest(const std::string& before, const std::vector<Touch>& t, i
   if (comp == 2 && r.autocorrect.empty() && !upper) { r.autocorrect = low; r.autocorrect[0] = Up(low[0]); }
   if (upper && !r.autocorrect.empty()) r.autocorrect[0] = Up(r.autocorrect[0]);
   if (r.autocorrect == r.literal) r.autocorrect.clear();
-  for (auto& [c, w] : v) {
+  for (const auto& x : v) {
     if ((int)r.cands.size() >= n) break;
+    Cand c{std::string(Show(x.w, ctx)), x.score, x.freq, x.link, x.dist, x.complete};
     if (upper) c.word[0] = Up(c.word[0]);
     r.cands.push_back(c);
   }

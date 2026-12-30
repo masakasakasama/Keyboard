@@ -4,10 +4,11 @@ import java.io.File
 import java.util.Random
 
 class FakeEditor : Editor {
+    var sel = ""   // カーソルの後ろで選んでいる文字。次に書いたものと入れ替わる
     val text = StringBuilder(); var comp = ""; var focus: IntRange? = null
-    override fun commit(text: String) { this.text.append(text); comp = "" }
+    override fun commit(text: String) { this.text.append(text); comp = ""; sel = "" }
     var caret = -1
-    override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString(); this.focus = focus; this.caret = caret }
+    override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString(); if (comp.isNotEmpty()) sel = ""; this.focus = focus; this.caret = caret }
     override fun delete(n: Int) { text.setLength(text.length - n) }
     override fun before(n: Int) = text.takeLast(n).toString()
 }
@@ -131,7 +132,6 @@ fun main(a: Array<String>) {
     if (a.size > 5) { val d = Dict(File(a[5]))
         for ((q, w) in listOf("meet" to "会う", "Going" to "行く", "studies" to "勉強", "食べる" to "eat", "たべる" to "eat", "食べました" to "eat", "行った" to "go", "きれい" to "pretty", "美しくない" to "beautiful", "ice cream" to "アイス")) { val r = d.look(q); check("辞書 $q", r.firstOrNull()?.let { it.put + ": " + it.text.take(40).replace("\n", " / ") }, r.take(4).any { w in it.text || w in it.put }) }
         check("無い言葉", d.look("ぬぬぬぬぬ").size, d.look("ぬぬぬぬぬ").isEmpty()); val t = System.nanoTime(); repeat(1000) { d.look(listOf("a", "zebra", "あ", "駅", "run")[it % 5]) }; println("辞書を引く時間 %.3f ミリ秒".format((System.nanoTime() - t) / 1e9)) }
-    check("書き始めは今の言語だけ", "", !Habits.fits("Do you", false) && Habits.fits("LINEで", false) && Habits.fits("Do you", true) && !Habits.fits("今日は", true))
     // 前の文章に合う順に並べる。本人が選んだもの・本人の続きは、それより先
     fun top(before: String, k: String, n: Int) = run { Mozc.eval("clear"); c.ahead = n; clear(); e.text.append(before); type(k); c.cands.take(4) }
     for ((b, k, w) in listOf(Triple("新聞の", "きじ", "記事"), Triple("雨が", "ふる", "降る"), Triple("風邪を", "ひく", "引く"), Triple("お金を", "かえす", "返す"), Triple("魚を", "つる", "釣る"))) { val x = top(b, k, 5); val y = top(b, k, 10); check("文に合う順 $b$k", "$x → $y", w in y.take(2)) }
@@ -141,10 +141,18 @@ fun main(a: Array<String>) {
     c.romaji = false; clear(); type("だい3かい"); check("上の段の数字（途中）", c.cands.take(5), c.cands.take(5).any { it == "第3回" || it == "第３回" })
     clear(); c.direct("10"); type("じ"); check("上の段の数字（先頭）", c.cands.take(5), "時" in c.cands.take(3)); c.romaji = true; clear(); type("dai3kai"); check("ローマ字と数字", c.comp to c.cands.take(3), c.comp == "だい3かい"); c.romaji = false; clear()
     // 本人の言い回し
+    // 確定済みの文字を選び直して変換
+    fun again(before: String, s: String): List<String> { Mozc.eval("clear"); clear(); e.text.append(before); e.sel = s; c.reselect(s); return c.cands }
+    for ((s, w) in listOf("かってにおくんなよ" to "勝手に送んなよ", "きょうはあつい" to "今日は暑い", "期待" to "機体", "ギャラクシー" to "ぎゃらくしー", "変えるね" to "帰るね")) { val r = again("", s); check("選び直し $s", r.take(12), w in r && s !in r && e.sel == s && e.comp.isEmpty()) }
+    again("明日は", "かえる").let { r -> c.pick(r.indexOf("帰る")); check("選び直して候補を押す", e.text.toString() + e.comp, e.text.toString() == "明日は帰る" && !c.active && e.sel.isEmpty()) }
+    again("明日は", "かえる"); check("選び直して変換キー", c.convert(), c.converting && e.comp.isNotEmpty() && e.sel.isEmpty()); c.submit(); check("選び直して確定", e.text, e.text.startsWith("明日は") && e.text.length > 3)
+    again("明日は", "かえる"); c.input("あ"); check("選んだまま打つと、打った字だけ", e.comp, e.comp == "あ" && c.held == null)
+    for (s in listOf("hello", "123", "。", "か\nき", "")) check("選び直しの対象外 $s", c.held, again("", s).isEmpty() && c.held == null)
+    clear(); for (b in listOf("それだけじゃない。", "なんで？", "行こう！", "はい\n")) { e.text.setLength(0); e.text.append(b); c.reset(); c.peek(); check("文の後は何も並べない ${b.trim()}", c.cands, c.cands.isEmpty()) }
     val hf = File.createTempFile("habits", ".tsv"); hf.delete(); var h = Habits(hf)
     fun say(vararg u: String) { var b = ""; for (x in u) { h.add(x, b); b += x }; h.learn() }
     say("お世話に", "なっております", "。"); check("1回では出さない", h.next(""), h.next("").isEmpty()); say("お世話に", "なっております", "。")
-    check("書き始め", h.next(""), h.next("").firstOrNull()?.startsWith("お世話になっております") == true); check("続き", h.next("お世話に"), h.next("お世話に") == listOf("なっております。") || h.next("お世話に") == listOf("なっております"))
+    check("書き始めには出さない", h.next("") + h.next("了解です。"), h.next("").isEmpty() && h.next("了解です。").isEmpty()); check("続き", h.next("お世話に"), h.next("お世話に") == listOf("なっております。") || h.next("お世話に") == listOf("なっております"))
     repeat(2) { h.add("今から", ""); h.add("帰ろ", "今から"); h.cut(2); h.add("行くね", "今から"); h.learn() }; check("消した言葉は覚えない", h.next("今から"), h.next("今から") == listOf("行くね"))
     repeat(3) { say("番号は", "12345678") }; check("番号は覚えない", h.next("番号は"), h.next("番号は").isEmpty())
     repeat(2) { say("how ", "are ", "you ") }; check("英語", h.next("how "), h.next("how ") == listOf("are you"))

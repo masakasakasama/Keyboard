@@ -53,19 +53,19 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         habits = Habits(File(filesDir, "habits.tsv")); noFix = prefs.noFixJa
         clips.typingElsewhere = { isInputViewShown && currentInputBinding?.let { MainSide.user(it.uid) != MainSide.user(android.os.Process.myUid()) } == true }
         clips.onChange = { panel?.fill(); render() }
-        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.rejected = { it in noFix }; comp.reject = { y, on -> if (!noLearn && !secret && (y in noFix) != on) { noFix = if (on) noFix + y else noFix - y; prefs.noFixJa = noFix } }; comp.starters = ::starters; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
+        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.rejected = { it in noFix }; comp.reject = { y, on -> if (!noLearn && !secret && (y in noFix) != on) { noFix = if (on) noFix + y else noFix - y; prefs.noFixJa = noFix } }; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
         English.german = prefs.german
         en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.usual = ::usual; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0 && !English.german) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
+        // 小さく縮めた表は、更新で中身が変わった直後の1回だけ取り出しに時間がかかる。変換を待たせないよう、別々に進める
+        thread { runCatching { Engine.unpack(this, "kana", "kana.kp").path }.onSuccess { kana -> while (!Mozc.ready) Thread.sleep(20); main.post { Mozc.eval("fixdata", kana) } } }
+        thread { runCatching { if (English.german) English.initGerman(this); English.init(this) }; main.post { if (!prefs.purged && English.ready) { en.purge(); prefs.purged = true }; render() } }
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
-            Mozc.eval("fixdata", Engine.unpack(this, "kana", "kana.lm.xz").path)
-            Mozc.eval("rankdata", Engine.unpack(this, "rank", "rank.tab.xz").path)
-            English.init(this)
-            if (English.german) English.initGerman(this)
+            val rank = Engine.unpack(this, "rank", "rank.tab.xz").path
             EmojiWords.init(this)
-            main.post { giveWords(); if (!prefs.purged) { en.purge(); prefs.purged = true }; wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
+            main.post { Mozc.eval("rankdata", rank); giveWords(); wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
     }
 
@@ -221,20 +221,19 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (comp.active && ns == ne && cs >= 0 && ns in cs..ce) { if (ns != ce || comp.caret != comp.comp.length) comp.moveCaret(ns - cs); return }
         if (comp.active && !(ns == ne && ns == ce)) { finishComposing(); comp.reset() }
         else if (!comp.active && (comp.cands.isNotEmpty() || comp.undoable != null)) comp.reset()
-        if (ns == ne) peek()
+        if (ns == ne) peek() else { later.removeCallbacks(again); later.postDelayed(again, 150) }
+    }
+    /** 確定済みの日本語を選んだら、変換し直す候補を出す。つまみを動かしている間は待つ */
+    private val again = Runnable {
+        if (!secret && !plainKeys && !comp.active && kb?.layout != Layout.ENGLISH && kb?.layout?.sym != true) currentInputConnection?.getSelectedText(0)?.toString()?.let { if (it.isNotEmpty()) comp.reselect(it) }
     }
 
-    private fun starters(): List<String> {
-        if (action() == EditorInfo.IME_ACTION_SEARCH || action() == EditorInfo.IME_ACTION_GO) return emptyList()
-        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        return listOf(if (h in 4..10) "おはようございます" else if (h in 11..17) "こんにちは" else "こんばんは", "お疲れ様です", "ありがとうございます", "了解です", "すみません", "今日は", "明日は", "今から")
-    }
     private val later = Handler(Looper.getMainLooper())
     private val settleSoon = Runnable { if (kb?.layout == Layout.ENGLISH && !forgetIfEmptied()) en.settle() }
     private val peekSoon = Runnable { if (kb?.layout == Layout.ENGLISH) forgetIfEmptied(); if (!comp.active && !en.active) { emptied(); if (kb?.layout == Layout.ENGLISH && kb?.shift == 0 && caps()) kb?.shift = 1; readCopy(); peek() } }
     /** 送信などで欄が空になったら、そこまでを1つの文として覚える */
-    private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
-    private fun mine(b: String) = if (prefs.habits && !secret && !plainKeys) habits.next(b).filter { s -> b.isNotEmpty() && b.trimEnd().last() !in "。！？!?\n" || Habits.fits(s, kb?.layout == Layout.ENGLISH) } else emptyList()
+    private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getSelectedText(0).isNullOrEmpty() && ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
+    private fun mine(b: String) = if (prefs.habits && !secret && !plainKeys) habits.next(b) else emptyList()
     private fun usual(b: String) = if (prefs.habits && !secret && !plainKeys && b.isNotEmpty()) habits.next(b, 20, InputLevels.ownTimes(prefs.ahead)) else emptyList()
     private fun copied(s: String) = if (prefs.copyWords && !secret) copy.match(s) else emptyList()
     /** 10分以内にコピーした文から、言葉と読みを取り出しておく */
@@ -251,7 +250,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val i = currentInputEditorInfo ?: return
         if (secret || plainKeys || i.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead
-        if (currentInputConnection?.getTextAfterCursor(1, 0)?.isEmpty() != true) return
+        if (currentInputConnection?.getTextAfterCursor(1, 0)?.isEmpty() != true || !currentInputConnection?.getSelectedText(0).isNullOrEmpty()) return
         if (kb?.layout == Layout.ENGLISH) { if (action() != EditorInfo.IME_ACTION_SEARCH) en.peek(); return }
         if (kb?.layout?.sym == true) return
         comp.peek()
@@ -293,7 +292,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         bar?.correctionNotice = if (!secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
-        k.spaceLabel = if (comp.converting) "次候補" else if (comp.active) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
+        k.spaceLabel = if (comp.converting) "次候補" else if (comp.active || comp.held != null) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
         if (k.layout == Layout.ENGLISH) {
             k.spaceLabel = if (English.german) "Deutsch" else "space"; k.enterLabel = label(true)
             bar?.waiting = en.waiting && !secret

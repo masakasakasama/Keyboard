@@ -14,8 +14,11 @@ using namespace std;
 static string low(string s) { for (char& c : s) c = tolower(c); return s; }
 struct Item { string before, word; };
 int main(int c, char** v) {
-  en::Engine e; if (c < 6 || !e.Load(v[1])) return 1;
-  if (c > 6) { stringstream ss(v[6]); string kv; while (getline(ss, kv, ',')) { auto i = kv.find('='); if (i != string::npos && e.Eval("set\t" + kv.substr(0, i) + "\t" + kv.substr(i + 1)) != "{}") fprintf(stderr, "?%s\n", kv.c_str()); } }
+  if (c < 6) return 1;
+  en::Engine es[4]; for (auto& e : es) {   // エンジンは作業場所を使い回すので、並行に測る数だけ用意する
+    if (!e.Load(v[1])) return 1;
+    if (c > 6) { stringstream ss(v[6]); string kv; while (getline(ss, kv, ',')) { auto i = kv.find('='); if (i != string::npos && e.Eval("set\t" + kv.substr(0, i) + "\t" + kv.substr(i + 1)) != "{}") fprintf(stderr, "?%s\n", kv.c_str()); } }
+  }
   const long from = atol(v[3]), step = atol(v[4]), cap = atol(v[5]);
   vector<Item> it; long k = 0, n = 0; ifstream in(v[2]);
   for (string l; getline(in, l); ++k) {
@@ -26,7 +29,7 @@ int main(int c, char** v) {
   const int K[3] = {1, 3, 8};
   struct R { long words = 0, next[3] = {}, letters = 0, need[3] = {}, half[3] = {}, halfn = 0; };
   vector<R> rs(4); vector<thread> th;
-  for (int t = 0; t < 4; ++t) th.emplace_back([&, t] { R& r = rs[t];
+  for (int t = 0; t < 4; ++t) th.emplace_back([&, t] { R& r = rs[t]; en::Engine& e = es[t];
     for (size_t i = t; i < it.size(); i += 4) {
       const auto& x = it[i]; const string w = low(x.word); ++r.words; r.letters += w.size();
       auto nx = e.Next(x.before, 8);

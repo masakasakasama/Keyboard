@@ -18,6 +18,7 @@
 #include "kbd/kana_fix.h"
 #include "kbd/rank.h"
 #include "prediction/zero_query_dict.h"
+#include "prediction/result_filter.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -264,8 +265,8 @@ struct Bridge::Impl {
     static const float kFix[4][6] = {{.8f, 4, 4, 5, 7, 3.5f}, {.8f, 2, 4, 5, 7, 3.5f}, {.8f, 1, 4, 5, 7, 3.5f}, {.8f, 1, 3.5f, 4.5f, 5.5f, 3}};
     const float* k = kFix[n <= 3 ? 0 : n <= 5 ? 1 : n == 6 ? 2 : 3];
     auto& p = fix->p; p.scale = k[0]; p.gate = k[1]; p.side = k[2]; p.flick = k[3]; p.miss = p.swap = k[4]; p.drop = p.miss + 1; p.mod = k[5]; fix->Tune();
-    fix->off = n <= 2; ranking = n >= 9; setenv("PRED_N", n >= 10 ? "16" : "8", 1);
-    setenv("FIX_TOP", n >= 7 ? "4.5" : "2.5", 1);  // 広く直すぶん、1番目に出すのは確かなときだけにする
+    fix->off = n <= 2; ranking = n >= 9; mozc::prediction::filter::g_predictive_max = n >= 10 ? 16 : 8;
+    mozc::prediction::filter::g_correction_top = n >= 7 ? 4.5f : 2.5f;  // 広く直すぶん、1番目に出すのは確かなときだけにする
   }
   // 候補を出す順番。打ち間違いの直し案と、本人が前に選んだものは、元の位置から動かさない
   std::vector<int> Places(const Output& o) const {

@@ -111,7 +111,18 @@ class ScreenTest {
         }
         // 文が終わった後も、続きが見つからない言葉の後も、候補とアイコンを残す
         Prefs(s).ahead = 10; open(plain); tap("た"); tap("な"); tap("、", dy = -90f); tap("enter"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); shot("20_after")
-        assertTrue("文の後も候補が残る", all(root).any { it is android.widget.TextView && it.text == "お疲れ様です" }); for (t in listOf("clip", "quiet", "tools")) assertEquals(View.VISIBLE, all(root).first { it.tag == t }.visibility)
+        assertTrue("文の後は関係のない言葉を出さない", (all(root).first { it is CandidateBar } as CandidateBar).let { b -> all(b).filterIsInstance<android.widget.TextView>().none { it.isShown0() && it.text in listOf("お疲れ様です", "了解です", "今日は") } }); for (t in listOf("clip", "quiet", "tools")) assertEquals(View.VISIBLE, all(root).first { it.tag == t }.visibility)
+        // 確定済みの文字を選び直すと、変換候補が出て、選ぶと入れ替わる
+        run {
+            fun wait() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+            fun shown() = all((all(root).first { it is CandidateBar })).filterIsInstance<android.widget.TextView>().filter { it.isShown0() }
+            fun select(t: String, a: Int, b: Int) { s.field.setText(t); s.field.setSelection(t.length); wait(); s.field.setSelection(a, b); s.onUpdateSelection(t.length, t.length, a, b, -1, -1); wait() }
+            open(plain); select("明日かってにおくんなよ", 2, 11); shot("20_again"); assertEquals("選んだだけでは書き換えない", "明日かってにおくんなよ", text)
+            val v = shown().firstOrNull { it.text == "勝手に送んなよ" }; assertTrue("選び直しの候補", v != null); v!!.performClick(); idle(); assertEquals("明日勝手に送んなよ", text)
+            select("それはかえる", 3, 6); tap("space"); shot("20_again2"); assertTrue(text, text.startsWith("それは") && text != "それはかえる"); tap("enter"); assertTrue(text, text.startsWith("それは"))
+            select("それはかえる", 3, 6); tap("あ"); tap("enter"); assertEquals("それはあ", text)
+            open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD); select("かえる", 0, 3); assertTrue("パスワード欄では出さない", shown().none { it.text == "帰る" })
+        }
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         // 送信した後の2文目も大文字で始まる（文頭の指定が無い欄でも、欄の作り直しが無くても）
         run { val m = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; open(m); if (kb.layout != Layout.ENGLISH) tap("abc"); assertEquals("1文目", 1, kb.shift); tap("h"); tap("i"); tap("space"); assertEquals("Hi ", text); assertEquals(0, kb.shift)

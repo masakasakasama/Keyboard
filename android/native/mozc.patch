@@ -19,6 +19,22 @@ index a55f71a..59ec908 100644
  # A set of word which won't be shown in suggestion/prediction
  ただしイケメンに限る
 +児童ポルノ
+diff --git a/src/engine/engine_output.cc b/src/engine/engine_output.cc
+index c6f3b34..6d1693a 100644
+--- a/src/engine/engine_output.cc
++++ b/src/engine/engine_output.cc
+@@ -98,8 +98,9 @@ void FillCandidateWord(const converter::Candidate& segment_candidate,
+                        commands::CandidateWord* candidate_word_proto) {
+   candidate_word_proto->set_id(id);
+   candidate_word_proto->set_index(index);
+-  if (base_key != segment_candidate.content_key) {
+-    candidate_word_proto->set_key(segment_candidate.content_key);
++  // 「わたしの」の content_key は「わたし」だけなので、読み全体を渡す
++  if (base_key != segment_candidate.key) {
++    candidate_word_proto->set_key(segment_candidate.key);
+   }
+   candidate_word_proto->set_value(segment_candidate.value);
+ 
 diff --git a/src/prediction/BUILD.bazel b/src/prediction/BUILD.bazel
 index 9d1991e..d0281ef 100644
 --- a/src/prediction/BUILD.bazel
@@ -32,18 +48,10 @@ index 9d1991e..d0281ef 100644
          "//dictionary:dictionary_token",
          "//engine:modules",
 diff --git a/src/prediction/dictionary_predictor.cc b/src/prediction/dictionary_predictor.cc
-index e23efb1..570ad6f 100644
+index e23efb1..ce72a5d 100644
 --- a/src/prediction/dictionary_predictor.cc
 +++ b/src/prediction/dictionary_predictor.cc
-@@ -32,6 +32,7 @@
- #include <algorithm>
- #include <atomic>
- #include <cmath>
-+#include <cstdlib>
- #include <cstddef>
- #include <cstdint>
- #include <iterator>
-@@ -179,7 +180,9 @@ void MaybeFixRealtimeTopCost(const ConversionRequest& request,
+@@ -179,7 +179,9 @@ void MaybeFixRealtimeTopCost(const ConversionRequest& request,
  
      // Update the minimum cost for REALTIME candidates that have the same key
      // length as request_key.
@@ -53,7 +61,7 @@ index e23efb1..570ad6f 100644
          result.cost < realtime_cost_min &&
          result.key.size() == request.key().size()) {
        realtime_cost_min = result.cost;
-@@ -232,7 +235,24 @@ std::vector<Result> DictionaryPredictor::Predict(
+@@ -232,7 +234,23 @@ std::vector<Result> DictionaryPredictor::Predict(
    MaybeRescoreResults(request, absl::MakeSpan(results));
  
    // `results` are no longer used.
@@ -70,8 +78,7 @@ index e23efb1..570ad6f 100644
 +  auto literal = absl::c_find_if_not(final_results, corrected);
 +  if (literal != final_results.begin() && literal != final_results.end() &&
 +      final_results.front().typing_correction_score != 0.0f) {
-+    const float kTop = [] { const char* e = std::getenv("FIX_TOP"); return e ? std::atof(e) : 2.5; }();
-+    const bool sure = final_results.front().typing_correction_score >= kTop;
++    const bool sure = final_results.front().typing_correction_score >= filter::g_correction_top;
 +    std::rotate(final_results.begin() + (sure ? 1 : 0), literal,
 +                std::next(literal));
 +  }
@@ -79,58 +86,53 @@ index e23efb1..570ad6f 100644
  }
  
  void DictionaryPredictor::RewriteResultsForPrediction(
-@@ -965,7 +985,8 @@ void DictionaryPredictor::SetPredictionCostForMixedConversion(
+@@ -965,7 +983,8 @@ void DictionaryPredictor::SetPredictionCostForMixedConversion(
            candidate_key_len - candidate_lookup_key_len;
        // -500 * log(prob)
        // See also: mozc/converter/candidate_filter.cc
 -      const int predictive_penalty = 500 * log(50 * predicted_key_len);
-+      static const double kPredK = [] { const char* e = std::getenv("PRED_K"); return e ? std::atof(e) : 0.5; }();
++      constexpr double kPredK = 0.5;
 +      const int predictive_penalty = std::max(0.0, 500 * log(kPredK * predicted_key_len));
        cost += predictive_penalty;
        MOZC_WORD_LOG(result, "Predictive: ", cost);
      }
 diff --git a/src/prediction/result_filter.cc b/src/prediction/result_filter.cc
-index 9caa5f0..2061625 100644
+index 9caa5f0..dc6006b 100644
 --- a/src/prediction/result_filter.cc
 +++ b/src/prediction/result_filter.cc
-@@ -29,6 +29,7 @@
- 
- #include "prediction/result_filter.h"
- 
-+#include <cstdlib>
- #include <algorithm>
- #include <cstddef>
- #include <cstdint>
-@@ -60,6 +61,11 @@ using ::mozc::converter::Attribute;
- 
- namespace {
- 
-+int Knob(const char* name, int def) {
-+  const char* e = std::getenv(name);
-+  return e ? std::atoi(e) : def;
-+}
-+
- constexpr absl::string_view kNwpPrefix = "<NWP>";
- 
- // Returns true if the |target| may be redundant result.
-@@ -199,7 +205,7 @@ bool ResultFilter::ShouldRemove(const Result& result, int added_num) {
+@@ -199,7 +199,7 @@ bool ResultFilter::ShouldRemove(const Result& result, int added_num) {
    const size_t candidate_key_len = Util::CharsLen(result.key);
    if (lookup_key_len > 0 &&  // Do not filter for zero query
        lookup_key_len < candidate_key_len &&
 -      (predictive_count_++ >= 3 || added_num >= 10)) {
-+      (predictive_count_++ >= Knob("PRED_N", 8) || added_num >= 10)) {
++      (predictive_count_++ >= g_predictive_max || added_num >= 10)) {
      return true;
    }
  
-@@ -324,7 +330,7 @@ void RemoveRedundantResults(std::vector<Result>* results) {
+@@ -324,7 +324,7 @@ void RemoveRedundantResults(std::vector<Result>* results) {
    // [max_iter, end): (maybe) redundant results.
    // [min_iter, max_iter): remaining results.
    // Here, we revive the redundant results up to five in the result cost order.
 -  constexpr size_t kDoNotDeleteNum = 5;
-+  const size_t kDoNotDeleteNum = Knob("PRED_R", 60);
++  constexpr size_t kDoNotDeleteNum = 60;
    if (std::distance(max_iter, results->end()) >= kDoNotDeleteNum) {
      std::partial_sort(max_iter, max_iter + kDoNotDeleteNum, results->end(),
                        ResultWCostLess());
+diff --git a/src/prediction/result_filter.h b/src/prediction/result_filter.h
+index 10117ad..5752754 100644
+--- a/src/prediction/result_filter.h
++++ b/src/prediction/result_filter.h
+@@ -44,6 +44,10 @@
+ 
+ namespace mozc::prediction::filter {
+ 
++// 予測変換の強さ（段）に合わせて、キーボードが変える値。変換と同じスレッドからだけ触る
++inline int g_predictive_max = 8;
++inline float g_correction_top = 2.5f;
++
+ class ResultFilter {
+  public:
+   ResultFilter(const ConversionRequest& request,
 diff --git a/src/prediction/zero_query_decoder.cc b/src/prediction/zero_query_decoder.cc
 index 7599714..d5dd490 100644
 --- a/src/prediction/zero_query_decoder.cc
@@ -352,19 +354,3 @@ index 0f7c283..f0c3a69 100644
            if (collocation_filter_.Exists(cur, next)) {
              DCHECK(VerifyNaturalContent(next_seg->candidate(j),
                                          next_seg->candidate(0), RIGHT))
-diff --git a/src/engine/engine_output.cc b/src/engine/engine_output.cc
-index c6f3b34..6d1693a 100644
---- a/src/engine/engine_output.cc
-+++ b/src/engine/engine_output.cc
-@@ -98,8 +98,9 @@ void FillCandidateWord(const converter::Candidate& segment_candidate,
-                        commands::CandidateWord* candidate_word_proto) {
-   candidate_word_proto->set_id(id);
-   candidate_word_proto->set_index(index);
--  if (base_key != segment_candidate.content_key) {
--    candidate_word_proto->set_key(segment_candidate.content_key);
-+  // 「わたしの」の content_key は「わたし」だけなので、読み全体を渡す
-+  if (base_key != segment_candidate.key) {
-+    candidate_word_proto->set_key(segment_candidate.key);
-   }
-   candidate_word_proto->set_value(segment_candidate.value);
- 

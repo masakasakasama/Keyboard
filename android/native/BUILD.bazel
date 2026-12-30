@@ -31,6 +31,7 @@ mozc_cc_library(
         "//engine",
         "//dictionary:user_dictionary_util",
         "//engine:modules",
+        "//prediction:result_filter",
         "//protocol:user_dictionary_storage_cc_proto",
         "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
@@ -43,6 +44,14 @@ mozc_cc_library(
     name = "en_engine",
     srcs = ["en_engine.cc"],
     hdrs = ["en_engine.h"],
+    copts = ["-O3"],
+)
+
+mozc_cc_library(
+    name = "pack",
+    srcs = ["pack.cc"],
+    hdrs = ["pack.h"],
+    copts = ["-O3"],
 )
 
 mozc_cc_library(
@@ -51,6 +60,7 @@ mozc_cc_library(
     deps = [
         ":en_engine",
         ":kbd_bridge",
+        ":pack",
     ],
     alwayslink = 1,
 )
@@ -58,7 +68,13 @@ mozc_cc_library(
 mozc_cc_binary(
     name = "kbdmozc",
     srcs = [],
-    linkopts = ["-Wl,-z,max-page-size=16384"],
+    additional_linker_inputs = ["exports.lds"],
+    # 外から呼ぶ名前だけを残し、使わない部品を捨てる（大きさが半分ほどになる）
+    linkopts = [
+        "-Wl,-z,max-page-size=16384",
+        "-Wl,--version-script=$(location exports.lds)",
+        "-Wl,--gc-sections",
+    ],
     linkshared = 1,
     deps = [":kbd_jni"],
 )

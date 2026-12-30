@@ -60,8 +60,6 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     private var refused: String? = null                  // 直し案を選ばずに確定した読み。すぐ消したり取り消したりしなければ覚える
     private fun settle() { refused?.let { reject(it, true) }; refused = null }
     private fun chosen(yomi: String, text: String) { refused = fixes?.takeIf { it.first == yomi && yomi.length > 1 && it.second.isNotEmpty() && text !in it.second }?.first; fixes = null }
-    /** 文の書き出しに出す言葉 */
-    var starters: () -> List<String> = { emptyList() }
     private var context = ""
     private var raw = ""  // ローマ字入力で実際に打った英字。わからなくなったら空
     private var fixed: String? = null  // 1番目の候補が打ち間違いの直し案なら、その読み
@@ -88,8 +86,26 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         refresh(); asIs = true
     }
 
+    /** 選んだ、確定済みの文字の読み。候補を選ぶか変換キーを押すまでは、入力欄には何も書かない */
+    var held: String? = null; private set
+    /** 確定済みの文字を選んだとき、その変換候補を出す */
+    fun reselect(text: String) {
+        if (active || !Mozc.ready || text.length !in 1..40 || text.none { it in 'ぁ'..'ヺ' || it in '一'..'鿿' || it == '々' } || text.any { it == '\n' || it == '\t' }) return
+        val hira = { s: String -> s.map { if (it in 'ァ'..'ヶ') it - 0x60 else it }.joinToString("") }
+        Mozc.eval("cancel")
+        val yomi = if (text.all { it in 'ぁ'..'ゖ' || it in 'ァ'..'ヶ' || it == 'ー' }) hira(text) else hira(Mozc.eval("reverse", text)?.preedit?.joinToString("") { it.key } ?: "").also { Mozc.eval("cancel") }
+        if (yomi.isEmpty() || yomi.any { it in '一'..'鿿' }) return   // 読めなかった
+        tell(); context = ed.before(60); Mozc.eval("fix", "0"); Mozc.eval("context", context)
+        val o = Mozc.eval("type", yomi) ?: return
+        // 選んだ分だけを変換したもの。続きを足したものや、前半だけのものは出さない
+        val list = (o.plain.map(::questionWidth) + yomi + yomi.map { if (it in 'ぁ'..'ゖ') it + 0x60 else it }.joinToString("")).distinct().filter { it != text }
+        held = yomi; cands = list; parts = emptyList(); onChange()
+    }
+    /** 選んだ文字を、打っている途中の読みとして引き取る。次に入力欄へ書いたものが、選んだ範囲と置き換わる */
+    private fun takeHeld() { val y = held ?: return; held = null; last = null; raw = ""; typed = null; fixed = null; comp = y; Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", y) }
+
     fun reset() {
-        settle(); fixes = null; plain = emptyList()
+        held = null; settle(); fixes = null; plain = emptyList()
         comp = ""; converting = false; cands = emptyList(); parts = emptyList(); context = ""; last = null; asIs = false
         Mozc.eval("cancel"); Mozc.eval("new")
         onChange()
@@ -98,7 +114,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun input(text: String) {
         val s = questionWidth(text)
         if (converting) submit()
-        settle(); last = null; asIs = false
+        held = null; settle(); last = null; asIs = false
         if (!active) context = ed.before(60)
         raw = if (romaji && post.isEmpty() && (pre.isEmpty() || raw.isNotEmpty())) (if (pre.isEmpty()) s else raw + s) else ""
         pre = if (romaji) Romaji.convert(pre + s) else pre + s
@@ -108,6 +124,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     private fun refresh() {
         tell(); converting = false; fixed = null; typed = null; parts = emptyList()
+        ed.compose(comp, null, if (post.isEmpty()) -1 else caret)   // 打った文字は、候補の計算を待たずに先に出す
         val front = if (pre.isNotEmpty() && post.isNotEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", Romaji.finish(pre))?.cands?.take(4) } else null
         val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
@@ -122,7 +139,6 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         }
         if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
         if (post.isEmpty() && kana.length > 1) cands = mixed(cands, kana)
-        ed.compose(comp, null, if (post.isEmpty()) -1 else caret)
         onChange()
     }
 
@@ -134,13 +150,13 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
     private fun general(words: List<String>): List<String> {
         val b = context.ifEmpty { ed.before(60) }
+        if (b.isEmpty() || b.last() in ENDS) return emptyList()   // 文が終わった後は、次に何を書くかの手がかりがない。関係のない言葉を並べない
         val next = words.ifEmpty { Mozc.next(b.takeLast(40)) }
         return if (next.none { it !in MARKS }) (next + plain(b)).distinct() else next.filter { it !in MARKS } + next.filter { it in MARKS }
     }
 
     /** 続きが見つからないときの、どこでも使える候補 */
-    private fun plain(b: String): List<String> = when (b.lastOrNull() ?: '\n') {
-        in "。！？!?\n" -> starters()
+    private fun plain(b: String): List<String> = when (b.last()) {
         in 'ぁ'..'ゖ' -> listOf("。", "！", "？", "、", "ね", "よ", "けど", "から")
         in '一'..'鿿', in 'ァ'..'ヺ', 'ー', '々' -> listOf("は", "が", "を", "の", "に", "です", "で", "も", "と", "。")
         else -> listOf("。", "、", "です", "は", "が", "の")
@@ -149,9 +165,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 何も打っていないときに、カーソルの前の文章から続きを出す */
     fun peek() {
         if (active || ahead < 2 || cands.isNotEmpty()) return
-        val mine = (if (InputLevels.own(ahead)) own(ed.before(60)) else emptyList()).map(::questionWidth)
         val b = ed.before(60)
-        cands = if (b.isEmpty()) emptyList() else if (b.last() in "。！？!?\n") (mine + starters()).distinct() else { context = b; follow(emptyList()) }
+        cands = if (b.isEmpty() || b.last() in ENDS) emptyList() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
     }
 
@@ -180,6 +195,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     fun pick(i: Int) {
         val c = cands.getOrNull(i) ?: return
+        takeHeld()
         if (!active && cands === FACES) { ed.commit(c); reset(); return }
         if (c in parts) {
             val front = Romaji.finish(pre); Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", front)
@@ -193,6 +209,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 変換キー。打っていなければ false */
     fun convert(): Boolean {
+        takeHeld()
         if (!active) return false
         if (!converting) {
             comp = Romaji.finish(pre) + post
@@ -300,6 +317,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         // Mozc の変換中の読みは半角の ? になる。かなに戻る時も表示・確定は全角を守る。
         // 日本語の Composer のみで使い、英語・数字欄・貼り付けには適用しない。
         private fun questionWidth(s: String) = s.replace('?', '？')
+        private const val ENDS = "。！？!?\n"
         private val MARKS = setOf("、", "。", "！", "？")  // 専用のキーがあるので、言葉を先に出す
         private val ROWS = "あいうえおぁぃぅぇぉ かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてとっ だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも やゆよゃゅょ らりるれろ わをんー".split(' ')
         private val FACES = listOf("(^^)", "(^o^)", "(*^^*)", "^_^", "(>_<)", "(T_T)", "(;_;)", "(´・ω・｀)", "(｀・ω・´)", "(*´ω｀*)", "m(_ _)m", "＼(^o^)／", "( ・∇・)", "(・∀・)", "(￣▽￣)", "(-_-)", "(°_°)", "Σ(ﾟДﾟ)", "(^_^;)", "(´；ω；｀)", "(╹◡╹)", "( ˘ω˘ )", "٩( 'ω' )و", "¯\\_(ツ)_/¯", "┐(´д｀)┌", "(๑>◡<๑)", "orz", "(笑)", "(泣)")
