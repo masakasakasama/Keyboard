@@ -17,12 +17,13 @@ class Translator(private val c: Context, private val got: (State, String) -> Uni
     enum class State { WAIT, DONE, ERROR, MISSING }
     companion object {
         const val PKG = "app.mozckbd.translate"; const val UPDATER = "app.mozckbd.updater"
+        const val UPDATER_APK = "https://github.com/masakasakasama/Keyboard/releases/download/yubi/yubi-updater.apk"
         /** ひらがな・カタカナ・漢字があれば日本語とみなす */
         fun japanese(s: String) = s.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' || it == '々' }
         /** 翻訳アプリを配布欄に置いている。false なら、入っている人にだけ翻訳を見せる */
         var offer = true
         fun available(c: Context) = offer || installed(c)
-        /** 「翻訳を追加する」がまだ無い、古い更新アプリ（3 より前）が入っている */
+        /** 「翻訳を追加する」がまだ無い、古い更新アプリ（3 より前）が入っている。版1は自分を新しくできないので、ブラウザで取り直してもらう */
         fun oldUpdater(c: Context) = runCatching { c.packageManager.getPackageInfo(UPDATER, 0).longVersionCode < 3 }.getOrDefault(false)
         fun installed(c: Context, p: String = PKG) = runCatching { c.packageManager.getPackageInfo(p, 0) }.isSuccess
     }

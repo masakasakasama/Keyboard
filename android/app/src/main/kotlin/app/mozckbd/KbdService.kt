@@ -112,6 +112,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             override fun copied() = clips.items.firstOrNull()?.takeIf { prefs.clips && System.currentTimeMillis() - it.time < 600_000 }?.text
             override fun put(s: String) = insert(s)
             override fun register() = startActivity(Intent(this@KbdService, SettingsActivity::class.java).putExtra("page", "words").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            override fun newUpdater() { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Translator.UPDATER_APK)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Toast.makeText(this@KbdService, "ブラウザを開けませんでした", Toast.LENGTH_SHORT).show() } }
             override fun updater() { packageManager.getLaunchIntentForPackage(Translator.UPDATER)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
             override fun closed() = lookClosed()
             override fun replaced() { composed(); comp.reset(); en.reset() }

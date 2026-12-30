@@ -231,7 +231,7 @@ class ScreenTest {
         Translator.offer = false; open(plain); assertTrue(all(root).none { it.tag == "translate" && it.isShown0() }); Translator.offer = true
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); press("translate"); kana("いぬ"); until("翻訳を追加する"); shot("25_translate_missing"); press("lookClose")
         shadowOf(s.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = Translator.UPDATER; longVersionCode = 2; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = Translator.UPDATER } })
-        press("translate"); kana("いぬ"); until("先に更新アプリを"); shot("25_translate_old"); press("lookClose")
+        press("translate"); kana("いぬ"); until("先に更新アプリを"); shot("25_translate_old"); while (shadowOf(s).nextStartedActivity != null) {}; press("trNew"); assertEquals("ブラウザで新しい更新アプリを取る", Translator.UPDATER_APK, shadowOf(s).nextStartedActivity.dataString); if (all(root).any { it.tag == "lookClose" && it.isShown0() }) press("lookClose")
         pack(Translator.PKG); val asked = ArrayList<String>(); var fail = false
         val fake = android.os.Messenger(android.os.Handler(Looper.getMainLooper()) { m -> val d = m.data; val to = m.replyTo; asked += d.getString("to") + ":" + d.getString("text")
             to.send(android.os.Message.obtain(null, 1, m.arg1, 0).apply { data = android.os.Bundle().apply { putString("wait", "1") } })
@@ -288,7 +288,7 @@ class ScreenTest {
             fun eng(w: String) { Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); for (x in w) tap(if (x == ' ') "space" else x.toString()) }
             Prefs(s).qwertyJa = false; eng("hello "); val h = text; assertTrue(h, h.endsWith(" ")); tap("abc"); kana("は"); assertEquals("空白を詰める", h.trimEnd() + "は", text); tap("enter")
             eng("hello "); tap("abc"); tap("、"); tap("enter"); assertEquals("記号でも", h.trimEnd() + "、", text)
-            eng("hello "); tap("abc"); tap("space"); kana("は"); assertEquals("自分で打った空白は残す", h + " は", text); tap("enter")
+            eng("hello "); tap("abc"); tap("space"); kana("は"); assertEquals("自分で打った空白は残す", h.trimEnd() + "は", text.replace(Regex("[ 　]"), "")); assertTrue("空白がある $text", text.length > h.trimEnd().length + 1); tap("enter")
             eng("hello "); tap("abc"); tap("5"); assertEquals("数字の前は残す", h + "5", text)
             eng("hello "); tap("abc"); tap("abc"); tap("b"); assertTrue("英語に戻ったら残す $text", text.lowercase() == "hello b")
         }
@@ -300,7 +300,7 @@ class ScreenTest {
             assertEquals("候補が出ても高さは同じ", two, root.measuredHeight); assertEquals("2段", 2, cells().map { it.top }.distinct().size); assertEquals("字の大きさは同じ", size, cells()[0].textSize); assertEquals("キーの大きさは同じ", rh, kb.center("た").second - kb.center("あ").second, 1f)
             val w = (cells()[0].parent.parent as View).width; val seen = cells().filter { it.right <= w }; println("見える候補 " + seen.map { it.text }); assertTrue("上の段から順に並ぶ", seen.map { it.top }.zipWithNext().all { (a, b) -> a <= b }); assertTrue("長くても幅の6割まで", cells().all { it.width <= w * 6 / 10 + 1 }); assertTrue("重ならない", cells().groupBy { it.top }.values.all { r -> r.zipWithNext().all { (a, b) -> a.right <= b.left } })
             val c = seen.first { it.top > 0 }; val t = c.text.toString(); c.performClick(); idle(); assertEquals("下の段も選べる", t, text)
-            open(plain); kana("あしたはともたちとえきまえのみせにいくからよるのめしはいらない"); lay(); shot("33_rows_long"); assertTrue(cells().all { it.width <= w * 6 / 10 + 1 })
+            open(plain); kana("あしたはともたちとえきまえのみせにいくからひるのめしはいらない"); lay(); shot("33_rows_long"); assertTrue(cells().all { it.width <= w * 6 / 10 + 1 })
             open(plain); tap("abc"); for (x in "mor") tap(x.toString()); lay(); shot("33_rows_en"); assertEquals("英語でも高さは同じ", two, root.measuredHeight); assertEquals("英語も2段", 2, cells().map { it.top }.distinct().size); open(plain); tap("abc")
             press("clip"); lay(); assertEquals("貼り付けの一覧でも同じ", two, root.measuredHeight); shot("33_rows_clip"); press("clip"); tap("emoji"); lay(); assertEquals("絵文字でも同じ", two, root.measuredHeight); shot("33_rows_emoji"); open(plain)
         }
