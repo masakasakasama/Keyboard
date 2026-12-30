@@ -19,8 +19,8 @@ class Translator(private val c: Context, private val got: (State, String) -> Uni
         const val PKG = "app.mozckbd.translate"; const val UPDATER = "app.mozckbd.updater"
         /** ひらがな・カタカナ・漢字があれば日本語とみなす */
         fun japanese(s: String) = s.any { it in 'ぁ'..'ヿ' || it in '一'..'鿿' || it == '々' }
-        /** 翻訳アプリを配布欄に置いたら true にする。それまでは、入っている人にだけ翻訳を見せる */
-        var offer = false
+        /** 翻訳アプリを配布欄に置いている。false なら、入っている人にだけ翻訳を見せる */
+        var offer = true
         fun available(c: Context) = offer || installed(c)
         fun installed(c: Context, p: String = PKG) = runCatching { c.packageManager.getPackageInfo(p, 0) }.isSuccess
     }

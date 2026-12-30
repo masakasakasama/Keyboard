@@ -45,3 +45,9 @@
 - 画面を切り替えるキーは、押したのと同じ場所で戻る（123 ↔ あいう／ABC）。左下はどの画面でも言語の切り替え。英語の空白の両側は , と ?（' は , の長押し）、絵文字は上のアイコンの行。
 - 自動入力（Samsung Pass・Google など）の候補は `Autofill.kt` が受け取り、候補の行に出す。`method.xml` の `supportsInlineSuggestions` を消すと、キーボードの上に何も出なくなる。
 - 空白なしで続けて打った英語は `Engine::Split` が何語でも分ける。数字の欄はテンキー、メールと URL の欄は下の段に「@」「/」「.」を出す（`KeyboardView.extra`）。横向きはキーを低くする（`keyHeight`）。
+
+## 翻訳（android/translate）
+
+- キーボードには入れず、別の APK（約75MB）にして `translate.yml` で組み立てる。通信の権限は無い。更新アプリの「翻訳を追加する」から入る。
+- 変えたら `translate/build.gradle.kts` の versionCode を増やし、コミット文に `[公開]` を入れる。同じ番号なら配らない。
+- 試験は、仮想端末（Android 16）で実際に訳す。Android 14 の仮想端末は、arm64 の読み替えの途中で落ちるので使わない。訳の質は ARM の Linux でも出力して見る。

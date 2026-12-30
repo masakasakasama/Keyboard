@@ -533,3 +533,12 @@ AndroidX の付属の部品（annotation・core など）も同じライセン�
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+翻訳（追加アプリ「指キーボードの翻訳」）
+- 訳す部品: Foxlet Translate v0.5.0 — MIT License, Copyright (c) 2026 yinvoker
+  https://github.com/yinvoke/foxlet-translate （同じ場所の v0.5.0 に、MPL-2.0 の部分を含むソースがあります）
+  中に Bergamot translator（MPL-2.0）、Marian（MIT）、SentencePiece・ruy（Apache-2.0）などを含みます。全文は翻訳アプリの APK の io/github/yinvoker/foxlet/licenses/ にあります。
+- 翻訳モデル（日本語→英語、英語→日本語）: Mozilla — Mozilla Public License 2.0
+  https://github.com/mozilla/firefox-translations-models  ライセンス全文: https://www.mozilla.org/MPL/2.0/
+  中身は変えず、圧縮の形だけ変えて入れています。Mozilla の公認ではありません。
+- XZ for Java 1.10 — 0BSD。kotlinx.coroutines 1.10.2 — Apache License 2.0

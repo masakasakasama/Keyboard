@@ -30,3 +30,10 @@
 英語の単語データ `android/app/src/main/assets/en.lm` は、上の英語のデータを集計・加工したもの。CC BY-SA 4.0 で提供する（アプリのライセンス画面にも記載）。
 - よくあるつづり間違いの一覧: codespell `dictionary.txt`（英語版 Wikipedia 由来、CC BY-SA 3.0）。英語の測定だけに使い、アプリにもリポジトリにも含めない。
 - キーの並びの確認: azooKey（MIT）。配置データを見ただけで、コードは使っていない。
+
+## 翻訳の追加アプリ（android/translate）
+
+| 物 | ライセンス | 確かめた所 |
+|---|---|---|
+| Foxlet Translate v0.5.0 | MIT（中の Bergamot translator は MPL-2.0 ほか） | 配布物の LICENSE・NOTICE |
+| Mozilla の翻訳モデル（ja→en、en→ja） | MPL-2.0 | mozilla/firefox-translations-models の LICENSE、foxlet の NOTICE |

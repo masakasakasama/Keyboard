@@ -33,7 +33,7 @@ class UpdaterTest {
         val c = RuntimeEnvironment.getApplication(); val pm = org.robolectric.Shadows.shadowOf(c.packageManager)
         fun put(p: String) = pm.installPackage(android.content.pm.PackageInfo().apply { packageName = p; longVersionCode = 1; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = p } })
         fun shown() = Robolectric.buildActivity(MainActivity::class.java).setup().get().window.decorView.let { v -> val o = ArrayList<android.view.View>(); v.findViewsWithText(o, "翻訳を追加する", android.view.View.FIND_VIEWS_WITH_TEXT); val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File("build/shots").apply { mkdirs() }.resolve("updater_tr${n++}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; o.any { it.visibility == android.view.View.VISIBLE } }
-        assertFalse(shown()); put(Updater.PKG); assertFalse("配り始めるまでは出さない", shown()); Updater.offer = true; assertTrue(shown()); put(Updater.TRANSLATE); assertFalse(shown()); Updater.offer = false
+        assertFalse(shown()); Updater.offer = false; put(Updater.PKG); assertFalse("配り始めるまでは出さない", shown()); Updater.offer = true; assertTrue(shown()); put(Updater.TRANSLATE); assertFalse(shown())
     }
     private var n = 0
     @Test fun 画面と自動更新の予約() {

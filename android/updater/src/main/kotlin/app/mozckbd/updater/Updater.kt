@@ -19,7 +19,7 @@ object Updater {
     /** 翻訳の追加アプリ。大きいので、入れると決めた人にだけ入れる */
     const val TRANSLATE = "app.mozckbd.translate"
     /** 翻訳を配り始めたら true にし、versionCode も増やす。それまではボタンを出さない */
-    var offer = false
+    var offer = true
     /** 画面を開いている間だけ入る。確認画面を出すときと、結果を知らせるときに使う */
     @Volatile var screen: MainActivity? = null
 

@@ -3,3 +3,4 @@ dependencyResolutionManagement { repositories { google(); maven("https://maven-c
 rootProject.name = "mozc-keyboard"
 include(":app")
 include(":updater")
+include(":translate")

@@ -1,0 +1,66 @@
+name: Translate
+# 翻訳の追加アプリ。約75MBあるので、キーボードとは別に組み立てて、変えたときだけ配る
+on:
+  push:
+    branches: ['claude/mozc-keyboard-android', 'claude/translate-check']
+    paths: ['android/translate/**', '.github/workflows/translate.yml']
+permissions:
+  contents: write
+concurrency: { group: 'translate-${{ github.ref }}', cancel-in-progress: false }
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - name: Build
+        working-directory: android
+        run: |
+          ./translate/fetch.sh; export JAVA_HOME=$JAVA_HOME_21_X64
+          gradle --no-daemon -Pandroid.builder.sdkDownload=false :translate:assembleRelease :translate:assembleDebug :translate:assembleDebugAndroidTest
+          ls -la translate/build/outputs/apk/*/*.apk
+          B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $B/aapt2 dump permissions translate/build/outputs/apk/release/*.apk | tee /tmp/p; ! grep -q INTERNET /tmp/p
+          unzip -l translate/build/outputs/apk/release/*.apk > /tmp/l; grep -q foxlet/licenses/ /tmp/l; grep -q assets/licenses.txt /tmp/l
+      # 本物の Android（仮想端末）で動かす。中の部品は arm64 用なので、端末側の読み替え機能で動く（Android 14 の読み替えは、訳す部品で落ちるので使わない）。速さは参考にならない
+      - name: Test on Android
+        working-directory: android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          T=$ANDROID_HOME/cmdline-tools/latest/bin; I='system-images;android-36;google_apis;x86_64'
+          $T/sdkmanager --install emulator platform-tools "$I" < /dev/null | tail -2
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME; echo no | $T/avdmanager create avd -n t -k "$I" -d pixel_6 --force
+          $ANDROID_HOME/emulator/emulator -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6000 > /tmp/emu.log 2>&1 &
+          A=$ANDROID_HOME/platform-tools/adb; timeout 300 $A wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; $A shell getprop ro.product.cpu.abilist
+          $A install -r translate/build/outputs/apk/debug/*.apk; $A install -r translate/build/outputs/apk/androidTest/debug/*.apk; $A logcat -c
+          timeout 900 $A shell am instrument -w app.mozckbd.translate.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/r.txt
+          $A logcat -d -s TRANSLATE:I | sed 's/^.*TRANSLATE: //'
+          grep -q '^OK (' /tmp/r.txt || { $A logcat -d | grep -E 'DEBUG|AndroidRuntime|foxlet|FATAL' | tail -80; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'translate-36', path: android/translate/build/outputs/apk/release/*.apk, retention-days: 14 }
+      - name: Publish for the updater
+        if: success() && github.ref_name == 'claude/mozc-keyboard-android' && contains(github.event.head_commit.message, '[公開]')
+        working-directory: android
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V=$(grep -oP "versionCode = \K\d+" translate/build.gradle.kts); mkdir -p pub
+          gh release download yubi -p translate.txt -D old || true; O=$(cut -d' ' -f1 old/translate.txt 2>/dev/null || echo 0)
+          if [ "${O:-0}" -ge "$V" ]; then echo "配布中の $O と同じなので何もしない"; exit 0; fi
+          cp translate/build/outputs/apk/release/*.apk pub/yubi-translate.apk; echo "$V $(sha256sum pub/yubi-translate.apk | cut -d' ' -f1)" > pub/translate.txt; cat pub/translate.txt
+          gh release upload yubi pub/yubi-translate.apk --clobber; gh release upload yubi pub/translate.txt --clobber
+  # 訳す部品は ARM 専用なので、本物の ARM の機械でも訳させる（訳の質を見る）
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env: { CC: clang, CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q; sudo apt-get install -yq clang llvm > /dev/null
+          ./android/translate/fetch.sh; git clone -q --depth 1 -b v0.5.0 https://github.com/yinvoke/foxlet-translate fox; cd fox
+          cmake -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_ARCH=armv8-a -DCOMPILE_TESTS=OFF > /dev/null; cmake --build b -j 4 --target smoke 2>&1 | tail -3
+          A=$GITHUB_WORKSPACE/android/translate; R=$A/raw
+          conf() { printf 'models:\n  - %s\nvocabs:\n  - %s\n  - %s\nshortlist:\n  - %s\n  - 1\nbeam-size: 1\nnormalize: 1.0\nword-penalty: 0\nmax-length-break: 128\nmini-batch-words: 1024\nworkspace: 128\nmax-length-factor: 2.0\nskip-cost: true\nquiet: true\ngemm-precision: int8shiftAlphaAll\nalignment: soft\ncpu-threads: 0\nquiet-translation: true\nssplit-language: %s\n' "$R/$1" "$R/$2" "$R/$3" "$R/$4" ${5%.yml} > $5; }
+          conf model.jaen.intgemm.alphas.bin vocab.jaen.spm vocab.jaen.spm lex.50.50.jaen.s2t.bin ja.yml; conf model.enja.intgemm.alphas.bin srcvocab.enja.spm trgvocab.enja.spm lex.50.50.enja.s2t.bin en.yml
+          for l in ja en; do for no in 0 1; do if [ $no = 1 ]; then export BERGAMOT_NO_I8MM=1; else unset BERGAMOT_NO_I8MM; fi; ./b/tools/smoke/smoke --bench --mem $l.yml < $A/sample.$l.txt > o.$no 2> e.$no || { echo "失敗 $l $no"; tail -5 e.$no; }; done; cmp o.0 o.1; paste -d'|' $A/sample.$l.txt o.0 | sed 's/|/ → /'; grep -E 'bench|mem' e.0; done
