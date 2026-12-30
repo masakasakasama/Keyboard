@@ -23,8 +23,9 @@ class ClipPanel(c: Context, private val clips: Clips, private val paste: (Clips.
     private fun round(color: Int) = GradientDrawable().apply { cornerRadius = 9 * dp; setColor(color) }
     private fun label(s: String, size: Float, color: Int = pal.ink) = TextView(context).apply { text = s; textSize = size; setTextColor(color); val p = (10 * dp).toInt(); setPadding(p, p, p, p) }
 
-    fun open() { sure = false; visibility = View.VISIBLE; fill(); scrollTo(0, 0) }
-    fun close() { visibility = View.GONE; box.removeAllViews() }
+    var shown: (Boolean) -> Unit = {}
+    fun open() { sure = false; shown(true); visibility = View.VISIBLE; fill(); scrollTo(0, 0) }
+    fun close() { shown(false); visibility = View.GONE; box.removeAllViews() }
 
     fun fill() {
         if (visibility != View.VISIBLE) return

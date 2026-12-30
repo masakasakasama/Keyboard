@@ -29,6 +29,9 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private val chipScroll: HorizontalScrollView = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; visibility = View.GONE; tag = "autofill"; addView(chipRow, FrameLayout.LayoutParams(-2, -1))
         viewTreeObserver.addOnPreDrawListener { for (i in 0 until chipRow.childCount) Autofill.clip(this, chipRow.getChildAt(i)); true } }
     private fun chipsShown() { val on = chips.isNotEmpty() && cands.isEmpty() && !lookOn; chipScroll.visibility = if (on) View.VISIBLE else View.GONE; scroll.visibility = if (on) View.GONE else View.VISIBLE }
+    private val words = LinearLayout(c)
+    /** 候補の行をたたむ（貼り付けの一覧を、アイコンのすぐ下から出す） */
+    var folded = false; set(v) { if (field != v) { field = v; words.visibility = if (v) View.GONE else View.VISIBLE } }
     private val more = cell("▾", 18f) { open = !open }
     val grid = ScrollView(c).apply { setBackgroundColor(pal.bg); visibility = View.GONE }
     private val flow = Flow(c); private var cands: List<String> = emptyList()
@@ -44,14 +47,18 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private val calcBtn = icon(R.drawable.ic_calc, "電卓", "calc") { calc() }
     private val lookBtn = icon(R.drawable.ic_dict, "辞書", "look") { look() }
     private val trBtn = icon(R.drawable.ic_translate, "翻訳", "translate") { translate() }
+    var emoji: () -> Unit = {}
+    private val emojiBtn = icon(R.drawable.ic_emoji, "絵文字", "emojiTop") { emoji() }
     var canTranslate = false
+    /** 英語の配列には絵文字のキーが無いので、ここに出す */
+    var showEmoji = false
     /** 辞書か翻訳を開いている */
     var lookOn = false; set(v) { field = v; paint(); chipsShown() }
-    private val icons = listOf(clipBtn, quietBtn, handBtn, calcBtn, lookBtn, trBtn)
+    private val icons = listOf(clipBtn, quietBtn, handBtn, calcBtn, lookBtn, emojiBtn, trBtn)
     private val gear = cell("⚙", 17f) { toolsOpen = false; settings() }.apply { tag = "settings"; contentDescription = "設定" }
     private val extra = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }  // 確定の取り消し・貼り付け・左右の選択
     private var side = "both"
-    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); calcBtn.setColorFilter(topSub); lookBtn.setColorFilter(if (lookOn) topAccent else topSub); trBtn.setColorFilter(topSub); gear.setTextColor(topSub) }
+    private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); calcBtn.setColorFilter(topSub); lookBtn.setColorFilter(if (lookOn) topAccent else topSub); trBtn.setColorFilter(topSub); emojiBtn.setColorFilter(topSub); gear.setTextColor(topSub) }
     /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
     var undoable: String? = null
     var correctionNotice: String? = null
@@ -78,7 +85,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(extra, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
             addView(gear, LayoutParams((44 * dp).toInt(), -1))
         }, LayoutParams(-1, (TOOLS * dp).toInt()))
-        addView(LinearLayout(c).apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
+        addView(words.apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (WORDS * dp).toInt()))
         grid.addView(flow)
     }
 
@@ -92,7 +99,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         val typing = now == "-"; if (!typing) side = now
         if (typing || secret) toolsOpen = false
         last = { show(list, now, secret, strong, corrected) }; correctionIndex = corrected
-        for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else if (v === trBtn && !canTranslate) View.GONE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
+        for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else if (v === trBtn && !canTranslate || v === emojiBtn && !showEmoji) View.GONE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
         handBtn.setImageResource(when (side) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
         extra.removeAllViews()
         fun put(t: String, c: Int, f: () -> Unit) = cell(t, 13f, f).apply { setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0); setTextColor(c) }.also { extra.addView(it, LayoutParams(-2, -1)) }

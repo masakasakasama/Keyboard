@@ -53,7 +53,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         set(v) { if (field != v) { flush(); flicks.values.forEach { it.discard() }; field = v; page = 0; marked = false; keys = build(v); place(); prev.clear() }; invalidate() }
     var padSwitch = false                                       // かなから開いた数字。電卓型と横並びを切り替えられる
     var jaSymbols = false                                       // 記号の画面を日本語から開いた
-    /** メールの欄なら "@"、URL の欄なら "/"。英語の下の段に、これと . を出す */
+    /** メールの欄なら "@"、URL の欄なら "/"。空白の両側を、' と ? の代わりに、これと . にする */
     var extra = ""; set(v) { if (field != v) { field = v; if (layout == Layout.ENGLISH) { flush(); keys = build(layout); place() } } }
     var stay = false                                            // 数字の欄など、記号の画面のままにする
     private var marked = false                                  // 記号の画面で何か打った
@@ -61,7 +61,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var page = 0                                        // 記号の画面の1枚目・2枚目
     var shift = 0; set(v) { field = v; invalidate() }          // 0 なし / 1 次の1字 / 2 固定
     var enterLabel = "↵"; set(v) { field = v; invalidate() }
-    var jaLetters = true; set(v) { if (field != v) { field = v; place() } }   // 記号の画面から戻る先が日本語か
+    var jaLetters = true; set(v) { if (field != v) { field = v; if (layout.sym) { flush(); keys = build(layout); place() } } }   // 記号の画面から戻る先が日本語か
     var spaceLabel = "空白"; set(v) { field = v; invalidate() }
     var quiet = false; set(v) { if (v && !field) flicks.values.forEach { it.discard() }; field = v } // 学習だけしない（当たり判定の補正は使う）
     var secret = false                                          // パスワード欄。学習も予測もしない
@@ -94,15 +94,15 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"),
             k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"),
             Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。？！", 3f, 3, chars = listOf("、", "。", "？", "！", "…"))) + right()
-        // ☆123：電卓の並びの数字。記号はフリックで出す
-        Layout.NUMBER -> left("あいう").map { if (it.id == "rev") f("flat", "横並び", 0f, 1) else it } + listOf(
+        // 123：電卓の並びの数字。記号はフリックで出す。123 を押したのと同じ場所で文字に戻り、左下はどの画面でも言語の切り替え
+        Layout.NUMBER -> listOf(f("flat", "横並び", 0f, 0), f("abc", if (jaLetters) "あいう" else "ABC", 0f, 1), f("emoji", "😀", 0f, 2), f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3)) + listOf(
             n("1☆♪→", 1f, 0), n("2¥$€", 2f, 0), n("3%°#", 3f, 0), n("4○＊・", 1f, 1), n("5+×÷", 2f, 1), n("6<=>", 3f, 1),
             n("7「」：", 1f, 2), n("8〒々〆", 2f, 2), n("9^|\\", 3f, 2), n("()[]", 1f, 3, "()[]"), n("0〜…", 2f, 3), n(".,-/", 3f, 3, ".,-/")) + right()
         Layout.ROMAJI -> (row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, 0f) + Key("-", "ー", 9f, 1, chars = listOf("-")) + f("left", "◀", 0f, 2, 1.5f, true) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
             lang("ABC") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + Key(",", "、", 3.75f, 3, chars = listOf("、")) + f("space", "空白", 4.75f, 3, 2f) + Key(".", "。", 6.75f, 3, chars = listOf("。")) + f("enter", "↵", 7.75f, 3, 2.25f))
             .map { Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) }
         Layout.ENGLISH -> row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, .5f) + f("shift", "⇧", 0f, 2, 1.5f) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + (if (extra.isEmpty()) listOf(f("space", "space", 3.75f, 3, 4f)) else listOf(f("space", "space", 3.75f, 3, 2f), Key(extra, extra, 5.75f, 3, chars = listOf(extra)), Key(".", ".", 6.75f, 3, chars = listOf(".")))) + f("enter", "↵", 7.75f, 3, 2.25f)
+            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + (if (extra.isEmpty()) side("'", listOf("\"", "’", "-"), 2.5f) + side("?", listOf("!", ".", ",", ":"), 6.65f) else side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ",") , 6.65f)) + f("space", "space", 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
         // 123 と #+=。日本語（ローマ字）から開いたときは、？ ！ などを全角にする（半角の ? は出さない）
         Layout.SYMBOL -> when {
             page == 0 -> row("1234567890", 0, 0f) + row(if (jaSymbols) "-/：@（）「」¥&" else "-/:;()¥&@\"", 1, 0f)
@@ -110,8 +110,10 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         } + (if (jaSymbols) "。、？！・" else ".,?!'").mapIndexed { i, c -> Key(c.toString(), c.toString(), 1.5f + i * 1.4f, 2, 1.4f, listOf(c.toString()), alts = ALTS[c]?.map { it.toString() } ?: emptyList()) } +
             f("more", if (page == 0) "#+=" else "123", 0f, 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
             // 文字の画面と同じ並び・同じ幅。切り替えても、地球・絵文字・空白の位置は動かない
-            f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3, 1.25f) + f("abc", if (jaLetters) "あいう" else "ABC", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + (if (padSwitch) listOf(f("pad", "電卓型", 3.75f, 3, 1.35f), f("space", "空白", 5.1f, 3, 2.65f)) else listOf(f("space", "空白", 3.75f, 3, 4f))) + f("enter", "↵", 7.75f, 3, 2.25f)
+            f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3, 1.25f) + f("abc", if (jaLetters) "あいう" else "ABC", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, if (jaLetters) 1.25f else 1.1f) + (if (padSwitch) listOf(f("pad", "電卓型", 3.75f, 3, 1.35f), f("space", "空白", 5.1f, 3, 2.65f)) else if (jaLetters) listOf(f("space", "空白", 3.75f, 3, 4f)) else listOf(f("space", "空白", 3.6f, 3, 4.15f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
+    /** 空白の両側の記号。長押しでほかの記号 */
+    private fun side(c: String, alts: List<String>, col: Float) = listOf(Key(c, c, col, 3, 1.1f, listOf(c), alts = alts))
     private fun left(label: String) = listOf(f("slideR", "→", 0f, 0, repeat = true), f("rev", "↺", 0f, 1), f("emoji", "😀", 0f, 2), lang(label, 1f))
     private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("space", "空白", 4f, 1), Key("enter", "↵", 4f, 2, act = "enter", h = 2f))
     /** 数字のキー。s は [中央, 左, 上, 右]。無い向きは中央の字 */
@@ -155,7 +157,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 else -> cased(k.label)
             }
             if (k.act == "shift" && shift > 0) text.color = pal.accent
-            if (k.alts.isNotEmpty() && k.act == null && p == null && layout == Layout.ENGLISH) {  // 長押しで出る字を小さく示す
+            if (k.alts.isNotEmpty() && k.alts[0].length == 1 && k.act == null && p == null && layout == Layout.ENGLISH) {  // 長押しで出る字を小さく示す
                 val c = text.color; text.color = pal.sub; text.textSize = 10.5f * dp; cv.drawText(k.alts[0], r.right - 7 * dp, r.top + 11.5f * dp, text); text.color = c
             }
             val subs = if (layout == Layout.NUMBER && k.act == null && k.label.length == 1 && p == null) k.chars.drop(1).filter { it != k.chars[0] }.joinToString("") else ""

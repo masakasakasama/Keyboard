@@ -53,7 +53,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     undo("howbare ", "howbare "); st.enWords = ""
     for (k in listOf("tomor", "yester", "someth", "togeth", "becau")) { e.text.clear(); c.reset(); type(k); check("途中の語は分けない $k", c.labels.take(3), c.labels.none { ' ' in it && it.startsWith(k.take(2)) && !it.startsWith(k) }) }
     // 空白を入れずに続けて打つ。何語でも分ける。名前・ローマ字・のばした語は分けない
-    for ((k, w) in listOf("howareyou " to "how are you ", "whatareyoudoing " to "what are you doing ", "iwanttogohome " to "I want to go home ", "idontknow " to "I don't know ", "imonmyway " to "I'm on my way ", "wheredoyouwanttoeat " to "where do you want to eat ", "ihavetogotoworktomorrowmorning " to "I have to go to work tomorrow morning ", "seeyoutomorow " to "see you tomorrow ", "howareyou?" to "how are you?")) t("続けて打つ", k, w)
+    for ((k, w) in listOf("howareyou " to "how are you ", "whatareyoudoing " to "what are you doing ", "iwanttogohome " to "I want to go home ", "idontknow " to "I don't know ", "imonmyway " to "I'm on my way ", "wheredoyouwanttoeat " to "where do you want to eat ", "ihavetogotoworktomorrowmorning " to "I have to go to work tomorrow morning ", "seeyoutomorow " to "see you tomorrow ", "howareyou?" to "how are you?", "how'are you " to "how are you ", "see'you later " to "see you later ")) t("続けて打つ", k, w)
     undo("howareyou ", "howareyou "); st.enWords = ""
     for (k in listOf("arigatou", "sumimasen", "otsukaresama", "masakasakasama", "shibuyaeki", "hahahaha", "sooooo", "supabase", "entschuldigung", "krankenhaus", "hometown", "somewhere", "notebook")) t("分けない", "$k ", "$k ")
     // , や ? の前に空白を残さない

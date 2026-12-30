@@ -239,7 +239,7 @@ std::string Engine::Split(const Ctx& c, const std::vector<Touch>& t, const std::
         Ctx h; h.h2 = g.h2; h.h1 = g.h1;
         const float s = g.s + a.d + p.lm * Lm(h, a.w);
         for (int slip = 0; slip < 2; ++slip) {
-          const int e = a.end + slip; if (a.end == m) { if (slip) continue; } else if (slip && (e >= m || !strchr("cvbnm", low[a.end]))) continue;
+          const int e = a.end + slip; if (a.end == m) { if (slip) continue; } else if (slip && (e >= m || !strchr("cvbnm'", low[a.end]))) continue;
           const float v = s + (a.end == m ? 0 : gap(a.end, slip) * (g.n && !slip ? p.more : 1.0f));   // 続けて打つ人は、次も続けて打つ
           bool worse = false; for (int o : at[e]) if (all[o].h1 == a.w && all[o].h2 == g.h1 && all[o].s <= v) { worse = true; break; }
           if (worse) continue;

@@ -204,7 +204,7 @@ class ScreenTest {
         open(plain); val spot = kb.width / 20f
         fun corner() { lay(); val y = kb.height * 7 / 8f; ev(MotionEvent.ACTION_DOWN, spot, y); ev(MotionEvent.ACTION_UP, spot, y); idle() }
         for (ro in listOf(false, true)) { Prefs(s).qwertyJa = ro; open(plain); val ja = if (ro) Layout.ROMAJI else Layout.KANA; assertEquals(ja, kb.layout)
-            if (!ro) kana("あか"); corner(); assertEquals(Layout.ENGLISH, kb.layout); if (!ro) assertEquals("あか", text); tap("sym"); assertEquals("return", kb.enterLabel); corner(); assertEquals("記号からも、左下は言語の切り替え", ja, kb.layout); corner(); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("abc"); assertEquals("記号からは英語に戻る", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); corner(); assertEquals(ja, kb.layout); assertTrue(text, text.lowercase().endsWith("hi")); tap(if (ro) "sym" else "pad"); if (ro) tap("abc") else corner(); assertEquals("数字からは日本語に戻る", ja, kb.layout) }
+            val back = if (ro) null else kb.center("pad"); if (!ro) kana("あか"); corner(); assertEquals(Layout.ENGLISH, kb.layout); if (!ro) assertEquals("あか", text); tap("sym"); assertEquals("return", kb.enterLabel); corner(); assertEquals("記号からも、左下は言語の切り替え", ja, kb.layout); corner(); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("abc"); assertEquals("記号からは英語に戻る", Layout.ENGLISH, kb.layout); tap("h"); tap("i"); corner(); assertEquals(ja, kb.layout); assertTrue(text, text.lowercase().endsWith("hi")); tap(if (ro) "sym" else "pad"); if (!ro) assertEquals("同じ場所で戻る", back, kb.center("abc")); tap("abc"); assertEquals("数字からは日本語に戻る", ja, kb.layout) }
         Prefs(s).qwertyJa = false; open(plain)
         // 電卓：答えを文章に入れる
         fun press(t: String) { lay(); all(root).first { it.tag == t && it.isShown0() }.performClick(); idle() }
@@ -244,8 +244,8 @@ class ScreenTest {
         }
         // 記号の画面に切り替えても、地球・絵文字・空白の位置は動かない。英語にしたら日本語の候補を残さない
         part("記号の画面に切り替えても、地球・絵文字・空白の位") {
-        for (en in listOf(true, false)) { Prefs(s).qwertyJa = true; Prefs(s).english = en; open(plain); val at = listOf("abc", "sym", "emoji", "enter").map { kb.center(it) }; val sp = kb.center("space")
-            tap("sym"); lay(); assertEquals(at, listOf("lang", "abc", "emoji", "enter").map { kb.center(it) }); if (en) assertEquals(sp, kb.center("space")); shot("27_symbol_$en"); tap("abc"); assertEquals(if (en) Layout.ENGLISH else Layout.ROMAJI, kb.layout); tap("sym"); tap("lang"); assertEquals(if (en) Layout.ROMAJI else Layout.ENGLISH, kb.layout) }
+        for (en in listOf(true, false)) { Prefs(s).qwertyJa = true; Prefs(s).english = en; open(plain); val at = listOf("abc", "sym", "enter").map { kb.center(it) }
+            tap("sym"); lay(); assertEquals(at, listOf("lang", "abc", "enter").map { kb.center(it) }); shot("27_symbol_$en"); tap("abc"); assertEquals(if (en) Layout.ENGLISH else Layout.ROMAJI, kb.layout); tap("sym"); tap("lang"); assertEquals(if (en) Layout.ROMAJI else Layout.ENGLISH, kb.layout) }
         Prefs(s).qwertyJa = false; Prefs(s).english = false; open(plain); kana("かき"); tap("enter"); assertTrue(texts().toString(), "ました" in texts()); tap("abc"); assertEquals(Layout.ENGLISH, kb.layout); assertTrue(texts().toString(), "ました" !in texts()); assertEquals("space", kb.spaceLabel); assertEquals("return", kb.enterLabel); tap("abc")
         }
         // 英語の候補を選んだ後、123 から ? を打っても空白を残さない
@@ -274,6 +274,14 @@ class ScreenTest {
             open(InputType.TYPE_CLASS_PHONE); assertEquals(Layout.NUMBER, kb.layout); tap("0"); tap("9"); assertEquals("09", text); shot("29_phone"); open(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD); assertEquals(Layout.NUMBER, kb.layout); tap("1"); assertEquals("1", text)
             open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); for (k in listOf("a", "@", "b", ".", "c")) tap(k); assertEquals("a@b.c", text); shot("29_email")
             open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); tap("a"); tap("."); tap("b"); tap("/"); assertEquals("a.b/", text.lowercase()); shot("29_url")
+            // 英語の空白の両側に ' と ?。絵文字は上の行
+            open(plain); tap("abc"); tap("i"); tap("'"); tap("m"); tap("space"); assertEquals("I'm ", text); for (c in "ok") tap(c.toString()); tap("?"); assertEquals("I'm OK?", text); assertEquals(Layout.ENGLISH, kb.layout); shot("30_english"); press("emojiTop"); assertEquals(View.VISIBLE, all(root).first { it is EmojiPanel }.visibility); (all(root).first { it is EmojiPanel } as EmojiPanel).close(); tap("abc"); assertFalse(all(root).first { it.tag == "emojiTop" }.isShown0())
+            // シークレットを切り替えたら、開いている貼り付けの一覧の表示も変わる
+            lay(); val h1 = root.measuredHeight; press("clip")
+            fun note() = texts().any { it.startsWith("シークレット中") }
+            assertFalse(note()); shot("30_clips"); assertEquals("高さは変えない", h1, root.measuredHeight); press("quiet"); assertTrue(note()); press("quiet"); assertFalse(note()); press("clip")
+            // 覚えないよう頼まれた欄でも、押し間違いの補正は使う
+            s.info.imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING; open(plain); assertFalse(kb.secret); assertTrue(kb.quiet); s.info.imeOptions = 0
             open(plain); tap("abc"); tap("a"); slide(30f, 60); assertEquals("速く打つと空白", "a ", text.lowercase()); Prefs(s).english = false
         }
         // コピーの履歴：文字、画像、見せない印つき、画像を受け取れない欄

@@ -42,6 +42,6 @@
 - 意味を調べる：`Dict.kt` が `assets/dict.tsv.xz`（`tools/build_dict.py` で作る）を引く。開いている間は `KbdService.getCurrentInputConnection` が `InnerField` の接続を返すので、打った文字はアプリに入らない。
 - 単語の登録：設定の「単語の登録」。`Prefs.words` に置き、`words` コマンドで Mozc の利用者辞書に渡す。英字のよみは英語の候補に出す。
 - 何も書いていない欄では予測を出さない。絵文字の量は4段階（`Prefs.emojiLevel`）。
-- 記号の画面の下の段は、文字の画面と同じ並び・同じ幅（地球・ABC・絵文字・空白・改行）。位置を変えないこと。
+- 画面を切り替えるキーは、押したのと同じ場所で戻る（123 ↔ あいう／ABC）。左下はどの画面でも言語の切り替え。英語の空白の両側は ' と ?、絵文字は上のアイコンの行。
 - 自動入力（Samsung Pass・Google など）の候補は `Autofill.kt` が受け取り、候補の行に出す。`method.xml` の `supportsInlineSuggestions` を消すと、キーボードの上に何も出なくなる。
 - 空白なしで続けて打った英語は `Engine::Split` が何語でも分ける。数字の欄はテンキー、メールと URL の欄は下の段に「@」「/」「.」を出す（`KeyboardView.extra`）。横向きはキーを低くする（`keyHeight`）。

@@ -95,13 +95,14 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val h = resources.displayMetrics.density
         val b = CandidateBar(this, { k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else comp.pick(it) }, { k.saveTouches(); k.discardFlicks(); en.discardFeedback(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
-                prefs.quiet = !prefs.quiet; applyQuiet(); render()
+                prefs.quiet = !prefs.quiet; applyQuiet(); render(); panel?.fill()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
             }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b; b.chips = chips
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }; panel = cp
+        cp.shown = { bar?.folded = it }; b.emoji = ::openEmoji
         val ca = CalcPanel(this, prefs, ::insert) { bar?.visibility = if (it) View.GONE else View.VISIBLE }; calc = ca
         look?.close()
         val lp = LookPanel(this, prefs, object : LookPanel.Host {
@@ -115,7 +116,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             override fun moved(old: Int, now: Int, from: Int, to: Int) = selected(old, old, now, now, from, to)
         }); look = lp
         b.calc = { comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = { openLook(false) }; b.translate = { openLook(true) }
-        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (KeyboardView.keyHeight(this@KbdService, prefs) * 4 * h + 8 * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
+        val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, (KeyboardView.keyHeight(this@KbdService, prefs) * 4 * h + 8 * h + if (v === ep || v === ca) (CandidateBar.TOOLS * h).toInt() + (CandidateBar.WORDS * h).toInt() else if (v === cp) (CandidateBar.WORDS * h).toInt() else 0).toInt())) }
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
@@ -243,7 +244,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun applyQuiet() {
         val q = fieldQuiet || prefs.quiet
         if (q != noLearn) { en.discardFeedback(); noLearn = q; Mozc.eval("private", if (q) "1" else "0") }
-        en.learn = !q; kb?.secret = fieldQuiet; kb?.quiet = q
+        en.learn = !q; kb?.secret = secret; kb?.quiet = q
     }
 
     /** 2分以内にコピーしたもの */
@@ -265,6 +266,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emojiLevel = prefs.emojiLevel; en.emojiLevel = prefs.emojiLevel; comp.emoji = if (prefs.emojiLevel > 0 && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys
+        bar?.showEmoji = k.layout == Layout.ENGLISH
         bar?.correctionNotice = if (!secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.undoable = if (secret) null else if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
