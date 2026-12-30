@@ -27,6 +27,10 @@ fun main(a: Array<String>) {
     check("次の語", c.cands.take(5), c.cands.isNotEmpty()); val n = c.cands[0]; c.pick(0); check("次の語を選ぶ", e.text, e.text.toString() == "今日はいい天気$n")
     if (a.size > 4 && File(a[4]).exists()) {
         Mozc.eval("fixdata", a[4]); check("並べ替えの表", "", Mozc.eval("worddata", File(a[4]).parent + "/word.wlm").let { it != null && !it.toString().contains("error") })
+        check("漢字どうしの相性の表", "", Mozc.eval("stemdata", File(a[4]).parent + "/stem.wlm").let { it != null && !it.toString().contains("error") })
+        // 「て」「が」を飛ばした言葉どうしの相性で選ぶ
+        for ((b, y, w) in listOf(Triple("", "あつくてのめない", "熱くて飲めない"), Triple("", "あつくてねむれない", "暑くて眠れない"), Triple("コーヒー買ったけど", "あつくてのめない", "熱くて飲めない"), Triple("", "おちゃがあついからさまして", "お茶が熱いから冷まして"), Triple("", "きょうはあついからみずをのもう", "今日は暑いから水を飲もう"), Triple("", "このほんはあつくてもちにくい", "この本は厚くて持ちにくい"), Triple("", "になっている", "になっている"), Triple("", "となっている", "となっている"))) { clear(); e.text.append(b); type(y); c.convert(); check("離れた言葉 $y", e.comp, e.comp == w); c.reset(); e.comp = "" }
+        clear(); type("あつくてのめない"); check("別の漢字も候補に残る", c.cands.take(4), c.cands[0] == "熱くて飲めない" && "暑くて飲めない" in c.cands.take(4)); Mozc.eval("clear")
         // 前後の言葉で同音語を選ぶ
         for ((b, y, w) in listOf(Triple("これが要件に書かれてるドイツの", "おれにあうきゅうじんある", "俺に合う求人ある"), Triple("", "じぶんにあうきゅうじん", "自分に合う求人"), Triple("", "ともだちにあう", "友達に会う"), Triple("", "はしをわたる", "橋を渡る"), Triple("", "はしでたべる", "箸で食べる"))) { clear(); e.text.append(b); type(y); check("同音語 $y", c.cands.take(4), c.cands[0] == w) }
         clear(); type("どこであう？"); check("？を付けても別の漢字が出る", c.cands.take(4), c.cands[0] == "どこで会う？" && "どこで合う？" in c.cands.take(4)); c.pick(c.cands.indexOf("どこで合う？")); check("選ぶと全角のまま", e.text, e.text.toString() == "どこで合う？"); Mozc.eval("clear")

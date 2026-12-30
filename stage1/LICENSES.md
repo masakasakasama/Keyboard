@@ -10,7 +10,7 @@
 | 同（全文データの書き出しにある、地名かどうかと元のつづり） | 地名の辞書と、英語の単語データに足した外国の名前 | CC BY-SA 4.0 |
 | unicode-emoji-json 0.9.0 | 絵文字の一覧（`assets/emoji.tsv`） | MIT（元は Unicode のデータ） |
 | Wikimedia 閲覧数（2026年の36時間分） | 上の言葉の選び方と出やすさ | CC0 |
-| 同 N-gram（頻度100以上） | 言葉どうしの結びつきの一覧（`phrases/colloc.txt.xz`）と、つながりの表（`assets/word.kp`） | 同上（同じ配布元・同じ利用条件） |
+| 同 N-gram（頻度100以上） | 言葉どうしの結びつきの一覧（`phrases/colloc.txt.xz`）と、つながりの表（`assets/word.kp`）、漢字どうしの相性の表（`assets/stem.kp`） | 同上（同じ配布元・同じ利用条件） |
 | UD Japanese-GSD | 変換の比較用の問題を作るためだけに使用（アプリには入れない） | CC BY-SA 4.0（同梱の LICENSE.txt で確認） |
 | UniDic（unidic-lite） | 読みの作成・表記ゆれの判定 | BSD / LGPL / GPL から選択 |
 | Zinna-IME 3ae2cb2 | 比較用の修正（mozc/left-context-from-zinna.patch） | LICENSE は Unlicense または MIT-0、README/NOTICE は Apache 2.0 と記載が食い違う |

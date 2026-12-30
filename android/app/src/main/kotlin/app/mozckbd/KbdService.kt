@@ -64,8 +64,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             val f = Engine.data(this)
             Mozc.init(f, File(filesDir, "mozc"))
             val word = runCatching { File(filesDir, "rank.at").delete(); filesDir.listFiles { x -> x.name.startsWith("rank-") }?.forEach { it.delete() }; Engine.unpack(this, "word", "word.kp").path }.getOrNull()   // rank は前の版の表
+            val stem = runCatching { Engine.unpack(this, "stem", "stem.kp").path }.getOrNull()
             EmojiWords.init(this)
-            main.post { word?.let { Mozc.eval("worddata", it) }; giveWords(); wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
+            main.post { word?.let { Mozc.eval("worddata", it) }; stem?.let { Mozc.eval("stemdata", it) }; giveWords(); wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
     }
 

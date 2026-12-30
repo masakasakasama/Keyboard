@@ -424,14 +424,13 @@ std::string Bridge::Eval(const std::string& line) {
   if (f[0] == "fixdata") {  // かなの打ち間違いを直すための表を読む
     return m.fix->LoadTable(arg) ? "{}" : "{\"error\":\"load\"}";
   }
-  if (f[0] == "worddata") {  // 言葉のつながりの表。写さずに直接参照する
-    const int fd = open(arg.c_str(), O_RDONLY); struct stat st;
-    if (fd < 0 || fstat(fd, &st) || st.st_size < 16) { if (fd >= 0) close(fd); return "{\"error\":\"load\"}"; }
-    void* p = mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0); close(fd);
-    const bool ok = p != MAP_FAILED && mozc::wlm::g.table.Attach(static_cast<const char*>(p), st.st_size); mozc::wlm::Reset(); mozc::wlm::g.SetContext(m.context);
+  if (f[0] == "worddata" || f[0] == "stemdata") {  // 隣の言葉とのつながりの表、離れた漢字どうしの相性の表。写さずに直接参照する
+    const int fd = open(arg.c_str(), O_RDONLY); struct stat st; if (fd < 0) return "{\"error\":\"load\"}";
+    void* p = fstat(fd, &st) ? MAP_FAILED : mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0); close(fd);
+    auto& t = f[0] == "worddata" ? mozc::wlm::g.table : mozc::wlm::g.stem;
+    const bool ok = p != MAP_FAILED && t.Attach(static_cast<const char*>(p), st.st_size); mozc::wlm::Reset(); mozc::wlm::g.SetContext(m.context);
     return ok ? "{}" : "{\"error\":\"load\"}";
   }
-  if (f[0] == "wordset") { sscanf(arg.c_str(), "%f %f %f %f %f %f", &mozc::wlm::g.weight, &mozc::wlm::g.unseen, &mozc::wlm::g.top, &mozc::wlm::g.low, &mozc::wlm::g.less, &mozc::wlm::g.mean); return "{}"; }
   if (f[0] == "level") {  // 予測変換の強さ
     m.Level(atoi(arg.c_str()));
     return "{}";

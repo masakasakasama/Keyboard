@@ -4,9 +4,10 @@ import json, os, subprocess, sys, tempfile
 exe, data, kana, rank, part = sys.argv[1:6]
 Q = [l.rstrip('\n').split('\t') for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'casual.tsv'), encoding='utf8')]
 Q = {'dev': Q[::2], 'test': Q[1::2], 'all': Q}[part]
-o = [f'fixdata\t{kana}', f'worddata\t{rank}', 'level\t10']
+o = [f'fixdata\t{kana}', f'worddata\t{rank}', 'level\t10'] + ([f'stemdata\t{os.environ["STEM"]}'] if 'STEM' in os.environ else [])
 for y, _ in Q: o += ['new', 'fix\t1', 'context\t', 'type\t' + y, 'cancel', 'new', 'type\t' + y, 'space', 'cancel']
-with tempfile.TemporaryDirectory() as t: r = subprocess.run([exe, '--data=' + data, '--profile=' + t], input='\n'.join(o) + '\n', capture_output=True, text=True).stdout.split('\n')[3:]
+h = o.index('new')
+with tempfile.TemporaryDirectory() as t: r = subprocess.run([exe, '--data=' + data, '--profile=' + t], input='\n'.join(o) + '\n', capture_output=True, text=True).stdout.split('\n')[h:]
 a = b = c = 0
 for i, (y, w) in enumerate(Q):
     q = json.loads(r[i * 9 + 3]).get('cands', []); s = ''.join(x[1] for x in json.loads(r[i * 9 + 7]).get('preedit', [])); w = w.split('|')

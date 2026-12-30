@@ -22,10 +22,69 @@ index c81aacc..258232f 100644
      ],
  )
 diff --git a/src/converter/immutable_converter.cc b/src/converter/immutable_converter.cc
-index a195b04..d8f8d60 100644
+index a195b04..9a5580a 100644
 --- a/src/converter/immutable_converter.cc
 +++ b/src/converter/immutable_converter.cc
-@@ -780,6 +780,10 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+@@ -758,11 +758,58 @@ namespace {
+ // calculated based on kVeryBigCost.
+ constexpr int kVeryBigCost = (INT_MAX >> 2);
+ 
++// 「て」「が」のように芯（漢字の部分）を持たない言葉は、前の芯が違うもの（熱く・暑く）ごとに
++// いちばん安い道を残す。1つに絞ると、後ろの「飲めない」を見て選び直せなくなる
++constexpr int kWayLimit = 2000;   // 残す道の費用の差の上限
++class Ways {
++ public:
++  void Clear() { n_ = 0; }
++  void Add(int cost, Node* prev) {
++    const uint64_t out = prev->mark.out;
++    int i = 0;
++    while (i < n_ && w_[i].out != out) ++i;
++    if (i == n_) {
++      if (n_ < kMax) {
++        ++n_;
++      } else {
++        i = 0;
++        for (int k = 1; k < n_; ++k) if (w_[k].cost > w_[i].cost) i = k;
++        if (w_[i].cost <= cost) return;
++      }
++    } else if (w_[i].cost <= cost) {
++      return;
++    }
++    w_[i] = {out, cost, prev};
++  }
++  // node には best が入っている。残りを写しとして足す
++  void Split(Node* node, Lattice* lattice) {
++    if (n_ < 2) return;
++    std::sort(w_, w_ + n_, [](const W& a, const W& b) { return a.cost < b.cost; });
++    const int limit = w_[0].cost + kWayLimit; int kept = 0;
++    for (int i = 0; i < n_ && kept < 3 && w_[i].cost <= limit; ++i) {
++      if (w_[i].out == node->mark.out) continue;
++      Node* copy = lattice->Split(*node);
++      copy->mark.kept[0] = copy->mark.kept[1] = copy->mark.kept[2] = 0;
++      copy->mark.copy = true;
++      copy->prev = w_[i].prev;
++      copy->cost = w_[i].cost + node->wcost + wlm::g.keep;
++      wlm::SetPrev(&copy->mark, copy->value, &copy->prev->mark);
++      node->mark.kept[kept++] = w_[i].out;
++    }
++  }
++
++ private:
++  static constexpr int kMax = 6;
++  struct W { uint64_t out; int cost; Node* prev; };
++  W w_[kMax]; int n_ = 0;
++};
++
+ // Runs viterbi algorithm at position |pos|.
+ // |right_boundary| is the boundary of the current segment.
+ template <typename TConnector>
+ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+                             Lattice* lattice) {
++  const int most = wlm::g.on() ? wlm::g.most() : -1;
+   for (Node* rnode : lattice->begin_nodes(pos)) {
+     if (rnode->end_pos > right_boundary) {
+       // Invalid rnode.
+@@ -780,6 +827,10 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
          rnode->prev = rnode->constrained_prev;
          rnode->cost = rnode->prev->cost + rnode->wcost +
                        conn.GetTransitionCost(rnode->prev->rid, rnode->lid);
@@ -36,26 +95,39 @@ index a195b04..d8f8d60 100644
        }
        continue;
      }
-@@ -793,7 +797,9 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+@@ -787,13 +838,21 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+     // Find a valid node which connects to the rnode with minimum cost.
+     int best_cost = kVeryBigCost;
+     Node* best_node = nullptr;
++    const bool split = wlm::g.on() && rnode->mark.pass && rnode->node_type == Node::NOR_NODE;
++    Ways ways;
+     for (Node* lnode : lattice->end_nodes(pos)) {
+       if (lnode->prev == nullptr) {
+         // Invalid lnode.
          continue;
        }
  
 -      int cost = lnode->cost + conn.GetTransitionCost(lnode->rid, rnode->lid);
 +      const int trans = conn.GetTransitionCost(lnode->rid, rnode->lid);
 +      int cost = lnode->cost + trans;
-+      if (wlm::g.on()) cost += wlm::Cost(lnode->mark, rnode->mark, trans);
++      if (most >= 0) {
++        if (best_node && lnode->cost + static_cast<int>(trans * (1 - wlm::g.less)) - most > best_cost + (split ? kWayLimit : 0)) continue;
++        cost += wlm::Cost(lnode->mark, rnode->mark, trans);
++      }
++      if (split) ways.Add(cost, lnode);
        if (cost < best_cost) {
          best_cost = cost;
          best_node = lnode;
-@@ -802,6 +808,7 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
+@@ -802,6 +861,8 @@ inline void ViterbiInternal(TConnector& conn, size_t pos, size_t right_boundary,
  
      rnode->prev = best_node;
      rnode->cost = best_cost + rnode->wcost;
 +    if (wlm::g.on() && best_node) wlm::SetPrev(&rnode->mark, rnode->value, &best_node->mark);
++    if (split && best_node) ways.Split(rnode, lattice);
    }
  }
  
-@@ -830,6 +837,10 @@ bool ImmutableConverter::Viterbi(const ConversionOptions& options,
+@@ -830,6 +891,10 @@ bool ImmutableConverter::Viterbi(const ConversionOptions& options,
        rnode->cost = bos_node->cost +
                      connector_.GetTransitionCost(bos_node->rid, rnode->lid) +
                      rnode->wcost;
@@ -66,7 +138,7 @@ index a195b04..d8f8d60 100644
      }
    }
  
-@@ -982,10 +993,50 @@ BestMap::iterator LowerBound(BestMap& best_map,
+@@ -982,10 +1047,53 @@ BestMap::iterator LowerBound(BestMap& best_map,
           const std::pair<int, CostAndNode>& r) { return l.first < r.first; });
  }
  
@@ -75,7 +147,7 @@ index a195b04..d8f8d60 100644
 +constexpr size_t kLmBeamSize = 32;
 +template <typename TConnector>
 +void LmViterbi(TConnector& connector, size_t pos, int calc_end_pos, Lattice* lattice) {
-+  struct Right { uint64_t head; Node* node; uint16_t lid; };
++  struct Right { uint64_t head, in; Node* node; uint16_t lid; };
 +  static thread_local std::vector<Node*> left;
 +  static thread_local std::vector<Right> right;
 +  left.clear(); right.clear();
@@ -84,21 +156,23 @@ index a195b04..d8f8d60 100644
 +  std::sort(left.begin(), left.end(), [](const Node* a, const Node* b) { return a->cost < b->cost; });
 +  size_t n = 0;   // 同じ品詞・同じ言葉で終わるものは、いちばん安いものだけでよい
 +  for (size_t i = 0; i < left.size() && n < kLmBeamSize && left[i]->cost <= left[0]->cost + kLmBeamCost; ++i) {
-+    bool same = false; for (size_t k = 0; k < n && !same; ++k) same = left[k]->rid == left[i]->rid && left[k]->mark.h == left[i]->mark.h && left[k]->mark.h2 == left[i]->mark.h2;
++    bool same = false; for (size_t k = 0; k < n && !same; ++k) same = left[k]->rid == left[i]->rid && left[k]->mark.h == left[i]->mark.h && left[k]->mark.h2 == left[i]->mark.h2 && left[k]->mark.out == left[i]->mark.out;
 +    if (!same) left[n++] = left[i];
 +  }
-+  for (Node* node : lattice->begin_nodes(pos)) if (node->end_pos <= calc_end_pos) right.push_back({node->mark.head, node, node->lid});
-+  std::sort(right.begin(), right.end(), [](const Right& a, const Right& b) { return a.lid != b.lid ? a.lid < b.lid : a.head < b.head; });
-+  const int most = 500 * wlm::g.weight * wlm::g.top + wlm::g.less * wlm::g.mean + 1;   // つながりで安くなる額の上限
++  for (Node* node : lattice->begin_nodes(pos)) if (node->end_pos <= calc_end_pos) right.push_back({node->mark.head, node->mark.in, node, node->lid});
++  std::sort(right.begin(), right.end(), [](const Right& a, const Right& b) { return a.lid != b.lid ? a.lid < b.lid : a.head != b.head ? a.head < b.head : a.in < b.in; });
++  Ways ways;
++  const int most = wlm::g.most();
 +  int best = INT_MAX; Node* prev = nullptr;
 +  for (size_t r = 0; r < right.size(); ++r) {
-+    if (r == 0 || right[r].lid != right[r - 1].lid || right[r].head != right[r - 1].head) {
-+      connector.ResetCacheIfNecessary(right[r].lid); best = INT_MAX; prev = nullptr;
++    if (r == 0 || right[r].lid != right[r - 1].lid || right[r].head != right[r - 1].head || right[r].in != right[r - 1].in) {
++      connector.ResetCacheIfNecessary(right[r].lid); best = INT_MAX; prev = nullptr; ways.Clear();
 +      for (size_t i = 0; i < n; ++i) {
-+        if (prev && left[i]->cost - most > best) break;
++        if (prev && left[i]->cost - most > best + (right[r].in ? 0 : 3000)) break;
 +        const int trans = connector.GetTransitionCost(left[i]->rid, right[r].lid);
-+        if (prev && left[i]->cost + static_cast<int>(trans * (1 - wlm::g.less)) - most > best) continue;
++        if (prev && left[i]->cost + static_cast<int>(trans * (1 - wlm::g.less)) - most > best + (right[r].in ? 0 : 3000)) continue;
 +        const int cost = left[i]->cost + trans + wlm::Cost(left[i]->mark, right[r].node->mark, trans);
++        if (!right[r].in) ways.Add(cost, left[i]);
 +        if (cost < best) { best = cost; prev = left[i]; }
 +      }
 +    }
@@ -106,6 +180,7 @@ index a195b04..d8f8d60 100644
 +    node->cost = best + node->wcost;
 +    node->prev = prev;
 +    wlm::SetPrev(&node->mark, node->value, &prev->mark);
++    if (node->mark.pass && node->node_type == Node::NOR_NODE) ways.Split(node, lattice);
 +  }
 +}
 +
@@ -117,7 +192,7 @@ index a195b04..d8f8d60 100644
    lbest->clear();
    const CostAndNode kInvalidValue(INT_MAX, nullptr);
  
-@@ -1642,7 +1693,7 @@ void ImmutableConverter::InsertCandidatesForConversion(
+@@ -1642,7 +1750,7 @@ void ImmutableConverter::InsertCandidatesForConversion(
  void ImmutableConverter::InsertCandidatesForRealtimeWithCandidateChecker(
      const ConversionOptions& options, const Lattice& lattice,
      absl::Span<const uint16_t> group, Segments* segments) const {
@@ -126,22 +201,37 @@ index a195b04..d8f8d60 100644
    Segment* target_segment = segments->mutable_conversion_segment(0);
    absl::flat_hash_set<std::string> added;
    Segments tmp_segments = *segments;
-@@ -1745,6 +1796,14 @@ std::vector<uint16_t> ImmutableConverter::MakeGroup(
+@@ -1745,6 +1853,29 @@ std::vector<uint16_t> ImmutableConverter::MakeGroup(
    return group;
  }
  
 +namespace {
++// ひらがなで書いた言葉（ない・いただく）にも、同じ言葉の漢字（無い・頂く）と同じ芯を持たせる。
++// 漢字だけが相性の分だけ安くなり、ふだんひらがなで書く言葉まで漢字になるのを防ぐ
++void ShareStem(absl::Span<Node* const> nodes) {
++  for (Node* kana : nodes) {
++    if (kana->key.size() < 6 || kana->node_type != Node::NOR_NODE) continue;
++    const bool kata = kana->value.size() == kana->key.size() && wlm::Kind(kana->value, 0) == 2 && wlm::FirstStem(kana->value).size() == kana->value.size();   // クルマ
++    if (!kata && (!kana->mark.pass || kana->value != kana->key)) continue;
++    const Node* best = nullptr;
++    for (const Node* node : nodes) {
++      if (node->end_pos == kana->end_pos && node->lid == kana->lid && node->rid == kana->rid && node->mark.in && !node->mark.pass && wlm::Kind(node->value, node->value.starts_with("お") || node->value.starts_with("ご") ? 3 : 0) == 1 &&
++          (best == nullptr || node->wcost < best->wcost)) best = node;
++    }
++    if (best != nullptr && (!kata || best->wcost <= kana->wcost)) { kana->mark.in = best->mark.in; kana->mark.out = best->mark.out; kana->mark.pass = false; }
++  }
++}
 +// カーソルの前の文章の末尾を、前の単語として使う
 +void SetContextMark(Node* node) {
 +  const auto& g = wlm::g;
-+  node->mark = wlm::Mark(); node->mark.h = g.h1; node->mark.b1 = g.b1; node->mark.h2 = g.h2; node->mark.b2 = g.b2;
++  node->mark = wlm::Mark(); node->mark.h = g.h1; node->mark.b1 = g.b1; node->mark.h2 = g.h2; node->mark.b2 = g.b2; node->mark.out = g.ctx;
 +}
 +}  // namespace
 +
  bool ImmutableConverter::Convert(const ConversionOptions& options,
                                   Segments* segments, Lattice* lattice) const {
    const bool is_prediction = (options.request_type == RequestType::PREDICTION ||
-@@ -1755,6 +1814,16 @@ bool ImmutableConverter::Convert(const ConversionOptions& options,
+@@ -1755,6 +1886,17 @@ bool ImmutableConverter::Convert(const ConversionOptions& options,
      return false;
    }
  
@@ -151,6 +241,7 @@ index a195b04..d8f8d60 100644
 +        wlm::SetWord(&node->mark, node->value);
 +        if (node->node_type == Node::HIS_NODE) SetContextMark(node);
 +      }
++      if (wlm::g.stem.ready()) ShareStem(lattice->begin_nodes(pos));
 +    }
 +    SetContextMark(lattice->bos_node());
 +  }
@@ -158,13 +249,38 @@ index a195b04..d8f8d60 100644
    if (is_prediction) {
      if (!PredictionViterbi(options, *segments, lattice)) {
        LOG(WARNING) << "prediction_viterbi failed";
+diff --git a/src/converter/lattice.h b/src/converter/lattice.h
+index b615cdf..4a583bf 100644
+--- a/src/converter/lattice.h
++++ b/src/converter/lattice.h
+@@ -103,6 +103,14 @@ class Lattice {
+   // inset multiple nodes to the position `pos`.
+   void Insert(size_t pos, absl::Span<Node* const> nodes);
+ 
++  // すでに置いた node の写しを作る。右の語からだけ見える（begin_nodes には出ない）
++  Node* Split(const Node& node) {
++    Node* copy = NewNode();
++    *copy = node;
++    end_nodes_[node.end_pos].push_back(copy);
++    return copy;
++  }
++
+   // return true if this instance has a valid lattice.
+   bool has_lattice() const { return !begin_nodes_.empty(); }
+ 
 diff --git a/src/converter/nbest_generator.cc b/src/converter/nbest_generator.cc
-index b6e8cd0..4d58eb1 100644
+index b6e8cd0..d3cc6f3 100644
 --- a/src/converter/nbest_generator.cc
 +++ b/src/converter/nbest_generator.cc
-@@ -751,7 +751,8 @@ int NBestGenerator<TConnector>::GetTransitionCost(const Node& lnode,
+@@ -750,8 +750,14 @@ int NBestGenerator<TConnector>::GetTransitionCost(const Node& lnode,
+   if (rnode.constrained_prev != nullptr && &lnode != rnode.constrained_prev) {
      return kInvalidPenaltyCost;
    }
++  // 芯を渡すだけの言葉は、その芯を持つ前の言葉とだけつなぐ
++  if (rnode.mark.pass && lnode.mark.out != rnode.mark.out && wlm::g.on() &&
++      (rnode.mark.copy || std::find(std::begin(rnode.mark.kept), std::end(rnode.mark.kept), lnode.mark.out) != std::end(rnode.mark.kept))) {
++    return kInvalidPenaltyCost;
++  }
    connector_.ResetCacheIfNecessary(rnode.lid);
 -  return connector_.GetTransitionCost(lnode.rid, rnode.lid);
 +  const int cost = connector_.GetTransitionCost(lnode.rid, rnode.lid);
@@ -490,7 +606,7 @@ index 13a2ed7..0fb3550 100644
          "//request:conversion_request",
          "//storage:existence_filter",
 diff --git a/src/rewriter/collocation_rewriter.cc b/src/rewriter/collocation_rewriter.cc
-index 0f7c283..eb56f64 100644
+index 0f7c283..ff85826 100644
 --- a/src/rewriter/collocation_rewriter.cc
 +++ b/src/rewriter/collocation_rewriter.cc
 @@ -53,6 +53,7 @@
@@ -501,7 +617,7 @@ index 0f7c283..eb56f64 100644
  #include "dictionary/pos_matcher.h"
  #include "request/conversion_request.h"
  #include "rewriter/collocation_util.h"
-@@ -191,6 +192,47 @@ void ResolveCompoundSegment(const absl::string_view top_value,
+@@ -191,6 +192,57 @@ void ResolveCompoundSegment(const absl::string_view top_value,
    }
  }
  
@@ -546,10 +662,20 @@ index 0f7c283..eb56f64 100644
 +  return wlm::Cost(b, n, mean) > wlm::Cost(a, n, mean) + kMaxLinkLoss;
 +}
 +
++// 今の1番目どうしが、実例でじゅうぶん結びついているか（いい|天気）。それなら一覧で「良い天気」に変えない
++constexpr int kTiedTop = 1200;
++bool TiedTop(const Segment& seg, const Segment& next_seg) {
++  if (!wlm::g.on() || !wlm::g.stem.ready()) return false;
++  wlm::Mark a, n;
++  wlm::SetWord(&a, seg.candidate(0).value);
++  wlm::SetWord(&n, next_seg.candidate(0).value);
++  return wlm::Cost(a, n, static_cast<int>(wlm::g.mean)) < -kTiedTop;
++}
++
  // Generates strings for looking up collocation target for |cand|.
  // Returns true if |cand| is valid for collocation look up.
  // strings in |output| will be normalized for look up method.
-@@ -231,6 +273,20 @@ bool GenerateLookupTokens(const converter::Candidate& cand,
+@@ -231,6 +283,20 @@ bool GenerateLookupTokens(const converter::Candidate& cand,
      }
    }
  
@@ -570,7 +696,7 @@ index 0f7c283..eb56f64 100644
    // we don't rewrite NUMBER to others and vice versa
    if (ContainsNumber(value) != ContainsNumber(top_value)) {
      return false;
-@@ -461,6 +517,10 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+@@ -461,6 +527,10 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
    }
  
    std::vector<bool> segs_changed(segments->segments_size(), false);
@@ -581,7 +707,7 @@ index 0f7c283..eb56f64 100644
    bool changed = false;
  
    for (size_t i = segments->history_segments_size();
-@@ -472,7 +532,7 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+@@ -472,7 +542,7 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
      }
  
      if (i + 1 < segments->segments_size() &&
@@ -590,7 +716,7 @@ index 0f7c283..eb56f64 100644
                                  segments->mutable_segment(i))) {
        changed = true;
        rewrote_next = true;
-@@ -481,7 +541,7 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+@@ -481,7 +551,7 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
      }
  
      if (!segs_changed[i] && !rewrote_next && i > 0 &&
@@ -599,7 +725,7 @@ index 0f7c283..eb56f64 100644
                                 segments->mutable_segment(i))) {
        changed = true;
        segs_changed[i - 1] = true;
-@@ -501,14 +561,14 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
+@@ -501,14 +571,14 @@ bool CollocationRewriter::RewriteCollocation(Segments* segments) const {
          (cand.content_value != cand.value ||
           cand.value != "・")) {  // "・" workaround
        if (!segs_changed[i - 2] && !segs_changed[i] &&
@@ -616,7 +742,7 @@ index 0f7c283..eb56f64 100644
          changed = true;
          segs_changed[i] = true;
          segs_changed[i - 2] = true;
-@@ -560,7 +620,8 @@ bool CollocationRewriter::IsName(const converter::Candidate& cand) const {
+@@ -560,7 +630,8 @@ bool CollocationRewriter::IsName(const converter::Candidate& cand) const {
  }
  
  bool CollocationRewriter::RewriteFromPrevSegment(
@@ -626,7 +752,7 @@ index 0f7c283..eb56f64 100644
    std::string prev;
    CollocationUtil::GetNormalizedScript(prev_cand.value, true, &prev);
  
-@@ -578,6 +639,9 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+@@ -578,6 +649,9 @@ bool CollocationRewriter::RewriteFromPrevSegment(
      if (suppression_filter_.Exists(seg->candidate(i))) {
        continue;
      }
@@ -636,7 +762,7 @@ index 0f7c283..eb56f64 100644
      curs.clear();
      if (!GenerateLookupTokens(seg->candidate(i), seg->candidate(0), RIGHT,
                                &curs)) {
-@@ -585,6 +649,10 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+@@ -585,6 +659,10 @@ bool CollocationRewriter::RewriteFromPrevSegment(
      }
  
      for (absl::string_view cur : curs) {
@@ -647,7 +773,7 @@ index 0f7c283..eb56f64 100644
        if (collocation_filter_.Exists(prev, cur)) {
          if (i != 0) {
            MOZC_VLOG(3) << prev << cur << " " << seg->candidate(0).value << "->"
-@@ -601,6 +669,7 @@ bool CollocationRewriter::RewriteFromPrevSegment(
+@@ -601,10 +679,13 @@ bool CollocationRewriter::RewriteFromPrevSegment(
  }
  
  bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
@@ -655,7 +781,13 @@ index 0f7c283..eb56f64 100644
                                                    Segment* seg) const {
    const size_t i_max = std::min(seg->candidates_size(), kCandidateSize);
    const size_t j_max = std::min(next_seg->candidates_size(), kCandidateSize);
-@@ -617,6 +686,10 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
+ 
++  const bool tied = TiedTop(*seg, *next_seg);
++
+   // Cache the results for the next segment
+   std::vector<int> next_seg_ok(j_max);  // Avoiding std::vector<bool>
+   std::vector<std::vector<std::string>> nexts(j_max);
+@@ -617,6 +698,10 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
      if (suppression_filter_.Exists(next_seg->candidate(j))) {
        continue;
      }
@@ -666,7 +798,17 @@ index 0f7c283..eb56f64 100644
      if (!GenerateLookupTokens(next_seg->candidate(j), next_seg->candidate(0),
                                RIGHT, &nexts[j])) {
        continue;
-@@ -654,6 +727,18 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
+@@ -631,6 +716,9 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
+     if (seg->candidate(i).cost > seg->candidate(0).cost + kMaxCostDiff) {
+       continue;
+     }
++    if (tied && i != 0) {
++      break;
++    }
+     if (IsName(seg->candidate(i))) {
+       continue;
+     }
+@@ -654,6 +742,18 @@ bool CollocationRewriter::RewriteUsingNextSegment(Segment* next_seg,
          }
  
          for (absl::string_view next : nexts[j]) {

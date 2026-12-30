@@ -41,6 +41,10 @@ int main(int argc, char** argv) {
     } pclose(f); });
   vector<E> b2, b3; for (auto& p : p2) { b2.insert(b2.end(), p.begin(), p.end()); vector<E>().swap(p); } for (auto& p : p3) { b3.insert(b3.end(), p.begin(), p.end()); vector<E>().swap(p); }
   printf("2語 %zu 3語 %zu 語 %zu\n", b2.size(), b3.size(), uni.size()); fflush(stdout);
+  // 切れ目だけが違う同じ並び（なっ｜て｜いる と な｜って｜いる）は1つに合わせる。直前の1語は、多いほうのもの
+  { std::sort(b3.begin(), b3.end(), [](const E& x, const E& y) { return x.c != y.c ? x.c < y.c : x.w != y.w ? x.w < y.w : x.n > y.n; });
+    size_t k = 0; for (size_t i = 0; i < b3.size(); ++i) { if (k && b3[k - 1].c == b3[i].c && b3[k - 1].w == b3[i].w) b3[k - 1].n = std::min<uint64_t>(uint64_t{b3[k - 1].n} + b3[i].n, 4000000000u); else b3[k++] = b3[i]; }
+    printf("合わせた並び %zu\n", b3.size() - k); b3.resize(k); }
   // 読みが同じ言葉
   std::unordered_map<uint64_t, vector<int>> group; vector<vector<uint64_t>> member;
   { std::unordered_map<string, vector<std::pair<int, uint64_t>>> by; std::unordered_map<uint64_t, int> best;
