@@ -10,7 +10,7 @@
 
 namespace {
 std::unique_ptr<kbd::Bridge> g_bridge;
-std::unique_ptr<en::Engine> g_en;
+std::unique_ptr<en::Engine> g_en, g_de;   // 英語とドイツ語（データの6バイト目が G）
 std::string FromBytes(JNIEnv* env, jbyteArray a) {
   std::string s(env->GetArrayLength(a), '\0');
   env->GetByteArrayRegion(a, 0, s.size(), reinterpret_cast<jbyte*>(s.data()));
@@ -21,12 +21,13 @@ std::string FromBytes(JNIEnv* env, jbyteArray a) {
 extern "C" {
 JNIEXPORT jboolean JNICALL Java_app_mozckbd_English_nativeInit(JNIEnv* env, jclass, jbyteArray lm) {
   auto e = std::make_unique<en::Engine>();
-  if (!e->LoadBytes(FromBytes(env, lm))) return false;
-  g_en = std::move(e);
+  const std::string data = FromBytes(env, lm);
+  if (!e->LoadBytes(data)) return false;
+  (data[5] == 'G' ? g_de : g_en) = std::move(e);
   return true;
 }
-JNIEXPORT jbyteArray JNICALL Java_app_mozckbd_English_nativeEval(JNIEnv* env, jclass, jbyteArray line) {
-  const std::string r = g_en->Eval(FromBytes(env, line));
+JNIEXPORT jbyteArray JNICALL Java_app_mozckbd_English_nativeEval(JNIEnv* env, jclass, jbyteArray line, jboolean de) {
+  const std::string r = (de ? g_de : g_en)->Eval(FromBytes(env, line));
   jbyteArray out = env->NewByteArray(r.size());
   env->SetByteArrayRegion(out, 0, r.size(), reinterpret_cast<const jbyte*>(r.data()));
   return out;

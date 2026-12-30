@@ -3,46 +3,58 @@ package app.mozckbd
 import android.content.Context
 import org.json.JSONObject
 
-/** 英語の候補を出すエンジン（stage1/english/en_engine.cc）への窓口 */
+/** 英語とドイツ語の候補を出すエンジン（stage1/english/en_engine.cc）への窓口 */
 object English {
     data class Choice(val word: String, val distance: Double)
     class Out(val known: Boolean, val auto: String, val cands: List<String>, val complete: List<Choice>)
-    @Volatile var ready = false
-        private set
+    /** いまはドイツ語か。エンジンは同じで、データと配列が違う */
+    @Volatile var german = false
+    @Volatile private var enReady = false
+    @Volatile private var deReady = false
+    val ready get() = if (german) deReady else enReady
 
     @JvmStatic private external fun nativeInit(lm: ByteArray): Boolean
-    @JvmStatic private external fun nativeEval(line: ByteArray): ByteArray
+    @JvmStatic private external fun nativeEval(line: ByteArray, de: Boolean): ByteArray
 
-    fun init(c: Context) { if (!ready) load(Engine.unpack(c, "en", "en.lm.xz").readBytes()) }
-    @Synchronized fun load(lm: ByteArray) { if (!ready) ready = nativeInit(lm) }
+    fun init(c: Context) { if (!enReady) load(Engine.unpack(c, "en", "en.lm.xz").readBytes()) }
+    /** ドイツ語は、初めて使うときに読み込む */
+    fun initGerman(c: Context) { if (!deReady) load(Engine.unpack(c, "de", "de.lm.xz").readBytes()) }
+    @Synchronized fun load(lm: ByteArray) { if (lm[5] == 'G'.code.toByte()) { if (!deReady) deReady = nativeInit(lm) } else if (!enReady) enReady = nativeInit(lm) }
+
+    // エンジンは1字を1バイトで扱うので、ドイツ語の ä ö ü ß は { | } ~ に置き換えて渡す（build_de.py と同じ）
+    private const val DE = "äöüßÄÖÜẞ"; private const val AS = "{|}~[\\]^"
+    private fun enc(s: String) = if (!german) s else String(CharArray(s.length) { val c = s[it]; val i = DE.indexOf(c); if (i >= 0) AS[i] else if (c in AS) ' ' else c })
+    private fun dec(s: String) = if (!german) s else String(CharArray(s.length) { val i = AS.indexOf(s[it]); if (i >= 0) DE[i] else s[it] })
+    fun letter(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || german && c in DE
 
     // チャットの省略語は書き換えず、言語モデルに渡す直前の文脈だけ標準語にする。
     private val CHAT_CONTEXT = Regex("(?i)\\b(cuz|coz|tho|thru)\\b")
-    private fun context(s: String) = CHAT_CONTEXT.replace(s) {
+    private fun context(s: String) = if (german) s else CHAT_CONTEXT.replace(s) {
         when (it.value.lowercase()) { "cuz", "coz" -> "because"; "tho" -> "though"; else -> "through" }
     }
-    private fun eval(vararg a: String) = JSONObject(String(nativeEval(a.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }.toByteArray()), Charsets.UTF_8))
-    private fun words(o: JSONObject, k: String) = o.getJSONArray(k).let { a -> List(a.length()) { a.getJSONArray(it).getString(0) } }
+    private fun eval(vararg a: String) = JSONObject(String(nativeEval(a.joinToString("\t") { enc(it.replace('\t', ' ').replace('\n', ' ')) }.toByteArray(), german), Charsets.UTF_8))
+    private fun words(o: JSONObject, k: String) = o.getJSONArray(k).let { a -> List(a.length()) { dec(a.getJSONArray(it).getString(0)) } }
 
     fun word(before: String, literal: String, pos: List<Pair<Float, Float>>): Out? {
         if (!ready) return null
         val o = eval("tap", context(before), literal, pos.joinToString(" ") { "%.3f %.3f".format(java.util.Locale.ROOT, it.first, it.second) })
         val a = o.getJSONArray("cands")
         val complete = (0 until a.length()).map { a.getJSONArray(it) }.filter { it.optInt(5) == 1 }
-            .map { Choice(it.getString(0), it.getDouble(4)) }
-        return Out(o.getBoolean("known"), o.getString("auto"), words(o, "cands"), complete)
+            .map { Choice(dec(it.getString(0)), it.getDouble(4)) }
+        return Out(o.getBoolean("known"), dec(o.getString("auto")), words(o, "cands"), complete)
     }
     /** 前の文章の後に、その語が来る出にくさ */
     fun lm(before: String, w: String) = if (ready) eval("lm", context(before), w).getDouble("lm") else 0.0
     /** 空白の押し間違いで分かれた2語をつないだもの。つなぐべきでなければ null */
-    fun join(before: String, a: String, b: String) = if (ready) eval("join", context(before), a, b).getString("join").ifEmpty { null } else null
+    fun join(before: String, a: String, b: String) = if (ready) eval("join", context(before), a, b).getString("join").let(::dec).ifEmpty { null } else null
     private val ROWS = listOf("qwertyuiop" to 0f, "asdfghjkl" to .5f, "zxcvbnm" to 1.5f)
+    private val ROWS_DE = listOf("qwertzuiopü" to 0f, "asdfghjklöä" to 0f, "yxcvbnmß" to 1.5f)
     /** 各キーの真ん中を押したときの位置 */
-    fun centers(w: String) = w.lowercase().map { c -> val r = ROWS.indexOfFirst { c in it.first }; if (r < 0) -1f to -1f else ROWS[r].second + ROWS[r].first.indexOf(c) + .5f to (r + .5f) * 1.4f }
+    fun centers(w: String) = w.lowercase().map { c -> val rows = if (german) ROWS_DE else ROWS; val r = rows.indexOfFirst { c in it.first }; if (r < 0) -1f to -1f else rows[r].second + rows[r].first.indexOf(c) + .5f to (r + .5f) * 1.4f }
     fun next(before: String): List<String> = if (ready) words(eval("next", context(before)), "next") else emptyList()
 }
 
-/** 英語を打っている間の状態。打った語は必ず候補の先頭に残し、いつでも元に戻せるようにする。 */
+/** 英語・ドイツ語を打っている間の状態。打った語は必ず候補の先頭に残し、いつでも元に戻せるようにする。 */
 class EnglishComposer(private val ed: Editor, private val prefs: Store, private val changed: () -> Unit, private val onCommit: () -> Unit) {
     /** 覚えた語の保存先 */
     interface Store {
@@ -105,6 +117,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private val recents = ArrayList<Recent>()
     var correctionNotice: String? = null
         private set
+    private val de get() = English.german
     val active get() = word.isNotEmpty()
     val hasCommittedState get() = spaced || autoSpace || fixed != null || recents.isNotEmpty()
 
@@ -135,7 +148,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     fun input(s: String, x: Float, y: Float) {
         contextAccepted()
-        val letter = s.length == 1 && (s[0] in 'a'..'z' || s[0] in 'A'..'Z')
+        val letter = s.length == 1 && English.letter(s[0])
         if (plain) { ed.commit(s); return }
         spaced = false
         if (letter && !active && wantsGap()) ed.commit(" ")
@@ -170,7 +183,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val caps = word.length > 1 && word.all { it.isUpperCase() }
         fun fit(s: String) = if (caps) s.uppercase() else if (word[0].isUpperCase()) s.replaceFirstChar { it.uppercase() } else s
         apos = o != null && o.auto.lowercase().let { it.replace("'", "") == low.replace("'", "") && (it != low || it == "i" || it.startsWith("i'")) }
-        val slang = low in COLLOQUIAL
+        val slang = !de && low in COLLOQUIAL
         doubt = o != null && o.auto.isNotEmpty() && !slang
         choices = o?.complete ?: emptyList()
         // ' を補うだけの直しは、わざわざ元に戻した語でないかぎり行う
@@ -181,7 +194,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val joined = if (o == null || o.known || seen.any { it.lowercase().startsWith(low) }) null else join(low)
         if (!slang && !editingExisting && joined != null && ' ' !in auto && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && !again() && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
-        val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
+        val short = if (de) emptyList() else if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
         val lone = word.length == 1 && low != "i"   // 1字目では、空白を押したときの直し（s → a）を候補に目立たせない
         val base = (listOf(word) + listOf(auto).filter { it.isNotEmpty() && !lone } + listOfNotNull(joined?.first).map(::fit) + mine.map(::fit) + seen.take(1).map(::fit) + copied(word) + short.map(::fit) + seen.map(::fit)).distinct()
         // 本人が前にも続けて書いた言葉を、打ったままの語と自動の直しのすぐ後へ
@@ -193,6 +206,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     /** 空白なしで続けて打ったもの（implanning → I'm planning）。後ろの語が打ち終わっていれば true */
     private fun join(low: String): Pair<String, Boolean>? {
+        if (de) return null
         for (x in SHORT) {
             val a = x.lowercase().replace("'", "")
             for (h in listOf(a, x.lowercase())) if (low.startsWith(h) && low.length >= h.length + 3) {
@@ -208,13 +222,13 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val w = word; var out = fix.ifEmpty { w }; val options = choices; val left = before
         val wasEditing = editingExisting
         val stay = again(); if (stay) { out = w; remember(w, KEEP) }   // 消して打ち直した＝直してほしくない
-        tried = if (out != w && !out.equals(w, true)) Triple(left, w, false) else null; picked = false
+        tried = if (out != w && (de || !out.equals(w, true))) Triple(left, w, false) else null; picked = false
         contextAccepted(); metric(EnglishInputEvent.WORD)
         if (out != w) metric(EnglishInputEvent.FIX)
         editingExisting = false; choices = emptyList()
         word = ""; pos.clear(); auto = ""; cands = emptyList()
         ed.commit(out + tail); if (tail == " ") oneSpace()
-        fixed = if (!out.equals(w, true)) w to out + tail else null  // 大文字にしただけのときは、戻す対象にしない
+        fixed = if (if (de) out != w else !out.equals(w, true)) w to out + tail else null  // 英語で大文字にしただけのときは、戻す対象にしない
         if (out == w && !apos && !doubt && !wasEditing) remember(w, 1)
         back = ""
         correctionNotice = if (out != w) "$w → $out" else null
@@ -227,10 +241,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
                 fixed = "${p.first} $q$w" to one + tail; correctionNotice = "${p.first} $q$w → $one"; recents.clear(); back = ""; onCommit(); return
             }
         }
-        if (tail == " " && !wasEditing && ' ' !in out) last = w to out
+        if (!de && tail == " " && !wasEditing && ' ' !in out) last = w to out
         val revised = if (!wasEditing) reconsider(out, tail) else false
-        if (!revised && !wasEditing) lookBack(out, tail)
-        if (!revised && !wasEditing && tail == " " && learn && !plain && !noFix && !light &&
+        if (!de && !revised && !wasEditing) lookBack(out, tail)
+        if (!de && !revised && !wasEditing && tail == " " && learn && !plain && !noFix && !light &&
             prefs.enFix && prefs.contextFix && w.lowercase() !in COLLOQUIAL && users().none { it.key.equals(w, true) && it.value >= KEEP } && ' ' !in out) {
             if (out != w) recents.add(Recent(w, out, left, options, tail))
             else if (w.length >= 3 && w[0].isLowerCase() && options.any { it.word.equals(w, true) } &&
@@ -322,6 +336,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var last: Pair<String, String>? = null    // 直前に空白で終えた語（打ったまま, 入った形）
     /** 前の版で「覚えた語」に入ってしまった打ち間違いを取り除く */
     fun purge() {
+        if (de) return
         val m = all(); val n = m.filter { (w, _) -> English.word("", w, English.centers(w))?.auto?.isEmpty() != false }
         if (n.size != m.size) prefs.enWords = n.entries.joinToString("\n") { "${it.key}\t${it.value}" }
     }
@@ -453,8 +468,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             "tho" to "though", "thru" to "through", "gonna" to "going", "wanna" to "want", "gotta" to "got",
             "kinda" to "kind", "sorta" to "sort", "y'all" to "you", "lol" to "laugh", "lmk" to "let", "idk" to "know", "tbh" to "honest")
         private val TOKEN = Regex("[A-Za-z]+(?:'[A-Za-z]+)*")
-        private val TOKEN_AT_END = Regex("[A-Za-z]+(?:'[A-Za-z]*)?$")
-        private val TOKEN_AT_START = Regex("^[A-Za-z']+")
+        private val TOKEN_AT_END_EN = Regex("[A-Za-z]+(?:'[A-Za-z]*)?$"); private val TOKEN_AT_END_DE = Regex("[A-Za-zÄÖÜäöüßẞ]+(?:'[A-Za-zÄÖÜäöüßẞ]*)?$")
+        private val TOKEN_AT_END get() = if (English.german) TOKEN_AT_END_DE else TOKEN_AT_END_EN
+        private val TOKEN_AT_START_EN = Regex("^[A-Za-z']+"); private val TOKEN_AT_START_DE = Regex("^[A-Za-zÄÖÜäöüßẞ']+")
+        private val TOKEN_AT_START get() = if (English.german) TOKEN_AT_START_DE else TOKEN_AT_START_EN
         private val BACK = mapOf("its" to "it's", "were" to "we're", "well" to "we'll", "your" to "you're", "hell" to "he'll", "shell" to "she'll", "id" to "I'd", "ill" to "I'll")
         private val PREV = Regex("(?<![\\w'])(its|were|well|your|hell|shell|id|ill) $", RegexOption.IGNORE_CASE)
         private val SLIP = mapOf("i" to "in", "o" to "on", "a" to "an")

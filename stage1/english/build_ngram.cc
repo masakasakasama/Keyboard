@@ -20,8 +20,10 @@ struct G { uint32_t k[4]; float v, raw; };   // k は古い語から。使わな
 static bool lessk(const G& a, const G& b) { return lexicographical_compare(a.k, a.k + 4, b.k, b.k + 4); }
 static void merge(vector<G>& g) { __gnu_parallel::sort(g.begin(), g.end(), lessk); size_t o = 0; for (size_t i = 0; i < g.size(); ++i) if (o && !memcmp(g[o - 1].k, g[i].k, 16)) { g[o - 1].v += g[i].v; g[o - 1].raw += g[i].raw; } else g[o++] = g[i]; g.resize(o); }
 int main(int c, char** v) {
-  map<string, float> P = {{"W", .3f}, {"M", .2f}, {"S", .1f}, {"E", 6}, {"T", 3}, {"Q", 1}, {"R", 1}, {"kn", 1}, {"comma", 1}, {"m2", 2}, {"m3", 2.5f}, {"m4", 3}, {"d2", .7f}, {"d3", .8f}, {"d4", .9f}, {"n", 4}, {"cut", 0}};
+  map<string, float> P = {{"W", .3f}, {"M", .2f}, {"S", .1f}, {"E", 6}, {"T", 3}, {"Q", 1}, {"R", 1}, {"kn", 1}, {"comma", 1}, {"m2", 2}, {"m3", 2.5f}, {"m4", 3}, {"d2", .7f}, {"d3", .8f}, {"d4", .9f}, {"n", 4}, {"cut", 0}, {"de", 0}};
   { stringstream ss(v[3]); string kv; while (getline(ss, kv, ',')) { auto i = kv.find('='); P.at(kv.substr(0, i)) = stof(kv.substr(i + 1)); } }
+  // de=1: ドイツ語。ä ö ü ß は { | } ~ に置き換えてある（build_de.py）
+  const bool de = P["de"] > 0; auto alpha = [&](char x) { return !(x & 0x80) && (isalpha((unsigned char)x) || (de && (strchr("{|}~[\\]^", x) && x))); }; auto lower = [&](char x) { return de && x >= '[' && x <= '^' ? char(x + 32) : (char)tolower((unsigned char)x); };
   ifstream f(v[1], ios::binary); stringstream fs; fs << f.rdbuf(); const string b = fs.str(); const char* q = b.data() + 8;
   auto u32 = [&] { uint32_t x; memcpy(&x, q, 4); q += 4; return x; };
   const uint32_t n = u32(); for (int i = 0; i < 4; ++i) u32(); const uint32_t bl = u32(); const char* blob = q;
@@ -35,8 +37,8 @@ int main(int c, char** v) {
       if (isspace((unsigned char)x)) { ++i; continue; }
       if (strchr(".!?;:", x)) { h = {S}; ++i; continue; }
       if (strchr(",()\"", x)) { if (!P["comma"] || x != ',') h.clear(); ++i; continue; }
-      if (!isalpha((unsigned char)x) || x & 0x80) { while (i < m && !isspace((unsigned char)l[i])) ++i; h.clear(); continue; }
-      string t; while (i < m && (isalpha((unsigned char)l[i]) || (l[i] == '\'' && i + 1 < m && isalpha((unsigned char)l[i + 1])))) t += tolower(l[i++]);
+      if (!alpha(x)) { while (i < m && !isspace((unsigned char)l[i])) ++i; h.clear(); continue; }
+      string t; while (i < m && (alpha(l[i]) || (l[i] == '\'' && i + 1 < m && alpha(l[i + 1])))) t += lower(l[i++]);
       auto it = id.find(t); if (it == id.end()) { h.clear(); continue; }
       const int top = l[0] == 'W' ? min(N, 3) : N;
       for (int k = 1; k < top && k <= (int)h.size(); ++k) { G e{{0, 0, 0, 0}, w, 1}; for (int j = 0; j < k; ++j) e.k[j] = h[h.size() - k + j]; e.k[k] = it->second; g[k + 1].push_back(e); }
@@ -53,7 +55,7 @@ int main(int c, char** v) {
     merge(r); for (auto& e : r) if (e.v == 0) e.v = min(e.raw, .3f); cnt[k] = move(r);
   }
   auto cost = [](double x) { return (uint16_t)min(65535.0, max(0.0, round(-500 * log(x)))); };
-  ofstream o(v[2], ios::binary); o.write(N > 3 ? "ENLM3\0\0\0" : "ENLM2\0\0\0", 8); auto w32 = [&](uint32_t x) { o.write((char*)&x, 4); };
+  ofstream o(v[2], ios::binary); { char h[8] = {'E', 'N', 'L', 'M', N > 3 ? '3' : '2', de ? 'G' : '\0', 0, 0}; o.write(h, 8); } auto w32 = [&](uint32_t x) { o.write((char*)&x, 4); };
   struct H { uint32_t a, b, c, pos; uint16_t n, bo; }; vector<H> hd[5]; vector<uint32_t> ids[5]; vector<uint16_t> cs[5];
   vector<float> low;   // ひとつ短いつながりでの割合（cnt[k-1] と同じ並び）
   for (int k = 2; k <= N; ++k) {

@@ -84,7 +84,11 @@ class Prefs(c: Context) : EnglishComposer.Store {
     override var enFix: Boolean get() = sp.getBoolean("enFix", true); set(v) = sp.edit().putBoolean("enFix", v).apply()
     /** 打ち間違いの直しを断った、日本語の読み */
     var noFixJa: Set<String> get() = sp.getString("noFixJa", "")!!.split('\n').filter { it.isNotEmpty() }.toCollection(LinkedHashSet()); set(v) = sp.edit().putString("noFixJa", v.toList().takeLast(1000).joinToString("\n")).apply()
-    override var enWords: String get() = sp.getString("enWords", "")!!; set(v) = sp.edit().putString("enWords", v).apply()
+    /** 覚えた語。ドイツ語は別にしまう */
+    override var enWords: String get() = sp.getString(if (English.german) "deWords" else "enWords", "")!!; set(v) = sp.edit().putString(if (English.german) "deWords" else "enWords", v).apply()
+    fun forgetWords() = sp.edit().remove("enWords").remove("deWords").apply()
+    /** 英字のキーボードがドイツ語か（最後に選んだほう） */
+    var german: Boolean get() = sp.getBoolean("german", false); set(v) = sp.edit().putBoolean("german", v).apply()
     /** 「残さない」モード。学習もコピーの履歴も残さない。オフにした時点より前のスクショは、後からも拾わない */
     var quiet: Boolean get() = sp.getBoolean("quiet", false); set(v) { sp.edit().putBoolean("quiet", v).apply(); if (!v) { lastShot = System.currentTimeMillis() / 1000 ; lastClip = System.currentTimeMillis() } }
     /** コピーしたものの履歴を残す / スクリーンショットも拾う（写真を見る許可が要る） / 最後に拾った時刻（秒） */

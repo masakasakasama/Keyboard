@@ -58,3 +58,5 @@
 - 予測変換の強さ（`Prefs.ahead`、0〜10、はじめは10）は 0.1.77 で意味を変えた。文は作らない。詳しくは `../stage1/README.md`。
 - 英語から切り替えて日本語を打つと、英単語の後の空白1つを詰める（`KbdService.joinJapanese`）。切り替えた後に打った空白と、数字の前は残す。
 - 候補の段数（`Prefs.twoRows`、はじめは2段）: `CandidateBar.Rows`。高さは段数だけで決まる。長い候補は、1番目は横幅いっぱいまで見せ、2番目からは違う所だけを見せる。空きは短い候補で埋める。重ねて出す画面の高さは `KbdService.sizes` で合わせる。
+- 言語の選択：地球のキーを短く押すと日本語と最後に使った英字（英語かドイツ語）を行き来し、長押しで「日本語・English・Deutsch」を選ぶ（`KeyboardView.openMenu`、`KbdService.speak`）。ドイツ語は `Layout.ENGLISH` のまま `german` で配列・データ・指のずれ・覚えた語を分ける。データは初めて使うときに読み込む。
+- 最初に開いたときに上の数字の段が出なかった不具合と、下の操作バーにキーが重なりうる所を直した（`KeyboardView.strip` の順番、`KbdService.lift`）。

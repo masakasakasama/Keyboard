@@ -306,6 +306,22 @@ class ScreenTest {
             eng("hello "); tap("abc"); tap("5"); assertEquals("数字の前は残す", h + "5", text)
             eng("hello "); tap("abc"); tap("abc"); tap("b"); assertTrue("英語に戻ったら残す $text", text.lowercase() == "hello b")
         }
+        part("ドイツ語と言語の一覧") {
+            fun long(id: String, n: Int, slide: Boolean) { lay(); val (x, y) = kb.center(id); ev(MotionEvent.ACTION_DOWN, x, y); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(450)); assertTrue("一覧が開く", kb.menuOpen)
+                if (n < 0) { ev(MotionEvent.ACTION_UP, x, y); return }
+                val (mx, my) = kb.menuCenter(n); if (slide) { ev(MotionEvent.ACTION_MOVE, mx, my); shot("34_menu_$id$n") } else { ev(MotionEvent.ACTION_UP, x, y); assertTrue("離しても開いたまま", kb.menuOpen); ev(MotionEvent.ACTION_DOWN, mx, my) }; ev(MotionEvent.ACTION_UP, mx, my); idle(); assertFalse(kb.menuOpen) }
+            Prefs(s).english = false; Prefs(s).qwertyJa = false; open(plain); assertEquals(Layout.KANA, kb.layout); val low = kb.center("abc").second
+            long("abc", 2, true); assertEquals(Layout.ENGLISH, kb.layout); assertTrue(kb.german)
+            val until = System.currentTimeMillis() + 60000; while (!English.ready && System.currentTimeMillis() < until) { Thread.sleep(100); idle() }; assertTrue("ドイツ語の準備", English.ready)
+            lay(); assertEquals("地球の高さは同じ", low, kb.center("abc").second, 1f); assertTrue("QWERTZ", kb.center("z").second < kb.center("y").second); for (c in "äöüß") kb.center(c.toString()); shot("34_german")
+            for (c in "ich") tap(c.toString()); tap("space"); for (c in "gehe") tap(c.toString()); tap("space"); for (c in "nach") tap(c.toString()); tap("space"); for (c in "hause") tap(c.toString()); shot("34_german_word"); tap("space"); assertEquals("Ich gehe nach Hause ", text)
+            for (c in "für") tap(c.toString()); tap("space"); for (c in "bzw") tap(c.toString()); tap("."); tap("space"); assertEquals("略語の後は小文字", 0, kb.shift); shot("34_german_next")
+            tap("abc"); assertEquals("短く押すと日本語", Layout.KANA, kb.layout); tap("abc"); assertTrue("最後に使った英字に戻る", kb.german && kb.layout == Layout.ENGLISH)
+            tap("sym"); long("lang", 1, false); assertEquals(Layout.ENGLISH, kb.layout); assertFalse(kb.german); assertFalse(Prefs(s).german); lay(); assertTrue("QWERTY", kb.center("y").second < kb.center("z").second); shot("34_english_again")
+            open(plain); for (c in "teh") tap(c.toString()); tap("space"); assertEquals("The ", text)
+            long("abc", -1, false); assertTrue(kb.menuOpen); val (kx, ky) = kb.center("p"); ev(MotionEvent.ACTION_DOWN, kx, ky); ev(MotionEvent.ACTION_UP, kx, ky); assertFalse("外を押すと閉じる", kb.menuOpen); assertEquals("The ", text)
+            long("abc", 0, false); assertEquals(Layout.KANA, kb.layout); tap("abc", 0f, -90f); assertTrue("上へのフリックは記号のまま", kb.layout.sym); open(plain)
+        }
         part("候補の2段") {
             Prefs(s).english = false; Prefs(s).twoRows = false; open(plain); lay(); val one = root.measuredHeight; kana("かい"); lay(); assertEquals(one, root.measuredHeight); shot("33_rows1")
             fun cells() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }
@@ -413,6 +429,13 @@ class ScreenTest {
         settings("look"); assertTrue(all(root).any { it.tag == "height" } && all(root).any { it.tag == "wide" }); all(root).first { it.tag == "pick-left" }.performClick(); assertEquals("left", Prefs(s).hand); Prefs(s).hand = "both"
         settings("words"); (all(root).first { it.tag == "yomi" } as EditText).setText("メアド"); (all(root).first { it.tag == "word" } as EditText).setText("taro@example.com"); all(root).first { it is android.widget.TextView && it.text == "登録する" }.performClick(); assertEquals(listOf("めあど" to "taro@example.com"), Prefs(s).words); assertTrue(shows("taro@example.com")); shot("11_words_added"); Prefs(s).words = emptyList()
         settings("layout"); all(root).first { it.tag == "pick-romaji" }.performClick(); assertTrue(Prefs(s).qwertyJa); Prefs(s).qwertyJa = false
+        part("最初に開いたとき") {
+            Prefs(s).numRow = true; val v = s.onCreateInputView(); val k = all(v).first { it is KeyboardView } as KeyboardView
+            v.measure(View.MeasureSpec.makeMeasureSpec(1236, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); v.layout(0, 0, 1236, v.measuredHeight)
+            for (c in '0'..'9') assertTrue("数字 $c が上の段にある", k.center(c.toString()).second < k.center("あ").second)
+            fun bar(shown: Boolean) = android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.navigationBars(), android.graphics.Insets.of(0, 0, 0, if (shown) 144 else 0)).setInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars(), android.graphics.Insets.of(0, 0, 0, 144)).setVisible(android.view.WindowInsets.Type.navigationBars(), shown).build()
+            for (on in listOf(true, false)) { v.dispatchApplyWindowInsets(bar(on)); assertEquals("操作バーのぶん上がる $on", 144, v.paddingBottom) }
+        }
         run { RuntimeEnvironment.setQualifiers("w915dp-h412dp-land-xxhdpi"); val v = s.onCreateInputView(); v.measure(View.MeasureSpec.makeMeasureSpec(2745, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); println("横向きの高さ ${v.measuredHeight / 3}dp"); assertTrue("横向きは画面の6割まで", v.measuredHeight / 3 < 247) }
         bad.firstOrNull()?.let { throw AssertionError("失敗した項目 ${bad.size}", it) }
     }

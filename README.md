@@ -1,4 +1,4 @@
-# Fude（Android 用の日本語・英語キーボード）
+# Fude（Android 用の日本語・英語・ドイツ語キーボード）
 
 開発しているのは **`claude/mozc-keyboard-android`** ブランチです。`main` にはコードがありません。`claude/android-keyboard-app-tHMVN` は前回の版で、使いません。
 

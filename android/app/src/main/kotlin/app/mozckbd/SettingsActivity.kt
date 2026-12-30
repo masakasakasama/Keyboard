@@ -65,7 +65,7 @@ class SettingsActivity : Activity() {
         }
         card {
             go("touch", "フリック感度 ${prefs.flickSensitivity}・押し間違い補正 ${level(prefs.keyPower)}")
-            go("convert", "予測変換 ${level(prefs.ahead)}・候補 ${if (prefs.twoRows) 2 else 1}段・英語の自動修正 ${onOff(prefs.enFix)}")
+            go("convert", "予測変換 ${level(prefs.ahead)}・候補 ${if (prefs.twoRows) 2 else 1}段・英語とドイツ語の自動修正 ${onOff(prefs.enFix)}")
             go("layout", "日本語 ${if (prefs.qwertyJa) "ローマ字" else "フリック"}・英語 QWERTY")
             go("words", "${prefs.words.size}語を登録")
             go("look", "高さ ${prefs.height}・横幅 ${prefs.wide}%・${HANDS[prefs.hand]}・振動 ${onOff(prefs.haptic)}")
@@ -119,7 +119,7 @@ class SettingsActivity : Activity() {
         card("日本語") {
             sw("「確定」で漢字にする", prefs.enterKanji, "4文字以上のとき、自然な変換で確定します。3文字以下と、変換を取り消した直後は、打ったままです。") { prefs.enterKanji = it }
         }
-        card("英語") {
+        card("英語とドイツ語") {
             sw("打ち間違いを自動で直す", prefs.enFix, "teh → the、dont → don't など。") { prefs.enFix = it }
             sw("次の言葉を見て直す", prefs.contextFix, "後に続く2語までを見て、前の言葉を直します。直したところは赤く出て、↩ で戻せます。") { prefs.contextFix = it }
         }
@@ -139,7 +139,8 @@ class SettingsActivity : Activity() {
             choice(listOf("kana" to "フリック（かな）", "romaji" to "ローマ字（QWERTY）"), if (prefs.qwertyJa) "romaji" else "kana") { prefs.qwertyJa = it == "romaji" }
             note("キーボードを開き直すと変わります。")
         }
-        card("英語") { note("QWERTY配列です。") }
+        card("英語") { note("QWERTY配列です。ドイツ語は QWERTZ配列で、ä ö ü ß のキーがあります。")
+            note("地球のキーを長押しすると、日本語・English・Deutsch を選べます。短く押すと、日本語と、最後に選んだ英語かドイツ語を行き来します。") }
         card("言語の切り替え") { note("左下の地球の印のキーで切り替えます。どの画面でも同じ場所です。最後に使った言語で始まります。") }
         trial("ここで打って試せます")
     }
@@ -231,7 +232,7 @@ class SettingsActivity : Activity() {
 
     private fun manage() {
         card("学習の消去") {
-            btn("覚えた言葉と言い回しを全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。", done = "次にキーボードを開いたときに消えます") { prefs.enWords = ""; prefs.wipeMozc = prefs.wipeMozc + 1 } }
+            btn("覚えた言葉と言い回しを全部消す") { ask("覚えた言葉と選び方を全部消しますか？元に戻せません。", done = "次にキーボードを開いたときに消えます") { prefs.forgetWords(); prefs.wipeMozc = prefs.wipeMozc + 1 } }
             for ((id, n) in HANDS) btn("指のくせを消す（$n）") { ask("$n の指のくせを消しますか？") { prefs.clearTouch(id) } }
             btn("自動で変えた強さを元に戻す") { ask("補正の強さを初期状態に戻しますか？", "戻す", "戻しました") { prefs.resetTuning() } }
             note("言葉と言い回しは、次にキーボードを開いたときに消えます。")
@@ -275,7 +276,7 @@ class SettingsActivity : Activity() {
     private var counterView: TextView? = null
     private fun refreshCounters() {
         val hands = listOf("both" to "両手", "right" to "右手", "left" to "左手")
-        val kinds = listOf("kana" to "かなフリック", "romaji" to "ローマ字", "english" to "英語")
+        val kinds = listOf("kana" to "かなフリック", "romaji" to "ローマ字", "english" to "英語", "german" to "ドイツ語")
         counterView?.text = buildString {
             append(prefs.counters().summary())
             append("\n\n指を離してから文字が出るまで")

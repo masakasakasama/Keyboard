@@ -1,6 +1,21 @@
 package app.mozckbd
 // 英語の操作を、本物のエンジンにつないで確かめる: English <lib.so> <en.lm>
 import java.io.File
+object GermanTest { fun run(st: Mem, check: (String, Any?, Boolean) -> Unit) {
+    English.german = true; st.enWords = ""
+    val e = EnEditor(); val c = EnglishComposer(e, st, {}, {})
+    fun type(s: String) = s.forEach { ch -> if (ch == ' ') c.space() else if (ch == '<') { if (!c.backspace()) { e.delete(1); c.afterDeletion() } } else English.centers(ch.toString())[0].let { c.input(ch.toString(), it.first, it.second) } }
+    fun t(name: String, keys: String, want: String) { e.text.clear(); c.reset(); type(keys); val got = e.text.toString() + e.comp; check("独 $name [$keys]", got, got == want) }
+    t("名詞は大文字", "Ich gehe nach hause ", "Ich gehe nach Hause "); t("動詞は小文字", "Wir gehen heute schwimmen ", "Wir gehen heute schwimmen ")
+    t("点の省略", "Das ist fur dich ", "Das ist für dich "); t("ae oe ue", "Ich moechte das fuer dich ", "Ich möchte das für dich "); t("ß", "Er heisst Peter und ich weiss es ", "Er heißt Peter und ich weiß es ")
+    t("打ち間違い", "Das ist nciht gut ", "Das ist nicht gut "); t("正しい文は触らない", "Können wir morgen über die neue Straße sprechen? Schöne Grüße ", "Können wir morgen über die neue Straße sprechen? Schöne Grüße ")
+    t("複合語は残す", "Der Haustürschlüssel ", "Der Haustürschlüssel "); t("複合語も大文字", "Der haustürschlüssel ", "Der Haustürschlüssel "); t("英語の直しをしない", "Im Haus hell und kalt ", "Im Haus hell und kalt ")
+    t("前の語で大文字", "Vielen dank ", "Vielen Dank "); t("後ろが動詞", "Ich will essen ", "Ich will essen "); t("名前は残す", "Ich bin Kawamura ", "Ich bin Kawamura ")
+    e.text.clear(); c.reset(); type("Ich gehe nach hause "); c.undo(); check("独 ↩", e.text, e.text.toString() == "Ich gehe nach hause "); t("断った直しは繰り返さない", "Ich gehe nach hause ", "Ich gehe nach hause "); st.enWords = ""
+    e.text.clear(); c.reset(); type("Vielen "); check("独 次の語", c.labels, c.labels[0] == "Dank"); type("Ich mö"); check("独 途中", c.labels, c.labels.take(4).any { it == "möchte" })
+    e.text.clear(); c.reset(); type("Schöne Grü<"); check("独 ⌫", c.labels, e.comp == "Gr"); e.text.clear(); c.reset(); e.text.append("schön"); type("<"); check("独 確定した語に戻る", e.comp, e.comp == "schö" || e.comp == "schön" || e.text.toString() + e.comp == "schö")
+    English.german = false; e.text.clear(); c.reset(); st.enWords = ""
+} }
 class EnEditor : Editor {
     val text = StringBuilder(); var comp = ""; var post = ""   // post: カーソルより後ろ
     override fun after(n: Int) = post.take(n)
@@ -141,5 +156,6 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     c.learn = false
     t("学習禁止で記録されない", "teh ", "the ")
     check("禁止欄の計測", observed, observed.isEmpty()); c.learn = true
+    if (a.size > 2) { English.load(File(a[2]).readBytes()); GermanTest.run(st, ::check); t("英語に戻っても同じ", "teh i dont ", "the I don't ") }
     println(if (bad == 0) "全部OK" else "NG $bad 件"); System.exit(bad)
 } }

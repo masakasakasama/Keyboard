@@ -54,7 +54,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         clips.typingElsewhere = { isInputViewShown && currentInputBinding?.let { MainSide.user(it.uid) != MainSide.user(android.os.Process.myUid()) } == true }
         clips.onChange = { panel?.fill(); render() }
         comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.rejected = { it in noFix }; comp.reject = { y, on -> if (!noLearn && !secret && (y in noFix) != on) { noFix = if (on) noFix + y else noFix - y; prefs.noFixJa = noFix } }; comp.starters = ::starters; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
-        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.usual = ::usual; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
+        English.german = prefs.german
+        en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.usual = ::usual; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0 && !English.german) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
             val f = Engine.data(this)
@@ -62,6 +63,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             Mozc.eval("fixdata", Engine.unpack(this, "kana", "kana.lm.xz").path)
             Mozc.eval("rankdata", Engine.unpack(this, "rank", "rank.tab.xz").path)
             English.init(this)
+            if (English.german) English.initGerman(this)
             EmojiWords.init(this)
             main.post { giveWords(); if (!prefs.purged) { en.purge(); prefs.purged = true }; wipeIfAsked(); if (noLearn) Mozc.eval("private", "1"); if (!comp.active) comp.reset() }
         }
@@ -124,9 +126,16 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
             // 画面下の操作バーとキーが重ならないようにする
-            setOnApplyWindowInsetsListener { v, i -> v.setPadding(0, 0, 0, i.getInsets(WindowInsets.Type.systemBars()).bottom); i }
+            setOnApplyWindowInsetsListener { v, i -> lift(v, i); i }
+            // 最初に開いたときは、上の知らせが届かないことがある。先に今の画面から高さを取り、付いた後にもう一度たずねる
+            lift(this, getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.windowInsets)
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener { override fun onViewAttachedToWindow(v: View) = v.requestApplyInsets(); override fun onViewDetachedFromWindow(v: View) {} })
             addView(lp, LinearLayout.LayoutParams(-1, -2)); addView(b, LinearLayout.LayoutParams(-1, -2)); addView(stage, LinearLayout.LayoutParams(-1, -2)) }
     }
+
+    /** 画面下の操作バーのぶん、キーを上げる。全画面の動画などでバーが隠れていても、キーボードを開くと出てくるので空けておく */
+    private fun lift(v: View, i: WindowInsets) = v.setPadding(0, 0, 0, maxOf(i.getInsets(WindowInsets.Type.systemBars()).bottom, i.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom))
+    override fun onWindowShown() { super.onWindowShown(); root?.requestApplyInsets() }
 
     /** 高さの設定（キー・数字の段・候補の段数・画面の向き）を、重ねて出す画面にも合わせる */
     private fun sizes() {
@@ -249,7 +258,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private fun base() = if (english) Layout.ENGLISH else if (prefs.qwertyJa) Layout.ROMAJI else Layout.KANA
-    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.jaSymbols = !english && !plainKeys; kb?.jaLetters = !english; kb?.padSwitch = base() == Layout.KANA && !(plainKeys && latinField); kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
+    private fun go(l: Layout) { comp.romaji = l == Layout.ROMAJI; kb?.german = English.german; kb?.jaSymbols = !english && !plainKeys; kb?.jaLetters = !english; kb?.padSwitch = base() == Layout.KANA && !(plainKeys && latinField); kb?.layout = l; kb?.shift = 0; if (l != Layout.SYMBOL && !(english && l == Layout.ENGLISH)) en.reset(); if (l == Layout.ENGLISH) autoShift() }
     private fun action() = currentInputEditorInfo?.imeOptions?.let { if (it and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else it and EditorInfo.IME_MASK_ACTION } ?: 0
 
     private var latinField = false       // メールや URL など、英字で始める欄
@@ -286,7 +295,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         bar?.fresh = if (secret) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.converting) "次候補" else if (comp.active) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys
         if (k.layout == Layout.ENGLISH) {
-            k.spaceLabel = "space"; k.enterLabel = label(true)
+            k.spaceLabel = if (English.german) "Deutsch" else "space"; k.enterLabel = label(true)
             bar?.waiting = en.waiting && !secret
             bar?.show(if (secret) emptyList() else en.labels, if (en.active) "-" else prefs.hand, secret, en.strong, if (en.strong > 0) en.strong else -1)
             return
@@ -305,7 +314,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         when (kb?.layout) {
             // 上の段の数字。打っている途中なら読みに入れ（だい3かい → 第3回）、そうでなければそのまま入れる
             Layout.KANA, Layout.ROMAJI -> if (!comp.active && s[0].isDigit()) comp.direct(s) else comp.input(s)
-            Layout.ENGLISH -> { en.input(if (cleared && caps() && s.length == 1 && s[0].isLetter()) s.uppercase() else s, x, y); autoShift(); later.removeCallbacks(settleSoon); later.postDelayed(settleSoon, 350) }
+            Layout.ENGLISH -> { en.input(if (cleared && caps() && s.length == 1 && s[0].isLetter() && s != "ß") s.uppercase() else s, x, y); autoShift(); later.removeCallbacks(settleSoon); later.postDelayed(settleSoon, 350) }
             // 時刻（10:30）のときは半角の : にする
             else -> if (english) en.symbol(s) else comp.direct(if (s == "：" && before(1).lastOrNull()?.let { it in '0'..'9' } == true) ":" else s)
         }
@@ -330,7 +339,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 "back" -> done = en.backspace()
                 "space" -> en.space()
                 "enter" -> { en.finish(); done = false }
-                "left", "right", "slideL", "slideR", "sym", "abc", "emoji" -> { en.finish(keep = a == "sym"); done = false }
+                "left", "right", "slideL", "slideR", "sym", "abc", "emoji", "lang:ja", "lang:en", "lang:de" -> { en.finish(keep = a == "sym"); done = false }
                 else -> done = false
             }
             if (done) { autoShift(); return }
@@ -352,6 +361,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 comp.submit(); if (a == "lang" || kb?.layout?.sym != true) { comp.reset(); english = !english; fromEnglish = !english; if (!latinField) prefs.english = english }
                 go(base()); render()   // 前の言語の候補と「空白・改行」の字を残さない
             }
+            "lang:ja", "lang:en", "lang:de" -> speak(a.takeLast(2))
             "emoji" -> openEmoji()
             "slideL", "slideR" -> {  // 空白キーの滑らせ。文の端では止まる（ほかの欄へ飛ばない）
                 val l = a == "slideL"
@@ -362,6 +372,14 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             }
         }
     }
+    /** 地球の長押しで選んだ言語にする。記号の画面から選んだときも、文字の画面に戻る */
+    private fun speak(l: String) {
+        comp.submit(); comp.reset(); en.reset(); val was = english; english = l != "ja"
+        if (english) { English.german = l == "de"; prefs.german = English.german } else fromEnglish = was
+        if (!latinField) prefs.english = english
+        if (english && English.german && !English.ready) thread { English.initGerman(this); later.post { render(); peek() } }
+        go(base()); render(); soon()
+    }
     private fun openSettings() { comp.submit(); en.finish(); kb?.saveTouches(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
     private fun openEmoji() { comp.submit(); en.finish(); emoji?.let { if (it.visibility == View.VISIBLE) it.close() else { panel?.close(); it.open() } } }
     private fun key(c: Int) = sendDownUpKeyEvents(c)
@@ -371,6 +389,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun caps(): Boolean {
         val i = currentInputEditorInfo ?: return false; val ic = currentInputConnection ?: return false
         if (secret) return false
+        if (english && English.german && ABBR.containsMatchIn(ic.getTextBeforeCursor(12, 0) ?: "")) return false   // bzw. の後は文の始めではない
         if (ic.getCursorCapsMode(i.inputType) != 0) return true
         if (plainKeys || i.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT || action() == EditorInfo.IME_ACTION_SEARCH || action() == EditorInfo.IME_ACTION_GO) return false
         val b = ic.getTextBeforeCursor(8, 0) ?: return false; val t = b.trimEnd(' ')
@@ -476,5 +495,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private fun finishComposing() { currentInputConnection?.finishComposingText(); composed() }
     private fun composed() { shown = ""; shownAt = 0; compFrom = -1 }
     override fun before(n: Int) = currentInputConnection?.getTextBeforeCursor(n, 0)?.toString()?.substringAfterLast('\n') ?: ""
-    private companion object { val MOVES = setOf("space", "back", "enter", "left", "right", "slideL", "slideR") }
+    private companion object {
+        /** 文の終わりではない . で終わる、ドイツ語の略語 */
+        val ABBR = Regex("(?i)(^|[\\s(])(bzw|ca|evtl|ggf|inkl|exkl|vgl|sog|bspw|max|min|mind|nr|dr|prof|str|tel|gem|abs|bzgl|zzgl|z\\. ?b|d\\. ?h|u\\. ?a|o\\. ?ä|i\\. ?d|v\\. ?a)\\. $")
+        val MOVES = setOf("space", "back", "enter", "left", "right", "slideL", "slideR") }
 }

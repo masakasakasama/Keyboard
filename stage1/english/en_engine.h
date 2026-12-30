@@ -53,6 +53,8 @@ struct Params {
   float brief = 0.7f;      // 3字以下の語を直すときの、足りない1字あたりの追加
   float other = 4.0f;      // 打った字で始まる語があるとき、そうでない語を後ろへ下げる
   float cut = 0.5f;        // 辞書にない語を2語以上に分けるのに必要な差
+  float margin_noun = 2.0f;   // ドイツ語の文中の大文字始まりへの追加
+  float dots = 1.5f;       // ドイツ語で ä ö ü ß の代わりに a o u ss・ae などと打った
   float gap = 5.5f;        // 空白の打ち忘れ・余分な空白
   float apos = 1.5f;       // ' を補うのに必要な、出やすさの差
 };
@@ -84,10 +86,15 @@ class Engine {
   const Head3* FindQuad(const Ctx& c) const;   // 3語前からのつながり（ENLM3 だけ）
   bool Lookup(const Head& h, int base, uint32_t w, float* cost) const;
   // 空白の代わりに下の段の字を押した・空白を忘れた（howbare → how are）
-  std::string Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, const std::vector<std::array<float, 27>>& cost, bool names, float* score, int* parts) const;
+  std::string Split(const Ctx& c, const std::vector<Touch>& t, const std::string& low, const std::vector<std::array<float, 31>>& cost, bool names, float* score, int* parts) const;
   float Unknown(const Ctx& c, int len) const { return p.oov + p.oov_len * len + p.oov_long * std::max(0, len - 5) + p.lm * Backoff(c); }
   void Build();
 
+  int Compound(const std::string& w) const;
+  const std::string& Show(int w, const Ctx& c) const;   // 前の語に合わせた、大文字・小文字の形
+  std::vector<std::string> alt_; std::vector<bool> det_;
+
+  bool de_ = false;   // ドイツ語の辞書か
   int n_ = 0;
   std::vector<std::string> words_, disp_;
   std::vector<uint16_t> uni_;
