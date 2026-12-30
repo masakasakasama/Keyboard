@@ -53,7 +53,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         set(v) { if (field != v) { flush(); flicks.values.forEach { it.discard() }; field = v; page = 0; marked = false; keys = build(v); place(); prev.clear() }; invalidate() }
     var padSwitch = false                                       // かなから開いた数字。電卓型と横並びを切り替えられる
     var jaSymbols = false                                       // 記号の画面を日本語から開いた
-    /** メールの欄なら "@"、URL の欄なら "/"。空白の両側を、' と ? の代わりに、これと . にする */
+    /** メールの欄なら "@"、URL の欄なら "/"。空白の両側を、コンマと ? の代わりに、これと . にする */
     var extra = ""; set(v) { if (field != v) { field = v; if (layout == Layout.ENGLISH) { flush(); keys = build(layout); place() } } }
     var stay = false                                            // 数字の欄など、記号の画面のままにする
     private var marked = false                                  // 記号の画面で何か打った
@@ -102,7 +102,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             lang("ABC") + f("sym", "123", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, 1.25f) + Key(",", "、", 3.75f, 3, chars = listOf("、")) + f("space", "空白", 4.75f, 3, 2f) + Key(".", "。", 6.75f, 3, chars = listOf("。")) + f("enter", "↵", 7.75f, 3, 2.25f))
             .map { Key(it.id, it.label, it.col, it.row, it.w, it.chars, it.act, it.repeat) }
         Layout.ENGLISH -> row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, .5f) + f("shift", "⇧", 0f, 2, 1.5f) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
-            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + (if (extra.isEmpty()) side("'", listOf("\"", "’", "-"), 2.5f) + side("?", listOf("!", ".", ",", ":"), 6.65f) else side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ",") , 6.65f)) + f("space", "space", 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
+            lang("あいう") + f("sym", "123", 1.25f, 3, 1.25f) + (if (extra.isEmpty()) side(",", listOf("'", ".", "\"", "-"), 2.5f) + side("?", listOf("!", ".", ":"), 6.65f) else side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ",") , 6.65f)) + f("space", "space", 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
         // 123 と #+=。日本語（ローマ字）から開いたときは、？ ！ などを全角にする（半角の ? は出さない）
         Layout.SYMBOL -> when {
             page == 0 -> row("1234567890", 0, 0f) + row(if (jaSymbols) "-/：@（）「」¥&" else "-/:;()¥&@\"", 1, 0f)
