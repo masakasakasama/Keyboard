@@ -93,6 +93,10 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var spaced = false                        // 直前の操作が空白
     private var editingExisting = false
     private var gap = false                           // 直前に , ? ! を打った。次に字を打ったら、先に空白を入れる
+    private var picked = false                        // fixed は、候補を選んで変えた語（自動の直しではない）
+    private var tried: Triple<String, String, Boolean>? = null  // 直前に自動で直した語: 前の文章, 打ったまま, その後に消したか
+    /** 直したものを消して、同じ所に同じ綴りを打ち直した */
+    private fun again() = tried?.let { it.third && it.first == before && it.second.equals(word, true) } == true
     private fun wantsGap() = gap && !plain && !noFix && GAP.containsMatchIn(ed.before(40))
     /** ? か ! の直後で、次の字の前に空白が入る（＝次は文の始め） */
     val gapCap get() = !active && wantsGap() && ed.before(1).let { it == "?" || it == "!" }
@@ -109,7 +113,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 空白を押すと入る候補の番号 */
     val strong: Int get() = if (active) (if (auto.isEmpty() || word.length == 1 && !word.equals("i", true)) 0 else cands.indexOf(auto)) else -1
 
-    fun reset() { gap = false; contextPending = false; word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; onChange() }
+    fun reset() { gap = false; contextPending = false; word = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; tried = null; picked = false; onChange() }
     /** 利用者がカーソルを動かした */
     fun moved() { gap = false; if (waiting || cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
     private fun reopen(): Boolean {
@@ -171,11 +175,11 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         choices = o?.complete ?: emptyList()
         // ' を補うだけの直しは、わざわざ元に戻した語でないかぎり行う
         val mineAlready = own.any { it.key.lowercase() == low && (it.value >= KEEP || !apos && !doubt) }
-        auto = if (o == null || slang || editingExisting || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready) "" else o.auto
+        auto = if (o == null || slang || editingExisting || !prefs.enFix || noFix || (light && !apos) || (caps && word.length > 1) || mineAlready || again()) "" else o.auto
         val mine = own.entries.filter { it.key.length > word.length && it.key.lowercase().startsWith(low) && low.length > 1 }.sortedByDescending { it.value }.map { it.key }.take(2)
         val seen = o?.cands ?: emptyList()
         val joined = if (o == null || o.known || seen.any { it.lowercase().startsWith(low) }) null else join(low)
-        if (!slang && !editingExisting && joined != null && ' ' !in auto && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && joined.second) auto = fit(joined.first)
+        if (!slang && !editingExisting && joined != null && ' ' !in auto && (auto.isEmpty() || joined.first.substringAfter(' ').length > 4) && !light && !noFix && prefs.enFix && !mineAlready && !again() && joined.second) auto = fit(joined.first)
         // ' の付く形（I'm・don't・you're など）は、途中まで打ったところから出す
         val short = if (low.length > 1 || low == "i") SHORT.filter { val x = it.lowercase(); x != low && (x.startsWith(low) || x.replace("'", "").startsWith(low)) }.sortedByDescending { it.lowercase().substringBefore('\'') == low }.take(if (low == "i" || SHORT.any { it.lowercase().substringBefore('\'') == low }) 4 else 2) else emptyList()
         val lone = word.length == 1 && low != "i"   // 1字目では、空白を押したときの直し（s → a）を候補に目立たせない
@@ -203,6 +207,8 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private fun commitWord(fix: String, tail: String) {
         val w = word; var out = fix.ifEmpty { w }; val options = choices; val left = before
         val wasEditing = editingExisting
+        val stay = again(); if (stay) { out = w; remember(w, KEEP) }   // 消して打ち直した＝直してほしくない
+        tried = if (out != w && !out.equals(w, true)) Triple(left, w, false) else null; picked = false
         contextAccepted(); metric(EnglishInputEvent.WORD)
         if (out != w) metric(EnglishInputEvent.FIX)
         editingExisting = false; choices = emptyList()
@@ -359,10 +365,11 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         if (!active && wantsGap()) ed.commit(" ")
         gap = false
         val own = active && i == 0
-        val old = word; val replacing = editingExisting
+        val old = word; val replacing = editingExisting; var rest = ""
         if (replacing) {
             val suffix = TOKEN_AT_START.find(ed.after(80))?.value.orEmpty()
             if (suffix.isNotEmpty() && !ed.deleteAfter(suffix)) return
+            rest = suffix
         }
         val next = ed.after(1)   // 後ろに空白があれば、足した空白と合わせて1つにする。, や . の前には足さない
         val tail = if (next.isNotEmpty() && next != " " && next != "\n" && (replacing || next in PUNCT)) "" else " "
@@ -372,13 +379,17 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         ed.commit(w + tail); if (tail == " ") oneSpace()
         if (old.isNotEmpty()) metric(EnglishInputEvent.WORD); onCommit()
         correctionNotice = if (old.isNotEmpty() && old != w) "$old → $w" else null
-        if (!replacing) reconsider(w, tail) else recents.clear()
+        tried = null; picked = false
+        val changed = if (!replacing) reconsider(w, tail) else { recents.clear(); false }
+        // 候補を選んで変わった語も、日本語と同じように ↩ で戻せる
+        if (!changed && old.isNotEmpty() && !w.equals(old + rest, true)) { fixed = old + rest to w + tail; picked = true; correctionNotice = null }
         if (own) remember(w, if (apos || doubt) KEEP else 2)  // 打ったままの語をわざわざ選んだら、すぐ覚える
         autoSpace = tail.isNotEmpty(); spaced = false; cands = emptyList(); think()
     }
 
     /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */
     fun backspace(): Boolean {
+        tried = tried?.copy(third = true)
         gap = false; spaced = false; autoSpace = false; last = null; recents.clear(); correctionNotice = null
         if (active) {
             word = word.dropLast(1); pos.removeAt(pos.size - 1)
@@ -394,14 +405,17 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     /** 直した語を元に戻せるなら、その元の語 */
     val undoable get() = fixed?.first
-    /** 直したものを、打ったままに戻す。2回戻した語は、次から直さない */
+    /** 直したものを、打ったままに戻す。1回戻した語は、次から直さない。
+     * 次の語を見て直したもの（your → you're など）は、ふだん正しく使う語なので2回で覚える */
     fun undo() {
         val f = fixed ?: return; fixed = null
         if (ed.before(f.second.length) != f.second) { contextPending = false; onChange(); return }
         val tail = f.second.takeLastWhile { !it.isLetterOrDigit() }
         ed.delete(f.second.length); ed.commit(f.first + tail)
+        tried = null
+        if (picked) { picked = false; recents.clear(); correctionNotice = null; cands = emptyList(); onChange(); return }
         metric(if (contextPending) EnglishInputEvent.CONTEXT_UNDO else EnglishInputEvent.UNDO); contextPending = false
-        if (back.isNotEmpty() && ' ' in f.first) remember(back, KEEP / 2) else remember(f.first, KEEP / 2)
+        if (back.isNotEmpty() && ' ' in f.first) remember(back, KEEP / 2) else if (back.isNotEmpty()) remember(f.first, KEEP / 2) else remember(f.first, KEEP)
         back = ""; recents.clear(); correctionNotice = null; cands = emptyList(); onChange()
     }
 

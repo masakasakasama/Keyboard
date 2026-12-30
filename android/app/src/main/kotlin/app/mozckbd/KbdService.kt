@@ -50,10 +50,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         super.onCreate()
         prefs = Prefs(this)
         clips = Clips.get(this)
-        habits = Habits(File(filesDir, "habits.tsv"))
+        habits = Habits(File(filesDir, "habits.tsv")); noFix = prefs.noFixJa
         clips.typingElsewhere = { isInputViewShown && currentInputBinding?.let { MainSide.user(it.uid) != MainSide.user(android.os.Process.myUid()) } == true }
         clips.onChange = { panel?.fill(); render() }
-        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.starters = ::starters; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
+        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.rejected = { it in noFix }; comp.reject = { y, on -> if (!noLearn && !secret && (y in noFix) != on) { noFix = if (on) noFix + y else noFix - y; prefs.noFixJa = noFix } }; comp.starters = ::starters; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
         en = EnglishComposer(this, prefs, ::render) { kb?.confirmTouches() }; en.defer = { f -> later.post { f() } }; en.own = ::mine; en.usual = ::usual; en.copied = { w -> prefs.words.filter { it.first.lowercase().startsWith(w.lowercase()) && !secret && w.length > 1 }.map { it.second } + copied(w) }; en.emoji = { if (prefs.emojiLevel > 0) EmojiWords.shown(EmojiWords.en(it)) else emptyList() }; en.onAccuracy = { kb?.englishEvent(it) }
         val main = Handler(Looper.getMainLooper())
         thread {  // 辞書の取り出しと読み込みは裏で行う。終わるまでは、かなのまま打てる
@@ -178,7 +178,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     /** 設定画面で頼まれた「学習の消去」を行う。頼まれたことは保存してあるので、後からでも必ず消す */
-    private fun wipeIfAsked() { if (Mozc.ready && prefs.wipeDone != prefs.wipeMozc) { Mozc.eval("clear"); Mozc.eval("sync"); habits.clear(); prefs.wipeDone = prefs.wipeMozc } }
+    private var noFix: Set<String> = emptySet()   // 直しを断った読み
+    private fun wipeIfAsked() { if (Mozc.ready && prefs.wipeDone != prefs.wipeMozc) { Mozc.eval("clear"); Mozc.eval("sync"); habits.clear(); noFix = emptySet(); prefs.noFixJa = noFix; prefs.wipeDone = prefs.wipeMozc } }
 
     override fun onFinishInputView(finishing: Boolean) {
         super.onFinishInputView(finishing)

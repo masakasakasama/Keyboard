@@ -352,3 +352,19 @@ index 0f7c283..f0c3a69 100644
            if (collocation_filter_.Exists(cur, next)) {
              DCHECK(VerifyNaturalContent(next_seg->candidate(j),
                                          next_seg->candidate(0), RIGHT))
+diff --git a/src/engine/engine_output.cc b/src/engine/engine_output.cc
+index c6f3b34..6d1693a 100644
+--- a/src/engine/engine_output.cc
++++ b/src/engine/engine_output.cc
+@@ -98,8 +98,9 @@ void FillCandidateWord(const converter::Candidate& segment_candidate,
+                        commands::CandidateWord* candidate_word_proto) {
+   candidate_word_proto->set_id(id);
+   candidate_word_proto->set_index(index);
+-  if (base_key != segment_candidate.content_key) {
+-    candidate_word_proto->set_key(segment_candidate.content_key);
++  // 「わたしの」の content_key は「わたし」だけなので、読み全体を渡す
++  if (base_key != segment_candidate.key) {
++    candidate_word_proto->set_key(segment_candidate.key);
+   }
+   candidate_word_proto->set_value(segment_candidate.value);
+ 

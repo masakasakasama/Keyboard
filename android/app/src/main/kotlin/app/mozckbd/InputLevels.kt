@@ -22,6 +22,8 @@ object InputLevels {
     fun ownFirst(level: Int) = level >= 6
     /** 何回書いたら「よく書く」とみなすか（打っている途中の並び） */
     fun ownTimes(level: Int) = if (level >= 7) 1 else 2
+    /** 消すキーを押し続けたとき、次の1字を消すまでの間。だんだん速くする */
+    fun eraseMs(n: Int) = maxOf(22L, 55L - n.coerceAtMost(40) * 3 / 2)
     /** 英語の候補の数 */
     fun english(level: Int) = if (level >= 9) 16 else 10
 }

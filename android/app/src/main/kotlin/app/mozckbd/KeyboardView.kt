@@ -263,7 +263,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                     override fun run() { if (p.slide) { if (p.at < 14 * dp) step(-1) else if (p.at > width - 14 * dp) step(1) }; main.postDelayed(this, 80) }
                 }.also { main.postDelayed(it, 80) }
                 if (k.act == null && k.alts.isNotEmpty()) p.hold = Runnable { p.alt = 0; if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); invalidate() }.also { main.postDelayed(it, 330) }
-                if (k.repeat) { fire(k, 0); p.repeated = true; p.tick = object : Runnable { override fun run() { fire(k, 0); main.postDelayed(this, 55) } }.also { main.postDelayed(it, 420) } }
+                if (k.repeat) { fire(k, 0); p.repeated = true; p.tick = object : Runnable { var n = 0; override fun run() { fire(k, 0); main.postDelayed(this, if (k.act == "back") InputLevels.eraseMs(n++) else 55L) } }.also { main.postDelayed(it, 420) } }
             }
             MotionEvent.ACTION_MOVE -> for (n in 0 until e.pointerCount) presses[e.getPointerId(n)]?.let { p ->
                 if (p.alt >= 0) p.alt = ((p.key.rect.centerX() + e.getX(n) - p.x - altLeft(p)) / cell(p)).toInt().coerceIn(0, p.key.alts.size - 1)

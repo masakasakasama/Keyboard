@@ -33,8 +33,13 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     for ((k, w) in listOf("dont" to "don't", "im" to "I'm", "i cant" to "I can't", "i dont know what youre" to "I don't know what you're", "recieve" to "receive", "hello" to "hello")) fin(k, w)
     e.text.clear(); c.reset(); type("i dont"); c.settle(); check("手が止まったら", e.comp, e.comp == "don't"); type("e"); check("続きを打てば戻る", e.comp, e.comp == "donte")
     e.text.clear(); c.reset(); type("dont"); c.finish(); c.symbol("?"); check("記号", e.text, e.text.toString() == "don't?")
-    undo("teh ", "teh "); t("1回戻しただけなら、次も直す", "teh ", "the "); undo("teh ", "teh ")
-    check("戻した語を覚える", st.enWords.trim(), "teh" in st.enWords); t("覚えた語は直さない", "teh ", "teh "); st.enWords = ""
+    undo("teh ", "teh ")
+    check("戻した語を覚える", st.enWords.trim(), "teh" in st.enWords); t("1回戻した語は直さない", "teh ", "teh "); st.enWords = ""
+    t("消して打ち直したら、そのまま", "teh <<<<teh ", "teh "); t("次からも直さない", "teh ", "teh "); st.enWords = ""
+    t("途中まで消して打ち直しても", "I saw teh <<<eh ", "I saw teh "); t("次からも直さない", "teh ", "teh "); st.enWords = ""
+    t("別の語に打ち直す", "teh <<<<then ", "then "); t("別の所の同じ間違いは直す", "teh teh ", "the the "); check("断っていない語は覚えない", st.enWords, "teh" !in st.enWords)
+    e.text.clear(); c.reset(); type("teh "); c.reset(); e.text.clear(); type("teh "); check("送った後の同じ間違いは直す", e.text, e.text.toString() == "the "); st.enWords = ""
+    e.text.clear(); c.reset(); type("tom"); c.pick(c.labels.indexOf("tomorrow")); check("選んだ候補も戻せる", c.undoable, c.undoable == "tom"); c.undo(); check("戻した後", e.text, e.text.toString() == "tom "); check("補完を戻しても覚えない", st.enWords, "tom" !in st.enWords); st.enWords = ""
     t("途中で消す", "helo<<llo ", "hello "); t("全部消す", "ab<<", "")
     e.text.clear(); c.reset(); type("tom"); check("補完", c.labels, c.labels[0] == "“tom”" && c.labels.any { it.startsWith("tomorrow", true) })
     c.pick(c.labels.indexOfFirst { it.startsWith("tomorrow", true) }); check("補完を選ぶ", e.text, e.text.toString().equals("tomorrow ", true)); type("."); check("空白を詰める", e.text, e.text.endsWith("w."))
@@ -87,7 +92,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     st.enWords = ""
     c.light = true; t("補助を断る欄でも ' は補う", "im planning teh dont ", "I'm planning teh don't "); c.light = false
     st.enWords = "im\t5"; t("前に覚えてしまった im も直す", "im here ", "I'm here "); st.enWords = ""
-    undo("im ", "im "); t("1回だけなら次も直す", "im ", "I'm "); undo("im ", "im "); t("2回戻した im は残す", "im ", "im "); st.enWords = ""
+    undo("im ", "im "); t("1回戻した im は残す", "im ", "im "); st.enWords = ""
     // よくあるつづり間違いと、最後の1字の抜け。直しを切っている間に打った間違いを、覚えた語にしない
     t("つづり", "exemples recieve definately seperate becuase wierd equivalen ", "examples receive definitely separate because weird equivalent ")
     st.enFix = false; repeat(3) { t("直さないで打つ", "becuase ", "becuase ") }; st.enFix = true; t("間違いは覚えない", "becuase ", "because "); st.enWords = ""

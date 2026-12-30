@@ -52,6 +52,14 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         val w = list.filter { it !in e }; val n = if (emojiLevel > 2) 1 else if (hand.isEmpty()) 3 else 2
         return w.take(n) + e + w.drop(n)
     }
+    /** 打ち間違いの直しを断った読み。同じ読みには、もう直し案を出さない */
+    var rejected: (String) -> Boolean = { false }
+    var reject: (String, Boolean) -> Unit = { _, _ -> }
+    private var plain: List<String> = emptyList()        // 打った分だけを変換した候補
+    private var fixes: Pair<String, List<String>>? = null  // 出した直し案と、そのときの読み
+    private var refused: String? = null                  // 直し案を選ばずに確定した読み。すぐ消したり取り消したりしなければ覚える
+    private fun settle() { refused?.let { reject(it, true) }; refused = null }
+    private fun chosen(yomi: String, text: String) { refused = fixes?.takeIf { it.first == yomi && yomi.length > 1 && it.second.isNotEmpty() && text !in it.second }?.first; fixes = null }
     /** 文の書き出しに出す言葉 */
     var starters: () -> List<String> = { emptyList() }
     private var context = ""
@@ -72,14 +80,16 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 直前の確定を取り消して、かなに戻す。学習も取り消す */
     fun undo() {
         val (yomi, text) = last ?: return
-        last = null
+        last = null; refused = null
         if (active || ed.before(text.length) != text) { onChange(); return }
+        reject(yomi, false)
         Mozc.eval("undo")
         ed.delete(text.length); context = ed.before(60); comp = yomi; raw = ""
         refresh(); asIs = true
     }
 
     fun reset() {
+        settle(); fixes = null; plain = emptyList()
         comp = ""; converting = false; cands = emptyList(); parts = emptyList(); context = ""; last = null; asIs = false
         Mozc.eval("cancel"); Mozc.eval("new")
         onChange()
@@ -88,7 +98,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun input(text: String) {
         val s = questionWidth(text)
         if (converting) submit()
-        last = null; asIs = false
+        settle(); last = null; asIs = false
         if (!active) context = ed.before(60)
         raw = if (romaji && post.isEmpty() && (pre.isEmpty() || raw.isNotEmpty())) (if (pre.isEmpty()) s else raw + s) else ""
         pre = if (romaji) Romaji.convert(pre + s) else pre + s
@@ -101,11 +111,13 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         val front = if (pre.isNotEmpty() && post.isNotEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", Romaji.finish(pre))?.cands?.take(4) } else null
         val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
-        else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed }
+        else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed; plain = o?.plain ?: emptyList()
+            val wrong = o?.fixes.orEmpty(); fixes = kana to wrong
+            if (wrong.isNotEmpty() && rejected(kana)) { cands = cands.filter { it !in wrong }; fixes = null; fixed = null } }
         front?.filter { it != cands.firstOrNull() }?.take(3)?.let { p -> parts = p; cands = cands.take(1) + p + cands.drop(1).filter { it !in p } }
         // 本人が前にも続けて書いた言葉を先頭へ。打ち間違いの直し案が1番目のときは、その次
         if (InputLevels.ownFirst(ahead) && post.isEmpty() && kana == pre && cands.size > 1) usual(context).let { u ->
-            val i = cands.indexOfFirst { c -> u.any { it.startsWith(c) || c.startsWith(it) } }; val to = if (fixed == null) 0 else 1
+            val i = cands.indexOfFirst { c -> u.any { it.startsWith(c) || c.startsWith(it) } }; val to = if (fixed == null && cands.getOrNull(i) in plain) 0 else 1   // 1番目は、打った分だけの変換のまま
             if (i > to) cands = cands.toMutableList().apply { add(to, removeAt(i)) }
         }
         if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
@@ -146,7 +158,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** Mozc の返事を画面に反映する */
     private fun take(o: Mozc.Out, tail: String = "") {
         val yomi = comp.removeSuffix(tail)
-        o.result?.let(::questionWidth)?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
+        o.result?.let(::questionWidth)?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; last?.let { l -> chosen(l.first, l.second) }; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
         cands = o.cands; parts = emptyList()
         val rest = o.preedit
         if (rest.isEmpty()) {
@@ -220,7 +232,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         }
         val shown = comp
         val o = Mozc.eval("submit")
-        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); reset(); last = shown to shown; onChange() } else take(o)
+        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); chosen(shown, shown); val r = refused; refused = null; reset(); refused = r; last = shown to shown; onChange() } else take(o)
         return true
     }
 
@@ -252,7 +264,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     fun backspace(): Boolean {
-        if (!active) { if (cands.isNotEmpty() || last != null) reset(); return false }
+        if (!active) { refused = null; if (cands.isNotEmpty() || last != null) reset(); return false }
         if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1); while (raw.isNotEmpty() && Romaji.convert(raw) != pre) raw = raw.dropLast(1) } else { typed?.let { comp = it }; refresh(); asIs = true; return true }
         refresh()
         if (!active) onChange()

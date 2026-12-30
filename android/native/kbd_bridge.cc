@@ -284,6 +284,15 @@ struct Bridge::Impl {
     return at;
   }
 
+  // 打った読みを、そのまま漢字などにしただけの候補か（続きの予測・打ち間違いの直し・絵文字や記号ではない）
+  static bool Plain(const mozc::commands::CandidateWord& c, const std::string& typed) {
+    if (c.has_key() && c.key() != typed) return false;
+    for (const int a : c.attributes()) if (a == mozc::commands::TYPING_CORRECTION) return false;
+    if (HalfMark(c.value())) return false;
+    const unsigned char x = c.value().empty() ? 0xFF : c.value()[0];
+    return x < 0xE2 || (x >= 0xE3 && x < 0xEF) || (x == 0xEF && typed == c.value());
+  }
+
   std::string Json(const Output& o, bool order = false) {
     std::string s = "{\"preedit\":[";
     for (int i = 0; i < o.preedit().segment_size(); ++i) {
@@ -294,18 +303,43 @@ struct Bridge::Impl {
     }
     s += "],\"cands\":[";
     int n = 0;
-    std::vector<int> at; if (order) at = Places(o);
+    std::vector<int> at, plain, fixes; std::string typed;
+    if (order) {
+      at = Places(o);
+      for (const auto& g : o.preedit().segment()) typed += g.key();
+      // 1番目は必ず、打った分だけの変換にする。予測や直しは2番目から
+      const auto it = std::find_if(at.begin(), at.end(), [&](int i) { return Plain(o.all_candidate_words().candidates(i), typed); });
+      const bool found = it != at.end();
+      // かなにしかならず、しかも元の順で1番目でもないなら（ありが→アリガ）、打ったままのかなを出す
+      const auto kana = [&](int i) { for (const auto& x : Chars(o.all_candidate_words().candidates(i).value())) if (x < "ぁ" || x > "ー") return false; return true; };
+      if (typed.empty() || at.empty()) {
+      } else if (found && (it == at.begin() || !kana(*it))) std::rotate(at.begin(), it, it + 1);
+      else {
+        const auto raw = std::find_if(at.begin(), at.end(), [&](int i) { return o.all_candidate_words().candidates(i).value() == typed; });
+        if (raw != at.end()) std::rotate(at.begin(), raw, raw + 1);
+        else { s += Q(typed); plain.push_back(n++); }
+      }
+    }
     for (int i = 0; i < o.all_candidate_words().candidates_size(); ++i) {
       const auto& c = o.all_candidate_words().candidates(order ? at[i] : i);
       if (n >= limit) break;
       if (HalfMark(c.value())) continue;
+      if (order) {
+        if (Plain(c, typed)) plain.push_back(n);
+        for (const int a : c.attributes()) if (a == mozc::commands::TYPING_CORRECTION) { fixes.push_back(n); break; }
+      }
       if (n++) s += ",";
       s += Q(c.value());
     }
     s += "]";
+    for (const auto& [k, v] : {std::pair{"plain", &plain}, std::pair{"fixes", &fixes}}) if (!v->empty()) {
+      s += std::string(",\"") + k + "\":[";
+      for (size_t i = 0; i < v->size(); ++i) s += (i ? "," : "") + std::to_string((*v)[i]);
+      s += "]";
+    }
     // 1番目が打ち間違いの直し案なら、その読み
     if (o.all_candidate_words().candidates_size()) {
-      const auto& c = o.all_candidate_words().candidates(0);
+      const auto& c = o.all_candidate_words().candidates(order ? at[0] : 0);
       bool fixed = false;
       for (const int a : c.attributes()) fixed |= a == mozc::commands::TYPING_CORRECTION;
       if (fixed) {  // 続きまで予測したものは除く

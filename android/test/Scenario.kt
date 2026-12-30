@@ -27,7 +27,18 @@ fun main(a: Array<String>) {
     if (a.size > 4 && File(a[4]).exists()) {
         Mozc.eval("fixdata", a[4]); check("並べ替えの表", "", Mozc.eval("rankdata", File(a[4]).parent + "/rank.tab") != null)
         clear(); type("よほくへんかん"); check("打ち間違いを直す", c.cands.take(3), "予測変換" in c.cands.take(3)); c.pick(c.cands.indexOf("予測変換")); check("直した言葉で確定", e.text, e.text.toString() == "予測変換" && !c.active)
-        clear(); type("よほくへんかん"); check("直した言葉が1番目", c.cands.take(3), c.cands[0] == "予測変換"); c.convert(); check("変換キーでも直る", e.comp, e.comp == "予測変換"); c.backspace(); check("消すキーで打ったままに戻る", e.comp, e.comp == "よほくへんかん"); c.convert(); c.submit(); check("変換キーで直して確定", e.text, e.text.toString() == "予測変換" && !c.active)
+        clear(); type("よほくへんかん"); check("1番目は打った分だけの変換、直しは2番目", c.cands.take(3), c.cands[0] != "予測変換" && c.cands[1] == "予測変換"); c.convert(); check("変換キーも打った分だけ", e.comp, e.comp != "予測変換"); c.backspace(); check("消すキーで打ったままに戻る", e.comp, e.comp == "よほくへんかん"); c.reset(); e.comp = ""
+        // 1番目は、打った分だけの変換。続きの予測や直しは2番目から
+        for ((b, y, w) in listOf(Triple("", "きょうは", "今日は"), Triple("", "わたしの", "私の"), Triple("", "あしたの", "明日の"), Triple("", "けんさ", "検査"), Triple("", "ありが", "ありが"), Triple("", "かくに", "かくに"), Triple("", "らーめん", "ラーメン"), Triple("", "あ", "あ"), Triple("を", "かく", "書く"))) { clear(); e.text.append(b); type(y); check("1番目 $y", c.cands.take(3), c.cands[0] == w) }
+        clear(); type("ありが"); check("予測は2番目から", c.cands.take(3), "ありがとう" in c.cands.take(3)); c.pick(0); check("かなの1番目を選ぶ", e.text, e.text.toString() == "ありが"); Mozc.eval("clear")
+        c.usual = { listOf("検索する") }; clear(); type("けんさ"); check("本人の続きも2番目から", c.cands.take(3), c.cands[0] == "検査" && c.cands[1].startsWith("検索")); c.usual = { emptyList() }
+        // 直し案を選ばずに確定した読みには、もう出さない。すぐ取り消した・消したときは覚えない
+        run { var no = setOf<String>(); c.rejected = { it in no }; c.reject = { y, on -> no = if (on) no + y else no - y }
+            clear(); type("よほくへんかん"); c.submit(); c.undo(); c.reset(); check("取り消したら覚えない", no, no.isEmpty())
+            clear(); type("よほくへんかん"); c.submit(); c.backspace(); type("あ"); check("すぐ消したら覚えない", no, no.isEmpty())
+            clear(); type("よほくへんかん"); c.pick(1); type("あ"); check("直し案を選んだら覚えない", no, no.isEmpty())
+            clear(); type("よほくへんかん"); c.submit(); type("あ"); check("断った読みを覚える", no, no == setOf("よほくへんかん")); clear(); type("よほくへんかん"); check("もう直し案を出さない", c.cands.take(4), "予測変換" !in c.cands)
+            c.submit(); c.undo(); c.reset(); clear(); type("よほくへんかん"); check("取り消すと、また出す", c.cands.take(3), "予測変換" in c.cands); c.rejected = { false }; c.reject = { _, _ -> }; clear(); Mozc.eval("clear") }
         clear(); type("よほくへんかん"); c.submit(); check("確定キーは打ったまま", e.text, e.text.toString() == "よほくへんかん"); Mozc.eval("clear")
         clear(); type("よそくへんかん"); check("正しければそのまま", c.cands.take(3), c.cands[0] == "予測変換")
         clear(); c.romaji = true; 
