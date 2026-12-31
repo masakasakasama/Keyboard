@@ -244,6 +244,7 @@ class SettingsActivity : Activity() {
         }
         card("このアプリ") {
             note("版：${version()}\n新しい版は、別アプリ「Fude 更新」で入れます。")
+            btn("版ごとの変更を見る") { AlertDialog.Builder(this).setMessage(assets.open("changes.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
             btn("ライセンスを見る") { AlertDialog.Builder(this).setMessage(assets.open("licenses.txt").bufferedReader().readText()).setPositiveButton("閉じる", null).show() }
         }
     }
