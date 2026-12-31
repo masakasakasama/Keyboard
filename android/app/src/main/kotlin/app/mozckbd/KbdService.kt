@@ -375,6 +375,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emojiLevel = prefs.emojiLevel; en.emojiLevel = prefs.emojiLevel; comp.emoji = if (prefs.emojiLevel > 0 && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys && !searchingEmoji
         bar?.showEmoji = k.layout == Layout.ENGLISH
         bar?.correctionNotice = if (textUndo == null && !secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
+        bar?.editUndo = textUndo != null
         bar?.undoable = if (secret) null else textUndo?.label ?: (if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable)
         bar?.fresh = if (secret || searchingEmoji) null else fresh()?.let { it.text ?: "画像" }
         k.spaceLabel = if (comp.converting) "次候補" else if (comp.active || comp.held != null) "変換" else "空白"; k.composing = comp.active; k.stay = plainKeys

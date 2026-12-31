@@ -79,6 +79,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private fun paint() { clipBtn.setColorFilter(topSub); quietBtn.setColorFilter(if (quietOn) topAccent else topSub); handBtn.setColorFilter(if (toolsOpen) topAccent else topSub); calcBtn.setColorFilter(topSub); lookBtn.setColorFilter(if (lookOn) topAccent else topSub); trBtn.setColorFilter(topSub); emojiBtn.setColorFilter(topSub); gear.setTextColor(topSub) }
     /** 直前の確定を取り消せるなら、その読み。押すとかなに戻る */
     var undoable: String? = null
+    var editUndo = false // 確定済み文字の削除直後は、再編集の候補と一緒に取消を表示
     var correctionNotice: String? = null
     private var correctionIndex = -1
     private val correctionColor get() = if (pal.dark) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()
@@ -151,9 +152,9 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         fun put(t: String, c: Int, f: () -> Unit) = cell(t, 13f, f).apply { setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0); setTextColor(c) }.also { extra.addView(it, LayoutParams(-2, -1)) }
         if (!secret) {
             if (toolsOpen) for ((id, n) in listOf("left" to "左手", "both" to "両手", "right" to "右手")) put(n, if (id == side) topAccent else topSub) { toolsOpen = false; hand(id) }
-            else if (!typing) {
+            else if (!typing || editUndo) {
                 undoable?.let { y -> put(correctionNotice?.let { "↩ " + it.take(34) } ?: ("↩ " + if (y.length > 6) y.take(6) + "…" else y), if (correctionNotice != null) correctionColor else topAccent) { undo() }.apply { tag = "undo"; contentDescription = "確定を取り消す" } }
-                fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
+                if (!typing) fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
             }
         }
         if (waiting) { later = null; return }
