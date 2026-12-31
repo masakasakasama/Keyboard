@@ -350,7 +350,7 @@ class ScreenTest {
             assertTrue(cell(w).performLongClick()); idle(); lay(); shot("44_forget"); btn("forgetNo")!!.performClick(); idle(); assertNull(btn("forget")); assertEquals("きかい", text)
             cell(w).performLongClick(); idle(); btn("forgetYes")!!.performClick(); idle(); assertNull(btn("forget")); assertEquals("きかい", text)
             assertTrue(all(bar()).filterIsInstance<android.widget.TextView>().first { it.parent?.javaClass?.name?.endsWith("Rows") == true }.text.toString() != w)
-            cell(w).performLongClick(); idle(); kana("だ"); idle(); assertNull("打ち続けたら閉じる", btn("forget"))
+            cell(w).performLongClick(); idle(); kana("た"); idle(); assertNull("打ち続けたら閉じる", btn("forget"))
         }
         part("候補の2段") {
             Prefs(s).english = false; Prefs(s).twoRows = false; open(plain); lay(); val one = root.measuredHeight; kana("かい"); lay(); assertEquals(one, root.measuredHeight); shot("33_rows1")
