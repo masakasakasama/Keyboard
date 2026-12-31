@@ -23,8 +23,9 @@ class CandidateStabilityTest {
         { pick.add(it) }, {}, {}, {}, {}, {}, {}, {})
     private val root = FrameLayout(bar.context).apply {
         (bar.context as Activity).setContentView(this)
-        addView(bar, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(bar.grid, FrameLayout.LayoutParams(width, 120).apply { topMargin = 100 })
+        // apply の中の width は FrameLayout 自身の未レイアウト幅 (0)。テスト幅を明示する。
+        addView(bar, FrameLayout.LayoutParams(this@CandidateStabilityTest.width, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(bar.grid, FrameLayout.LayoutParams(this@CandidateStabilityTest.width, 120).apply { topMargin = 100 })
     }
 
     private fun layout() {
