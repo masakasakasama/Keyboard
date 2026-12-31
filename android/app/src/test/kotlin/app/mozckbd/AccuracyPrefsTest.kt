@@ -47,6 +47,22 @@ class AccuracyPrefsTest {
         assertEquals(PracticeScore(), p.practice("ja"))
     }
 
+    @Test fun qualityTotalsAreVersionedAndResetWithStats() {
+        val p = Prefs(RuntimeEnvironment.getApplication())
+        p.sp.edit().clear().commit()
+        val g = p.statsGen
+        p.addQuality(109, "ja", TypingQuality(keys=20, shown=12, picked=4), g)
+        p.addQuality(109, "de", TypingQuality(keys=10, shown=6, picked=2), g)
+        p.addQuality(110, "ja", TypingQuality(keys=11, deletes=2), g)
+        assertEquals(listOf(110,109), p.qualityVersions)
+        assertEquals(4L, p.quality(109,"ja").picked)
+        assertEquals(2L, p.quality(109,"de").picked)
+        assertEquals(2L, p.quality(110,"ja").deletes)
+        p.clearCounters()
+        p.addQuality(109,"ja",TypingQuality(keys=100),g)
+        assertTrue(p.qualityVersions.isEmpty())
+    }
+
     @Test fun handTuningIsSeparateAndCanResetWithoutClearingFlickOffsets() {
         val p = Prefs(RuntimeEnvironment.getApplication())
         p.sp.edit().clear().commit()

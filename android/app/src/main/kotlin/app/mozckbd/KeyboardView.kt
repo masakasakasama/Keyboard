@@ -14,6 +14,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.hypot
 
 enum class Layout(val kind: String) { KANA("kana"), ROMAJI("romaji"), ENGLISH("english"), SYMBOL("symbol"), NUMBER("symbol");
     /** 数字と記号の画面。指の学習も予測もしない */
@@ -95,7 +96,25 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long) { val flickDistance = InputLevels.flickDp(prefs.flickSensitivity) * dp; var slide = false; var ready = false; var fromY = y; var atY = y; var down = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
+    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long) {
+        val flickLevel = prefs.flickSensitivity
+        val flickDistance = InputLevels.flickDp(flickLevel) * dp
+        var peak = 0f
+        var slide = false
+        var ready = false
+        var fromY = y
+        var atY = y
+        var down = false
+        var from = x
+        var at = x
+        var dir = 0
+        var dx = 0f
+        var dy = 0f
+        var alt = -1
+        var hold: Runnable? = null
+        var repeated = false
+        var tick: Runnable? = null
+    }
     private val presses = LinkedHashMap<Int, Press>()
 
     // ---- 配列 ----
@@ -300,6 +319,26 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         return keys[t.indexOf(r)].also { if (!secret && !quiet && !layout.sym) model().typed(r, x, y) }
     }
 
+    private fun updateFlick(p: Press, event: MotionEvent, index: Int) {
+        p.dx = event.getX(index) - p.x
+        p.dy = event.getY(index) - p.y
+        if (learnFlick() && p.key.act == null) {
+            val distanceLevel = if (prefs.autoTune && event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER)
+                p.flickLevel else 0
+            if (distanceLevel != 0) {
+                for (history in 0 until event.historySize) {
+                    val dx = event.getHistoricalX(index, history) - p.x
+                    val dy = event.getHistoricalY(index, history) - p.y
+                    p.peak = maxOf(p.peak, hypot(dx, dy))
+                }
+                p.peak = maxOf(p.peak, hypot(p.dx, p.dy))
+            }
+            p.dir = flickModel().direction(p.dx, p.dy, p.flickDistance, true, prefs.autoTune, distanceLevel)
+        } else {
+            p.dir = FlickProfile.baseline(p.dx, p.dy, p.flickDistance)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex; val id = e.getPointerId(i)
@@ -340,30 +379,21 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                     while (p.slide && abs(p.at - p.from) >= SLIDE_DP * dp) { val d = if (p.at > p.from) 1 else -1; p.from += d * SLIDE_DP * dp; p.fromY += (p.atY - p.fromY) * .3f; p.down = false; step(d) }   // 横に動かすときの上下のぶれは数えない
                     while (p.slide && abs(p.atY - p.fromY) >= ROW_DP * dp) { val d = if (p.atY > p.fromY) 1 else -1; p.fromY += d * ROW_DP * dp; p.from = p.at; p.down = d > 0; stepY(d) }
                 }
-                if (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA) {
-                    val dx = e.getX(n) - p.x; val dy = e.getY(n) - p.y
-                    p.dx = dx; p.dy = dy
-                    p.dir = if (learnFlick() && p.key.act == null)
-                        flickModel().direction(dx, dy, p.flickDistance, true, prefs.autoTune) else FlickProfile.baseline(dx, dy, p.flickDistance)
-                }
+                if (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA) updateFlick(p, e, n)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 presses[id]?.let { p ->
-                    if (p.alt < 0 && (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA)) {
-                        p.dx = e.getX(i) - p.x; p.dy = e.getY(i) - p.y
-                        p.dir = if (learnFlick() && p.key.act == null)
-                            flickModel().direction(p.dx, p.dy, p.flickDistance, true, prefs.autoTune)
-                        else FlickProfile.baseline(p.dx, p.dy, p.flickDistance)
-                    }
+                    if (p.alt < 0 && (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA))
+                        updateFlick(p, e, i)
                 }
-                touchedAt = e.eventTime; release(id); touchedAt = 0
+                touchedAt = e.eventTime; release(id, e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER); touchedAt = 0
             }
             MotionEvent.ACTION_CANCEL -> flush()
         }
         invalidate()
         return true
     }
-    private fun release(id: Int) {
+    private fun release(id: Int, fingerUp: Boolean = false) {
         val p = presses.remove(id) ?: return; if (p.slide || p.ready) shown()
         p.tick?.let(main::removeCallbacks)
         p.hold?.let(main::removeCallbacks)
@@ -374,8 +404,13 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 val adjusted = if (layout == Layout.KANA && p.dir != FlickProfile.baseline(p.dx, p.dy, p.flickDistance)) 1L else 0L
                 count(InputCounters(keys = 1, adjusted = adjusted, flicks = if (layout == Layout.KANA && p.dir != 0 && p.key.chars.size == 5) 1 else 0))
                 if (learnFlick()) {
-                    if (p.key.chars.size == 5) flickModel().typed(p.dx, p.dy, p.flickDistance, p.dir, prefs.autoTune)
-                    else flickModel().neutral()
+                    if (p.key.chars.size == 5) {
+                        val rect = p.key.rect
+                        val centered = abs(p.x - rect.centerX()) <= rect.width() * .3f &&
+                            abs(p.y - rect.centerY()) <= rect.height() * .3f
+                        val level = if (fingerUp && centered) p.flickLevel else 0
+                        flickModel().typed(p.dx, p.dy, p.flickDistance, p.dir, prefs.autoTune, level, p.peak)
+                    } else flickModel().neutral()
                 }
             }
             fire(p.key, p.dir, p.x, p.y)
@@ -395,7 +430,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var shiftAt = 0L
     private fun fire(k: Key, dir: Int, x: Float = 0f, y: Float = 0f) {
         if (k.act != null) {
-            when (k.act) { "back" -> { count(InputCounters(deletes = 1)); if (learnFlick() && flickModel().deleted()) count(InputCounters(flickRejected = 1)); if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "rev", "left", "right", "slideL", "slideR" -> { discardFlicks(); prev.clear() }; "more" -> { page = 1 - page; keys = make(layout); place(); return }; "shift" -> {  // 1回で次の1字、すばやく2回で固定
+            when (k.act) { "back" -> { count(InputCounters(deletes = 1)); if (learnFlick() && flickModel().deleted(prefs.autoTune)) count(InputCounters(flickRejected = 1)); if (!quiet) model().deleted(); prev.removeLastOrNull() }; "mod" -> prev.add("゛"); "rev", "left", "right", "slideL", "slideR" -> { discardFlicks(); prev.clear() }; "more" -> { page = 1 - page; keys = make(layout); place(); return }; "shift" -> {  // 1回で次の1字、すばやく2回で固定
                     val t = SystemClock.uptimeMillis(); shift = if (shift == 2) 0 else if (t - shiftAt < 350) 2 else 1 - shift; shiftAt = t; return
                 }; else -> prev.clear() }
             listener.onAction(k.act)
@@ -417,7 +452,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     fun confirmTouches() {
         if (!secret && !quiet) {
             model().confirmed()
-            if (learnFlick()) flickModel().confirmed()
+            if (learnFlick()) flickModel().confirmed(prefs.autoTune) else discardFlicks()
         }
     }
     fun startField() { menu = null; at = -1; prev.clear(); models.values.forEach { it.discard() }; flicks.values.forEach { it.discard() } }

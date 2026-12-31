@@ -21,7 +21,14 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private val row = Rows(c)
     /** 候補の段数。高さは段数だけで決まり、候補の数では変わらない */
     var lines = 1; set(v) { if (field != v) { field = v; row.lines = v; look0 = null; words.layoutParams = words.layoutParams.apply { height = (wordsHeight(v) * dp).toInt() } } }
-    private val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
+    private var rowAnchor: Anchor? = null
+    private val scroll = object : HorizontalScrollView(c) {
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            rowAnchor?.let { scrollTo(restore(it, row) { v -> v.left }, 0) }
+            rowAnchor = null
+        }
+    }.apply { isHorizontalScrollBarEnabled = false; addView(row, FrameLayout.LayoutParams(-2, -1)); isFillViewport = true }
     /** 自動入力の候補（パスワードなど）。普通の候補が無いときだけ出す */
     var chips: List<View> = emptyList(); set(v) {
         field = v; chipRow.removeAllViews(); chipScroll.scrollTo(0, 0)
@@ -36,10 +43,18 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     /** 候補の行をたたむ（貼り付けの一覧を、アイコンのすぐ下から出す） */
     var folded = false; set(v) { if (field != v) { field = v; words.visibility = if (v) View.GONE else View.VISIBLE } }
     private val more = cell("▾", 18f) { open = !open }
-    val grid = ScrollView(c).apply { setBackgroundColor(pal.bg); visibility = View.GONE }
+    private var gridAnchor: Anchor? = null
+    val grid: ScrollView = object : ScrollView(c) {
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean = holdDuring(e) { super.dispatchTouchEvent(e) }
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            gridAnchor?.let { scrollTo(0, restore(it, flow) { v -> v.top }) }
+            gridAnchor = null
+        }
+    }.apply { setBackgroundColor(pal.bg); visibility = View.GONE }
     private val flow = Flow(c); private var cands: List<String> = emptyList()
     var open = false
-        set(v) { field = v; more.text = if (v) "▴" else "▾"; expand(v); if (v) fillGrid() }
+        set(v) { if (field != v) { field = v; more.text = if (v) "▴" else "▾"; expand(v); if (v) fillGrid() else gridAnchor = null } }
 
     // 打っていないときは、候補の左にいつも小さく並べる
     private fun icon(res: Int, name: String, t: String, f: () -> Unit) = ImageView(context).apply { setImageResource(res); setColorFilter(pal.sub); scaleType = ImageView.ScaleType.CENTER; contentDescription = name; tag = t; setOnClickListener { f() } }
@@ -83,6 +98,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     companion object {
         /** 長い候補どうしは、1番目と同じ所を … にして、違う所だけを見せる */
         fun differing(first: String, s: String): String {
+            if (s == first || s.length <= 6) return s
             var p = first.commonPrefixWith(s).length; var q = first.commonSuffixWith(s).length.coerceAtMost(minOf(first.length, s.length) - p)
             if (p < 4) p = 0 else p -= 1; if (q < 4) q = 0 else q -= 1
             if (p > 0 && s[p].isLowSurrogate()) p--; if (q > 0 && s[s.length - q].isLowSurrogate()) q--
@@ -99,6 +115,15 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         addView(words.apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (wordsHeight(1) * dp).toInt()))
         grid.addView(flow)
         row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { moreShown() } }
+        viewTreeObserver.addOnPreDrawListener {
+            if (presentationPending && !waiting && !folded && asking == null &&
+                isShown && (scroll.isShown && scroll.width > 0 || grid.isShown && grid.height > 0)
+            ) {
+                presentationPending = false
+                onPresented(cands.size, shownContext)
+            }
+            true
+        }
     }
 
     private fun cell(s: String, size: Float, on: (() -> Unit)?) = TextView(context).apply {
@@ -107,10 +132,10 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (on != null) { isClickable = true; setOnClickListener { on() }; val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)); background = a.getDrawable(0); a.recycle() }
     }
 
-    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1, corrected: Int = -1) {
+    fun show(list: List<String>, now: String, secret: Boolean, strong: Int = -1, corrected: Int = -1, candidateContext: Any? = null) {
         val typing = now == "-"; if (!typing) side = now
         if (typing || secret) toolsOpen = false
-        last = { show(list, now, secret, strong, corrected) }
+        last = { show(list, now, secret, strong, corrected, candidateContext) }
         for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else if (v === trBtn && !canTranslate || v === emojiBtn && !showEmoji) View.GONE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
         handBtn.setImageResource(when (side) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
         extra.removeAllViews()
@@ -122,34 +147,101 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
                 fresh?.let { f -> put("貼り付け: " + f.trim().replace('\n', ' ').let { if (it.length > 9) it.take(9) + "…" else it }, topAccent) { recent() } }
             }
         }
-        if (waiting) return
-        if (holding) { later = { words(list, strong, corrected) }; return }   // 候補を押している間は、並びを変えない
-        words(list, strong, corrected)
+        if (waiting) { later = null; return }
+        if (holding && !secret) { later = { words(list, strong, corrected, candidateContext) }; return }
+        later = null
+        words(list, strong, corrected, candidateContext)
     }
     /** 次の候補を計算している間。今の並びを見せたまま、押しても何もしない（一瞬消えてちらつくのを防ぐ） */
     var waiting = false
-    private var holding = false; private var later: (() -> Unit)? = null; private var look0: List<Any?>? = null
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+    var onPresented: (Int, Any?) -> Unit = { _, _ -> }
+    var onPicked: (Int, Any?) -> Unit = { _, _ -> }
+    private var presentationPending = false
+    private var holding = false
+    private var later: (() -> Unit)? = null
+    private var look0: List<Any?>? = null
+    private var shownContext: Any? = null
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean = holdDuring(e) { super.dispatchTouchEvent(e) }
+    private inline fun holdDuring(e: MotionEvent, dispatch: () -> Boolean): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) holding = true
-        val r = super.dispatchTouchEvent(e)
-        // 押した知らせは指を離した後に届くので、並べ替えはその後
+        val handled = dispatch()
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) post { settle() }
-        return r
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && !handled) settle()
+        return handled
     }
     private fun settle() { holding = false; val f = later; later = null; f?.invoke() }
     /** 見えている字で選ぶ。押している間に並びが変わっていても、別の候補にはならない */
-    private fun tap(i: Int) {
+    private fun tap(i: Int, fromGrid: Boolean = false) {
         val s = cands.getOrNull(i); if (s == null || waiting) return
-        settle(); val j = if (cands.getOrNull(i) == s) i else cands.indexOf(s); if (j >= 0) pick(j)
+        val context = shownContext
+        settle()
+        if (shownContext != context) return
+        val j = if (cands.getOrNull(i) == s) i else cands.indexOf(s)
+        if (j < 0) return
+        if (fromGrid) open = false
+        onPicked(i, context)
+        pick(j)
     }
-    private fun words(list: List<String>, strong: Int, corrected: Int) {
-        val now = listOf(list, strong, corrected, inkOnBar, pal.bg); if (now == look0 && row.childCount == list.size) return   // 同じなら、送った位置もそのまま
-        closeAsk(); look0 = now; cands = list; correctionIndex = corrected; chipsShown(); scroll.scrollTo(0, 0)
+
+    private data class Anchor(val text: String?, val offset: Int, val position: Int)
+    private fun anchor(
+        group: ViewGroup, position: Int, viewportSize: Int, incoming: Set<String>,
+        start: (View) -> Int, end: (View) -> Int
+    ): Anchor? {
+        if (position == 0) return null
+        val index = cands.indices.asSequence()
+            .filter { it < group.childCount && cands[it] in incoming }
+            .filter {
+                val child = group.getChildAt(it)
+                end(child) > position && start(child) < position + viewportSize
+            }
+            .minByOrNull { start(group.getChildAt(it)) }
+        if (index == null) return Anchor(null, 0, position)
+        return Anchor(cands[index], position - start(group.getChildAt(index)), position)
+    }
+    private fun restore(anchor: Anchor, group: ViewGroup, start: (View) -> Int): Int {
+        val text = anchor.text ?: return anchor.position
+        val index = cands.indexOf(text)
+        if (index < 0) return anchor.position
+        val child = group.getChildAt(index) ?: return anchor.position
+        return start(child) + anchor.offset
+    }
+
+    private fun words(list: List<String>, strong: Int, corrected: Int, candidateContext: Any?) {
+        val appearance = listOf(list, strong, corrected, inkOnBar, pal.bg, candidateContext)
+        if (appearance == look0 && row.childCount == list.size) return
+        val sameContext = shownContext == candidateContext && (candidateContext != null || cands == list)
+        if (sameContext) {
+            if (scroll.scrollX != 0 || open && grid.scrollY != 0) {
+                val incoming = list.toHashSet()
+                rowAnchor = rowAnchor ?: anchor(row, scroll.scrollX, scroll.width, incoming, { it.left }, { it.right })
+                if (open) gridAnchor = gridAnchor ?: anchor(flow, grid.scrollY, grid.height, incoming, { it.top }, { it.bottom })
+            }
+        } else {
+            rowAnchor = null
+            gridAnchor = null
+            scroll.scrollTo(0, 0)
+        }
+        if (list != cands || shownContext != candidateContext) presentationPending = list.isNotEmpty()
+        closeAsk()
+        look0 = appearance
+        shownContext = candidateContext
+        cands = list
+        correctionIndex = corrected
+        chipsShown()
         // 前の部品を使い回す（1打鍵ごとに作り直すと、そのぶん遅れる）
         while (row.childCount > list.size) row.removeViewAt(row.childCount - 1)
         while (row.childCount < list.size) { val i = row.childCount; row.addView(cell("", 18f) { tap(i) }.apply { setOnLongClickListener { ask(i) }; setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }) }
+        val labels = list.mapIndexed { i, s ->
+            val cell = row.getChildAt(i) as TextView
+            if (i > 0 && cell.paint.measureText(s) > wide * .5f) differing(list[0], s) else s
+        }
+        val repeatedLabels = labels.groupingBy { it }.eachCount().filterValues { it > 1 }
+        val fullLabels = list.toHashSet()
         list.forEachIndexed { i, s -> (row.getChildAt(i) as TextView).apply {
-            val t = if (i > 0 && paint.measureText(s) > wide * .5f) differing(list[0], s) else s
+            val label = labels[i]
+            val t = if (label in repeatedLabels || label in fullLabels || label.length >= s.length) s else label
             if (text.toString() != t) text = t
             contentDescription = if (t == s) null else s
             val on = i == strong; setTextColor(if (!on) inkOnBar else if (i == corrected) correctionColor else topAccent)  // 空白を押すとこれになる
@@ -166,10 +258,11 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private fun closeAsk() { val a = asking ?: return; asking = null; words.removeView(a); scroll.visibility = View.VISIBLE; more.visibility = View.INVISIBLE; moreShown(); chipsShown() }
     private fun ask(i: Int): Boolean {
         val s = cands.getOrNull(i); if (s == null || waiting) return false
+        val candidateContext = shownContext
         closeAsk(); if (open) open = false
         val a = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; tag = "forget"
             addView(cell("「$s」の記憶を消す？", 15f, null).apply { gravity = Gravity.CENTER_VERTICAL; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LayoutParams(0, -1, 1f))
-            addView(cell("消す", 16f) { closeAsk(); settle(); val j = if (cands.getOrNull(i) == s) i else cands.indexOf(s); if (j >= 0) forget(j) }.apply { tag = "forgetYes"; setTextColor(correctionColor); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LayoutParams(-2, -1))
+            addView(cell("消す", 16f) { closeAsk(); settle(); val j = if (cands.getOrNull(i) == s) i else cands.indexOf(s); if (j >= 0 && !waiting && shownContext == candidateContext) forget(j) }.apply { tag = "forgetYes"; setTextColor(correctionColor); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LayoutParams(-2, -1))
             addView(cell("やめる", 16f) { closeAsk() }.apply { tag = "forgetNo" }, LayoutParams(-2, -1)) }
         asking = a; scroll.visibility = View.GONE; more.visibility = View.GONE; words.addView(a, 0, LayoutParams(0, -1, 1f))
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); return true
@@ -180,8 +273,8 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     private fun moreShown() { if (asking != null) return; more.visibility = if (open || cands.isNotEmpty() && row.width > scroll.width && scroll.width > 0) View.VISIBLE else View.INVISIBLE }
     /** 広げた一覧。選んだら閉じてキーに戻る（次の候補は候補欄に出す） */
     private fun fillGrid() {
-        flow.removeAllViews(); grid.scrollTo(0, 0)
-        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { open = false; tap(i) }.apply { setOnLongClickListener { ask(i) }; setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
+        flow.removeAllViews(); if (gridAnchor == null) grid.scrollTo(0, 0)
+        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { tap(i, fromGrid = true) }.apply { setOnLongClickListener { ask(i) }; setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
     }
 
     /**

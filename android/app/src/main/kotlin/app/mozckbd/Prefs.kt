@@ -58,9 +58,22 @@ class Prefs(c: Context) : EnglishComposer.Store {
         e.apply()
     }
     fun clearCounters() = sp.edit().apply {
-        sp.all.keys.filter { it.startsWith("stats.") || it.startsWith("practice.") }.forEach { remove(it) }
-        remove("lag.ja"); remove("lag.en"); putInt("statsGen", statsGen + 1)
+        sp.all.keys.filter { it.startsWith("stats.") || it.startsWith("practice.") || it.startsWith("quality.") }.forEach { remove(it) }
+        remove("lag.ja"); remove("lag.en"); remove("lag.de"); putInt("statsGen", statsGen + 1)
     }.apply()
+    /** 版ごと・言語ごとの件数だけ。文章や時刻、入力先は保持しない。 */
+    val qualityVersions: List<Int> get() = sp.all.keys.mapNotNull { k ->
+        if (k.startsWith("quality.")) k.split('.').getOrNull(1)?.toIntOrNull() else null
+    }.distinct().sortedDescending()
+    fun quality(version: Int, lang: String): TypingQuality =
+        TypingQuality.parse(sp.getString("quality.$version.$lang", "")!!)
+    fun addQuality(version: Int, lang: String, delta: TypingQuality, generation: Int) {
+        if (!inputStats || quiet || generation != statsGen || lang !in listOf("ja", "en", "de")) return
+        val e = sp.edit().putString("quality.$version.$lang", (quality(version, lang) + delta).save())
+        val old = (qualityVersions + version).distinct().sortedDescending().drop(8).toSet()
+        sp.all.keys.filter { it.startsWith("quality.") && it.split('.').getOrNull(1)?.toIntOrNull()?.let { v -> v in old } == true }.forEach { e.remove(it) }
+        e.apply()
+    }
     fun practice(lang: String) = PracticeScore(sp.getLong("practice.$lang.chars", 0), sp.getLong("practice.$lang.errors", 0), sp.getLong("practice.$lang.trials", 0))
     fun addPractice(lang: String, result: PracticeScore) {
         if (!inputStats || quiet) return

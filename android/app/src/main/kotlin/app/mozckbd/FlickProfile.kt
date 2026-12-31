@@ -2,13 +2,23 @@ package app.mozckbd
 
 import kotlin.math.*
 
-/** かなフリックの方向だけを学ぶ。キーの位置・距離のしきい値・変換には触れない。 */
+/** かなフリックの方向と、タップとの境目を学ぶ。 */
 class FlickProfile(saved: String = "") {
     private data class Stat(var n: Float = 0f, var sum: Float = 0f)
-    private data class Sample(val direction: Int, val error: Float, val adjusted: Boolean = false, val tune: Boolean = false)
-    val tuner = DecisionTuner(saved.substringAfter("|", ""))
+    private data class DistanceSample(val level: Int, val axis: Int, val ratio: Float, val tap: Boolean)
+    private data class Sample(
+        val direction: Int,
+        val error: Float,
+        val adjusted: Boolean = false,
+        val tune: Boolean = false,
+        val distance: DistanceSample? = null,
+    )
+    private data class DistanceStats(val taps: Stat = Stat(), val flicks: Stat = Stat())
+
+    val tuner = DecisionTuner(saved.substringAfter("|", "").substringBefore("|"))
+    private val distances = mutableMapOf<Pair<Int, Int>, DistanceStats>()
     private val stats = Array(5) { Stat() }
-    // 中央タップや濁点も並べ、削除のときに直前のキーだけを取り除く。
+    // 教材にならないキーも並べ、削除のときに直前の入力だけを取り除く。
     private val pending = ArrayDeque<Sample>()
 
     init {
@@ -20,13 +30,26 @@ class FlickProfile(saved: String = "") {
             if (n.isFinite() && sum.isFinite() && n in 0f..MEMORY && abs(sum) <= n * CONFIDENT + .01f)
                 stats[i + 1] = Stat(n, sum)
         }
+        saved.substringAfter('|', "").substringAfter('|', "").split(';').forEach { row ->
+            val fields = row.split(',')
+            if (fields.size != 6) return@forEach
+            val level = fields[0].toIntOrNull()?.takeIf { it in 1..10 } ?: return@forEach
+            val axis = fields[1].toIntOrNull()?.takeIf { it in 1..4 } ?: return@forEach
+            val taps = readDistances(fields[2], fields[3], MIN_TAP, MAX_TAP) ?: return@forEach
+            val flicks = readDistances(fields[4], fields[5], MIN_FLICK, MAX_FLICK) ?: return@forEach
+            distances[level to axis] = DistanceStats(taps, flicks)
+        }
     }
 
-    /** 学習前・無効時は現行の四方向判定のまま。補正が効くのは方向の境界付近だけ。 */
-    fun direction(dx: Float, dy: Float, minDistance: Float, adaptive: Boolean, tune: Boolean = false): Int {
-        val raw = baseline(dx, dy, minDistance)
-        if (!adaptive || raw == 0) return raw
+    /** 距離補正は軸の近く、方向補正は角度の境界付近で使う。 */
+    fun direction(dx: Float, dy: Float, minDistance: Float, adaptive: Boolean, tune: Boolean = false, level: Int = 0): Int {
+        if (!adaptive) return baseline(dx, dy, minDistance)
+        val axis = axis(dx, dy)
         val angle = angle(dx, dy)
+        val factor = if (tune && abs(wrap(angle - AXES[axis])) <= DISTANCE_ANGLE)
+            distanceFactor(level, axis) else 1f
+        if (hypot(dx, dy) < minDistance * factor) return 0
+        val raw = axis
         val limit = if (tune) tuner.flickLimit else MAX_SHIFT
         if (abs(wrap(angle - AXES[raw])) <= 45f - limit) return raw
         val learned = (1..4).filter { stats[it].n >= MIN_SAMPLES }
@@ -37,35 +60,96 @@ class FlickProfile(saved: String = "") {
         return if (distance(raw) - distance(best) > 3f) best else raw
     }
 
-    /** 自信のある、補正されていないフリックだけを教材にする。打ち直しは学ばない。 */
-    fun typed(dx: Float, dy: Float, minDistance: Float, chosen: Int, tune: Boolean = false) {
-        val raw = baseline(dx, dy, minDistance)
-        val error = if (raw != 0) wrap(angle(dx, dy) - AXES[raw]) else 0f
-        val sample = if (raw != 0 && raw == chosen && abs(error) <= CONFIDENT) Sample(raw, error) else Sample(0, 0f, raw != chosen, tune)
+    /** 補正前の判定と一致する明確な操作だけを教材にする。 */
+    fun typed(
+        dx: Float,
+        dy: Float,
+        minDistance: Float,
+        chosen: Int,
+        tune: Boolean = false,
+        level: Int = 0,
+        peak: Float = 0f,
+    ) {
+        val axis = axis(dx, dy)
+        val length = hypot(dx, dy)
+        val raw = if (length < minDistance) 0 else axis
+        val error = wrap(angle(dx, dy) - AXES[axis])
+        val distance = if (tune && level in 1..10 && chosen == raw && abs(error) <= DISTANCE_ANGLE)
+            distanceSample(level, axis, length / minDistance, peak / minDistance, raw == 0)
+        else null
+        val teachAngle = raw != 0 && raw == chosen && abs(error) <= CONFIDENT
+        val sample = Sample(if (teachAngle) raw else 0, if (teachAngle) error else 0f, raw != chosen, tune, distance)
         pending.addLast(sample)
         // 長い入力で未確定の情報が無限に増えないようにする。確定までは学習しない。
         if (pending.size > 256) pending.removeFirst()
     }
 
     fun neutral() { pending.addLast(Sample(0, 0f)); if (pending.size > 256) pending.removeFirst() }
-    fun deleted(): Boolean {
+    fun deleted(tune: Boolean = true): Boolean {
         val p = pending.removeLastOrNull() ?: return false
-        if (p.adjusted && p.tune) tuner.observe(false)
+        if (tune && p.adjusted && p.tune) tuner.observe(false)
         return p.adjusted
     }
     fun discard() = pending.clear()
-    fun confirmed() {
+    fun confirmed(tune: Boolean = true) {
         while (pending.isNotEmpty()) {
             val p = pending.removeFirst()
-            if (p.adjusted && p.tune) tuner.observe(true)
+            if (tune && p.tune) {
+                if (p.adjusted) tuner.observe(true)
+                p.distance?.let { sample ->
+                    val group = distances.getOrPut(sample.level to sample.axis) { DistanceStats() }
+                    add(if (sample.tap) group.taps else group.flicks, sample.ratio)
+                }
+            }
             if (p.direction == 0) continue
-            val s = stats[p.direction]
-            if (s.n >= MEMORY) { val k = (MEMORY - 1) / MEMORY; s.n *= k; s.sum *= k }
-            s.n += 1f; s.sum += p.error
+            add(stats[p.direction], p.error)
         }
     }
 
-    fun save() = (1..4).joinToString(";") { "${stats[it].n},${stats[it].sum}" } + "|" + tuner.save()
+    private fun add(stat: Stat, value: Float) {
+        if (stat.n >= MEMORY) {
+            val decay = (MEMORY - 1) / MEMORY
+            stat.n *= decay
+            stat.sum *= decay
+        }
+        stat.n++
+        stat.sum += value
+    }
+
+    private fun distanceSample(level: Int, axis: Int, ratio: Float, peak: Float, tap: Boolean): DistanceSample? {
+        // 大きく動いて戻った操作や、判定境界に近い操作は教材にしない。
+        val excursion = max(peak, ratio)
+        if (tap && ratio in MIN_TAP..MAX_TAP && excursion <= MAX_TAP)
+            return DistanceSample(level, axis, ratio, true)
+        if (!tap && ratio in MIN_FLICK..3f && excursion <= ratio * 1.2f)
+            return DistanceSample(level, axis, ratio.coerceAtMost(MAX_FLICK), false)
+        return null
+    }
+
+    private fun distanceFactor(level: Int, axis: Int): Float {
+        val group = distances[level to axis] ?: return 1f
+        if (group.taps.n < DISTANCE_SAMPLES || group.flicks.n < DISTANCE_SAMPLES) return 1f
+        val midpoint = (group.taps.sum / group.taps.n + group.flicks.sum / group.flicks.n) / 2f
+        // どちらの操作も十分に観測するまでは、感度の設定をそのまま使う。
+        val adjustment = (midpoint - 1f) / 2f
+        val limit = .1f * tuner.flickLimit / MAX_SHIFT
+        return if (abs(adjustment) < .02f) 1f else 1f + adjustment.coerceIn(-limit, limit)
+    }
+
+    private fun readDistances(count: String, total: String, min: Float, max: Float): Stat? {
+        val n = count.toFloatOrNull() ?: return null
+        val sum = total.toFloatOrNull() ?: return null
+        if (n !in 0f..MEMORY || sum !in n * min - .01f..n * max + .01f) return null
+        return Stat(n, sum)
+    }
+
+    fun save(): String {
+        val angular = (1..4).joinToString(";") { "${stats[it].n},${stats[it].sum}" }
+        val distance = distances.entries.sortedWith(compareBy({ it.key.first }, { it.key.second })).joinToString(";") { (key, group) ->
+            "${key.first},${key.second},${group.taps.n},${group.taps.sum},${group.flicks.n},${group.flicks.sum}"
+        }
+        return "$angular|${tuner.save()}|$distance"
+    }
     fun sampleCount() = (1..4).sumOf { stats[it].n.toInt() }
     private fun shift(d: Int): Float {
         val s = stats[d]
@@ -77,11 +161,19 @@ class FlickProfile(saved: String = "") {
         const val MAX_SHIFT = 12f
         private const val MEMORY = 200f
         private const val CONFIDENT = 30f
+        private const val DISTANCE_ANGLE = 20f
+        private const val DISTANCE_SAMPLES = 16f
+        private const val MIN_TAP = .15f
+        private const val MAX_TAP = .65f
+        private const val MIN_FLICK = 1.25f
+        private const val MAX_FLICK = 1.75f
         // 右=0度、下=90度、左=180度、上=-90度（画面座標）。
         private val AXES = floatArrayOf(0f, 180f, -90f, 0f, 90f)
         private fun angle(dx: Float, dy: Float) = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
         private fun wrap(a: Float) = ((a + 540f) % 360f) - 180f
+        private fun axis(dx: Float, dy: Float): Int =
+            if (abs(dx) > abs(dy)) (if (dx < 0) 1 else 3) else (if (dy < 0) 2 else 4)
         fun baseline(dx: Float, dy: Float, minDistance: Float): Int =
-            if (hypot(dx, dy) < minDistance) 0 else if (abs(dx) > abs(dy)) (if (dx < 0) 1 else 3) else (if (dy < 0) 2 else 4)
+            if (hypot(dx, dy) < minDistance) 0 else axis(dx, dy)
     }
 }

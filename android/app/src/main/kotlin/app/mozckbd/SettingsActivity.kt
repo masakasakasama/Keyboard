@@ -199,9 +199,10 @@ class SettingsActivity : Activity() {
             note("打ち間違いの割合を出します。文章は保存しません。")
             btn("日本語で測る") { practice("ja", "今日は天気がいいので、駅まで歩いて行きます。") }
             btn("英語で測る") { practice("en", "Yes cuz I'd like to meet you tomorrow morning.") }
+            btn("ドイツ語で測る") { practice("de", "Ich möchte morgen mit dir zum Bahnhof gehen.") }
         }
         card("ふだんの記録") {
-            sw("件数を記録する", prefs.inputStats, "打った数・消した数だけです。打った内容や使ったアプリは記録しません。") { prefs.inputStats = it; refreshCounters() }
+            sw("件数を記録する", prefs.inputStats, "打鍵・削除・候補の表示と選択・処理時間の集計だけです。打った内容や使ったアプリは記録しません。") { prefs.inputStats = it; refreshCounters() }
             counterView = TextView(this).apply { textSize = 14f; setTextColor(pal.ink); setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt()); box.addView(this) }
             note("消した割合は、打ち間違いの割合そのものではありません。")
             btn("計測データを消す") { ask("入力の計測データを消しますか？") { prefs.clearCounters(); refreshCounters() } }
@@ -211,10 +212,10 @@ class SettingsActivity : Activity() {
 
     private fun copy() {
         card("コピーの履歴") {
-            sw("コピーの履歴を残す", prefs.clips, "文字と画像を、新しい順に${Clips.MAX_ITEMS}個（画像は${Clips.MAX_IMAGES}枚）まで残します。") { prefs.clips = it }
-            shots = sw("スクリーンショットも入れる", prefs.shots && Clips.allowed(this), "オンにする前の1日分と、その後の分が入ります。写真の許可は「すべて許可」を選んでください。見るのはスクリーンショットのフォルダだけです。") { on ->
+            sw("コピーの履歴を残す", prefs.clips, "文字と画像を3時間、新しい順に${Clips.MAX_ITEMS}個（画像は${Clips.MAX_IMAGES}枚）まで残します。") { prefs.clips = it }
+            shots = sw("スクリーンショットも入れる", prefs.shots && Clips.allowed(this), "直近3時間分と、その後の分が入ります。写真の許可は「すべて許可」を選んでください。見るのはスクリーンショットのフォルダだけです。") { on ->
                 prefs.shots = on
-                if (on) { prefs.lastShot = maxOf(prefs.lastShot, System.currentTimeMillis() / 1000 - 86400); if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
+                if (on) { prefs.lastShot = maxOf(prefs.lastShot, System.currentTimeMillis() / 1000 - Clips.RETENTION_MILLIS / 1000); if (!Clips.allowed(this)) requestPermissions(arrayOf(Clips.permission), 1) }
             }
             sw("セキュアフォルダのものを残さない", prefs.mainOnly, "通常の画面でコピー・撮影したと確かめられたものだけを残します。「使用状況へのアクセス」の許可が要り、許可がない間は何も残しません。") { on ->
                 prefs.mainOnly = on
@@ -280,9 +281,18 @@ class SettingsActivity : Activity() {
         counterView?.text = buildString {
             append(prefs.counters().summary())
             append("\n\n指を離してから文字が出るまで")
-            for ((l, n) in listOf("ja" to "日本語", "en" to "英語")) prefs.lag(l).let { a -> append("\n$n：").append(if (a[0] == 0L) "まだ記録がありません" else "平均 %.1fミリ秒　17以上 %.1f%%　50以上 %.1f%%　最大 ${a[4]}（${a[0]}回）".format(a[1].toDouble() / a[0], 100.0 * a[2] / a[0], 100.0 * a[3] / a[0])) }
+            for ((l, n) in listOf("ja" to "日本語", "en" to "英語", "de" to "ドイツ語")) prefs.lag(l).let { a -> append("\n$n：").append(if (a[0] == 0L) "まだ記録がありません" else "平均 %.1fミリ秒　17以上 %.1f%%　50以上 %.1f%%　最大 ${a[4]}（${a[0]}回）".format(a[1].toDouble() / a[0], 100.0 * a[2] / a[0], 100.0 * a[3] / a[0])) }
             append("\n\n指定文の測定\n日本語：").append(prefs.practice("ja").summary())
             append("\n英語：").append(prefs.practice("en").summary())
+            append("\nドイツ語：").append(prefs.practice("de").summary())
+            append("\n\nバージョン別の利用状況（選択率は変換精度ではありません）")
+            for (version in prefs.qualityVersions.take(3)) {
+                append("\n0.1.").append(version)
+                for ((lang, name) in listOf("ja" to "日本語", "en" to "英語", "de" to "ドイツ語")) {
+                    val q = prefs.quality(version, lang)
+                    if (q != TypingQuality()) append("\n").append(name).append("：").append(q.summary())
+                }
+            }
             for ((h, title) in hands) {
                 val f = FlickProfile(prefs.flick(h))
                 val c = prefs.contextTuner(h)
