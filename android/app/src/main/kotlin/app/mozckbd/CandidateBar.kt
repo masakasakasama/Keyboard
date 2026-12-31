@@ -66,7 +66,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     var undoable: String? = null
     var correctionNotice: String? = null
     private var correctionIndex = -1
-    private val correctionColor get() = if (pal.dark || quietOn) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()
+    private val correctionColor get() = if (quietOn) 0xFFFFCACA.toInt() else if (pal.dark) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
@@ -144,10 +144,10 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     }
     private fun words(list: List<String>, strong: Int, corrected: Int) {
         val now = listOf(list, strong, corrected, inkOnBar, pal.bg); if (now == look0 && row.childCount == list.size) return   // 同じなら、送った位置もそのまま
-        look0 = now; cands = list; correctionIndex = corrected; chipsShown(); scroll.scrollTo(0, 0)
+        closeAsk(); look0 = now; cands = list; correctionIndex = corrected; chipsShown(); scroll.scrollTo(0, 0)
         // 前の部品を使い回す（1打鍵ごとに作り直すと、そのぶん遅れる）
         while (row.childCount > list.size) row.removeViewAt(row.childCount - 1)
-        while (row.childCount < list.size) { val i = row.childCount; row.addView(cell("", 18f) { tap(i) }.apply { setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }) }
+        while (row.childCount < list.size) { val i = row.childCount; row.addView(cell("", 18f) { tap(i) }.apply { setOnLongClickListener { ask(i) }; setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0); ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }) }
         list.forEachIndexed { i, s -> (row.getChildAt(i) as TextView).apply {
             val t = if (i > 0 && paint.measureText(s) > wide * .5f) differing(list[0], s) else s
             if (text.toString() != t) text = t
@@ -160,13 +160,28 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         if (open) fillGrid()
     }
 
+    /** 候補を長押ししたとき、本当に消すかをその場で聞く */
+    var forget: (Int) -> Unit = {}
+    private var asking: View? = null
+    private fun closeAsk() { val a = asking ?: return; asking = null; words.removeView(a); scroll.visibility = View.VISIBLE; more.visibility = View.INVISIBLE; moreShown(); chipsShown() }
+    private fun ask(i: Int): Boolean {
+        val s = cands.getOrNull(i); if (s == null || waiting) return false
+        closeAsk(); if (open) open = false
+        val a = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; tag = "forget"
+            addView(cell("「$s」の記憶を消す？", 15f, null).apply { gravity = Gravity.CENTER_VERTICAL; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LayoutParams(0, -1, 1f))
+            addView(cell("消す", 16f) { closeAsk(); settle(); val j = if (cands.getOrNull(i) == s) i else cands.indexOf(s); if (j >= 0) forget(j) }.apply { tag = "forgetYes"; setTextColor(correctionColor); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LayoutParams(-2, -1))
+            addView(cell("やめる", 16f) { closeAsk() }.apply { tag = "forgetNo" }, LayoutParams(-2, -1)) }
+        asking = a; scroll.visibility = View.GONE; more.visibility = View.GONE; words.addView(a, 0, LayoutParams(0, -1, 1f))
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); return true
+    }
+
     private val wide get() = if (scroll.width > 0) scroll.width else resources.displayMetrics.widthPixels - (40 * dp).toInt()
     /** 入りきらないときだけ、広げる印を出す。場所は空けておき、候補の並びは動かさない */
-    private fun moreShown() { more.visibility = if (open || cands.isNotEmpty() && row.width > scroll.width && scroll.width > 0) View.VISIBLE else View.INVISIBLE }
+    private fun moreShown() { if (asking != null) return; more.visibility = if (open || cands.isNotEmpty() && row.width > scroll.width && scroll.width > 0) View.VISIBLE else View.INVISIBLE }
     /** 広げた一覧。選んだら閉じてキーに戻る（次の候補は候補欄に出す） */
     private fun fillGrid() {
         flow.removeAllViews(); grid.scrollTo(0, 0)
-        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { open = false; tap(i) }.apply { setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
+        cands.forEachIndexed { i, s -> flow.addView(cell(s, 19f) { open = false; tap(i) }.apply { setOnLongClickListener { ask(i) }; setTextColor(if (i == correctionIndex) correctionColor else pal.ink); background = GradientDrawable().apply { cornerRadius = 8 * dp; setColor(pal.key) } }) }
     }
 
     /**

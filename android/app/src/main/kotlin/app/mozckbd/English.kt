@@ -100,7 +100,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var word = ""
     private val pos = ArrayList<Pair<Float, Float>>()
     private var before = ""
-    private var cands: List<String> = emptyList()
+    var cands: List<String> = emptyList(); private set
     private var auto = ""
     private var doubt = false                         // 打ち間違いらしい語。わざわざ選ばないかぎり覚えない
     private var apos = false                          // 今の語は ' か I を補うだけで直る（im・dont・i）
@@ -387,6 +387,15 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         }
         autoSpace = false; cands = emptyList()
         if (plain) onChange() else think()
+    }
+
+    /** 候補の言葉について覚えたことを消し、候補を出し直す。消すものがあれば true */
+    fun forget(w: String): Boolean {
+        val m = all(); val n = m.filterKeys { !it.equals(w, true) }; val hit = n.size != m.size
+        if (hit) prefs.enWords = n.entries.joinToString("\n") { "${it.key}\t${it.value}" }
+        tried = null
+        if (active) refresh() else { cands = follow(); onChange() }
+        return hit
     }
 
     fun pick(i: Int) {

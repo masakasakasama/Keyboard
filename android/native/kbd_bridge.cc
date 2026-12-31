@@ -518,6 +518,15 @@ std::string Bridge::Eval(const std::string& line) {
     }
     return "{\"error\":\"notfound\"}";
   }
+  if (f[0] == "forget") {  // 候補に出ているその言葉の学習を消す。この後は打ち直すこと
+    bool hit = false;
+    for (const auto& c : m.last.all_candidate_words().candidates()) {
+      if (c.value() != arg && Wide(c.value()) != arg) continue;
+      hit = m.Cmd(SessionCommand::DELETE_CANDIDATE_FROM_HISTORY, c.id()).consumed();   // 消すものが無ければ false（mozc.patch）
+      break;
+    }
+    return hit ? "{}" : "{\"error\":\"notfound\"}";
+  }
   if (f[0] == "submit") {
     m.last = m.Cmd(SessionCommand::SUBMIT);
     return m.Json(m.last);

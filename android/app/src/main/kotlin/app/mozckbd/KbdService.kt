@@ -72,8 +72,18 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     private fun jaEmoji(yomi: String) = EmojiWords.shown(EmojiWords.ja(yomi))
     /** 登録した単語を変換エンジンに渡す */
-    private fun giveWords() {
-        if (!Mozc.ready || wordsGen == prefs.wordsGen || comp.active) return
+    /** 候補の長押し：その言葉について覚えたことを、置き場所ごとに全部消す */
+    private fun forgetWord(i: Int) {
+        val eng = kb?.layout == Layout.ENGLISH; val w = (if (eng) en.cands else comp.cands).getOrNull(i) ?: return; if (secret) return
+        var hit = habits.remove(w); hit = copy.remove(w) || hit
+        if (w in prefs.emojiRecent) { prefs.emojiRecent = prefs.emojiRecent - w; hit = true }
+        val mine = prefs.words.filter { it.second != w }; if (mine.size != prefs.words.size) { prefs.words = mine; hit = true }
+        hit = (if (eng) en.forget(w) else comp.forget(w) { giveWords(true) }) || hit
+        habits.save(); Mozc.eval("sync")
+        Toast.makeText(this, if (hit) "「$w」の記憶を消しました" else "「$w」は覚えていません（もとの辞書の言葉です）", Toast.LENGTH_SHORT).show()
+    }
+    private fun giveWords(now: Boolean = false) {
+        if (!Mozc.ready || wordsGen == prefs.wordsGen || comp.active && !now) return
         wordsGen = prefs.wordsGen
         Mozc.eval("words", *prefs.words.flatMap { listOf(it.first, it.second) }.toTypedArray())
     }
@@ -103,7 +113,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render(); panel?.fill()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
-            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b; b.chips = chips
+            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b; b.forget = ::forgetWord; b.chips = chips
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))

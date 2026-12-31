@@ -65,6 +65,7 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     c.plain = true; t("候補なしの欄", "teh dont", "teh dont"); check("候補なし", c.labels, c.labels.isEmpty()); c.plain = false
     st.enFix = false; t("自動修正オフ", "teh ", "teh "); st.enFix = true
     t("語の途中に足す", "hello <s ", "hellos ")
+    e.text.clear(); c.reset(); st.enWords = "Zinnabar\t5\nhello\t2"; type("zinn"); check("消す前", c.cands, "Zinnabar" in c.cands.map { it.replaceFirstChar(Char::uppercase) }); check("覚えた語を消す", c.forget("zinnabar"), "Zinnabar" !in st.enWords && "hello" in st.enWords && c.active && c.cands.none { it.equals("Zinnabar", true) }); check("無ければ false", "", !c.forget("zinnabar")); st.enWords = ""
     // 大文字の候補と、サービス名
     st.enWords = ""
     fun cs(k: String): List<String> { e.text.clear(); c.reset(); type(k); return c.labels }

@@ -193,6 +193,20 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         ed.compose(segs.joinToString("") { questionWidth(it.value) }, focus)
     }
 
+    /** 候補の言葉について覚えたことを消し、候補を出し直す。消すものがあれば true。then は、出し直す前にすること */
+    fun forget(w: String, then: () -> Unit = {}): Boolean {
+        val typing = active; val list = cands
+        var hit = Mozc.eval("forget", w) != null
+        if (!hit) {   // 次の語の候補など、読みを打っていないもの
+            Mozc.eval("cancel"); val y = Mozc.eval("reverse", w)?.preedit?.joinToString("") { it.key }; Mozc.eval("cancel")
+            if (!y.isNullOrEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", if (typing) context else ""); if (Mozc.eval("type", y) != null) hit = Mozc.eval("forget", w) != null }
+        }
+        Mozc.eval("cancel"); then()
+        if (typing) { typed?.let { comp = it }; refresh() }
+        else if (held == null) { last = null; cands = if (list.isEmpty()) list else follow(emptyList()).filter { it != w }; onChange() }
+        return hit
+    }
+
     fun pick(i: Int) {
         val c = cands.getOrNull(i) ?: return
         takeHeld()

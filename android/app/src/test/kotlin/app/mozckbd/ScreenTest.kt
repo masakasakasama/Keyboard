@@ -11,6 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -340,6 +341,17 @@ class ScreenTest {
             open(plain); kana("おれにあうき"); tap("や", dy = -90f); tap("゛"); kana("うし"); tap("゛"); tap("わ", dy = -90f); kana("ある"); assertEquals("おれにあうきゅうじんある", text); idle(); shot("41_homophone"); tap("space"); tap("enter"); assertEquals("俺に合う求人ある", text)
             open(plain); kana("あつくてのめない"); assertEquals("あつくてのめない", text); idle(); shot("42_stem"); tap("space"); tap("enter"); assertEquals("熱くて飲めない", text)
         }
+        part("候補の長押しで記憶を消す") {
+            fun bar() = all(root).first { it is CandidateBar } as CandidateBar
+            fun cell(w: String) = all(bar()).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.toString() == w && it.parent.javaClass.name.endsWith("Rows") }
+            fun btn(t: String) = all(bar()).firstOrNull { it.tag == t }
+            open(plain); kana("きかい"); idle(); lay(); val w = listOf("機械", "機会").first { x -> all(bar()).filterIsInstance<android.widget.TextView>().filter { it.parent?.javaClass?.name?.endsWith("Rows") == true }.first().text.toString() != x }
+            cell(w).performClick(); idle(); open(plain); kana("きかい"); idle(); lay(); assertEquals(w, all(bar()).filterIsInstance<android.widget.TextView>().first { it.parent?.javaClass?.name?.endsWith("Rows") == true }.text.toString())
+            assertTrue(cell(w).performLongClick()); idle(); lay(); shot("44_forget"); btn("forgetNo")!!.performClick(); idle(); assertNull(btn("forget")); assertEquals("きかい", text)
+            cell(w).performLongClick(); idle(); btn("forgetYes")!!.performClick(); idle(); assertNull(btn("forget")); assertEquals("きかい", text)
+            assertTrue(all(bar()).filterIsInstance<android.widget.TextView>().first { it.parent?.javaClass?.name?.endsWith("Rows") == true }.text.toString() != w)
+            cell(w).performLongClick(); idle(); kana("だ"); idle(); assertNull("打ち続けたら閉じる", btn("forget"))
+        }
         part("候補の2段") {
             Prefs(s).english = false; Prefs(s).twoRows = false; open(plain); lay(); val one = root.measuredHeight; kana("かい"); lay(); assertEquals(one, root.measuredHeight); shot("33_rows1")
             fun cells() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }
@@ -432,6 +444,8 @@ class ScreenTest {
         val p = s.packageManager.getPackageInfo("app.mozckbd", android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions
         println("権限: ${p?.toList()}"); assertTrue(p == null || p.none { "INTERNET" in it })
         RuntimeEnvironment.setQualifiers("+night"); root = s.onCreateInputView(); kb = all(root).first { it is KeyboardView } as KeyboardView; open(plain); shot("10_dark")
+        fun toggle() { all(root).first { it.tag == "quiet" }.performClick(); idle() }
+        toggle(); shot("10_dark_quiet"); kana("あつくて"); idle(); shot("10_dark_quiet_typing"); toggle(); assertEquals(false, Prefs(s).quiet); open(plain)
         Prefs(s).keyPower = 5; Prefs(s).ahead = 10; Prefs(s).flickSensitivity = 5
         fun settings(page: String? = null) = Robolectric.buildActivity(SettingsActivity::class.java, android.content.Intent().apply { if (page != null) putExtra("page", page) }).setup().get().also { root = it.window.decorView }
         fun shows(t: String) = all(root).any { it is android.widget.TextView && t in it.text.toString() }

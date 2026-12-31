@@ -168,5 +168,18 @@ fun main(a: Array<String>) {
     val cw = CopyWords(); cw.set("土曜18:30に八重洲口の叙々苑で、Zinnia と田中さんも来るって") { w -> Mozc.eval("cancel"); val o = Mozc.eval("reverse", w); Mozc.eval("cancel"); o!!.preedit.map { it.key to it.value } }
     println(cw.words.map { it.text + "/" + it.yomi }); check("コピー", cw.match("やえす"), cw.match("やえす") == listOf("八重洲口")); check("コピー", cw.match("じょじょ"), cw.match("じょじょ") == listOf("叙々苑")); check("コピー", cw.match("zin"), cw.match("zin") == listOf("Zinnia")); check("コピー", cw.match("どよう"), cw.match("どよう") == listOf("土曜"))
     clear(); c.copied = { cw.match(it) }; type("じょじょ"); check("候補に出る", c.cands.take(4), "叙々苑" in c.cands.take(3)); c.pick(c.cands.indexOf("叙々苑")); check("選ぶ", e.text, e.text.toString() == "叙々苑"); c.copied = { emptyList() }
+    // 候補の長押しで、その言葉の記憶を消す
+    c.copied = { emptyList() }; c.romaji = false; Mozc.eval("clear")
+    clear(); type("きかい"); val first = c.cands[0]; val other = c.cands.first { it != first && it in listOf("機会", "機械", "奇怪", "機会") }
+    repeat(3) { clear(); type("きかい"); c.pick(c.cands.indexOf(other)) }
+    clear(); type("きかい"); check("選んだ漢字を覚える", c.cands.take(3), c.cands[0] == other)
+    check("長押しで消す", c.cands.take(3), c.forget(other) && c.comp == "きかい" && c.cands[0] == first && other in c.cands)
+    clear(); type("きかい"); check("打ち直しても消えたまま", c.cands.take(3), c.cands[0] == first); c.pick(0); check("その後も選べる", e.text, e.text.toString() == first)
+    Mozc.eval("clear"); clear(); type("きかい"); check("覚えていなければ false", "", !c.forget(other) && !c.forget(first) && c.comp == "きかい")
+    Mozc.eval("clear"); repeat(2) { clear(); type("ぐるぐるめがね"); c.submit() }; clear(); type("ぐるぐるめ"); val g = c.cands.firstOrNull { it == "ぐるぐるめがね" }
+    if (g != null) { check("途中から出る言葉も消す", c.cands.take(5), c.forget(g) && g !in c.cands) }
+    Mozc.eval("clear"); clear(); e.text.append("今日は"); c.peek(); check("次の語の長押し", c.cands.take(3), c.cands.isNotEmpty() && c.cands[0].let { w -> c.forget(w); w !in c.cands && !c.active && e.text.toString() == "今日は" })
+    h = Habits(hf); repeat(2) { say("お世話に", "なっております", "。"); say("今から", "行くね", "。") }; check("言い回しも消す", h.next("今から"), h.remove("行くね") && h.next("今から").isEmpty() && h.next("お世話に").isNotEmpty() && !h.remove("行くね")); h.save(); check("保存しても消えたまま", "", Habits(hf).next("今から").isEmpty()); h.clear()
+    check("コピーした言葉も消す", "", cw.remove("叙々苑") && cw.match("じょじょ").isEmpty())
     println(if (bad == 0) "全部OK" else "NG $bad 件"); prof.deleteRecursively(); System.exit(if (bad == 0) 0 else 1)
 }

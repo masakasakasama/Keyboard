@@ -29,8 +29,8 @@ class Key(val id: String, val label: String, val col: Float, val row: Int, val w
 
 class Palette(c: Context, secret: Boolean = false) {
     val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    /** シークレット中は、全体を紫にする */
-    private val s = if (!secret) null else if (dark) intArrayOf(0xFF1E1433.toInt(), 0xFF43325F.toInt(), 0xFF302249.toInt(), 0xFFF4EEFF.toInt(), 0xFFC7B5EC.toInt(), 0xFFD0B0FF.toInt(), 0xFF2F1557.toInt())
+    /** シークレット中は、全体を紫にする。暗い画面では、ふだん（暗い地に明るめのキー）と逆に、明るい紫の地に暗いキーを置く */
+    private val s = if (!secret) null else if (dark) intArrayOf(0xFF5B34B0.toInt(), 0xFF24173F.toInt(), 0xFF3B2470.toInt(), 0xFFF6F1FF.toInt(), 0xFFDCCDF8.toInt(), 0xFFE0CBFF.toInt(), 0xFF2F1557.toInt())
         else intArrayOf(0xFF4B3575.toInt(), 0xFFF3ECFF.toInt(), 0xFFB9A3E3.toInt(), 0xFF23133F.toInt(), 0xFF5A4488.toInt(), 0xFF7A3FE0.toInt(), 0xFFFFFFFF.toInt())
     val bg = s?.get(0) ?: c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100)
     val key = s?.get(1) ?: c.getColor(if (dark) android.R.color.system_neutral1_700 else android.R.color.system_neutral1_0)

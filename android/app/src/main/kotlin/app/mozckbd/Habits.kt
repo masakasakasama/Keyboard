@@ -63,6 +63,15 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
         return out.take(max)
     }
 
+    /** その言葉を含むものを全部消す。1字の言葉は、ちょうど同じものだけ */
+    fun remove(w: String): Boolean {
+        fun hit(s: String) = if (w.length > 1) w in s else s.trim() == w
+        val n = buf.size + map.values.sumOf { it.size }
+        buf.removeAll(::hit); map.keys.removeAll(::hit)
+        map.values.forEach { m -> m.keys.removeAll(::hit) }; map.values.removeAll { it.isEmpty() }
+        return (n != buf.size + map.values.sumOf { it.size }).also { if (it) dirty = true }
+    }
+
     fun save() {
         if (!dirty) return; dirty = false
         val s = buildString { for ((k, m) in map) for ((v, x) in m) append(k).append('\t').append(v).append('\t').append(x.n).append('\t').append(x.t).append('\n') }
@@ -100,6 +109,7 @@ class CopyWords {
         }
         words = out.map { W(it.key, it.value) }
     }
+    fun remove(w: String): Boolean { val n = words.size; words = words.filter { it.text != w }; return n != words.size }
     /** 打ったかな・英字で始まるもの */
     fun match(typed: String, max: Int = 2): List<String> { val t = typed.lowercase(); return if (t.length < 2) emptyList() else words.filter { it.yomi.startsWith(t) }.map { it.text }.take(max) }
     companion object { private val TERM = Regex("[A-Za-z][A-Za-z0-9'&.-]*[A-Za-z0-9]|[0-9]{1,2}[:：][0-9]{2}|[0-9]{0,4}[一-鿿々ァ-ヺー・]+") }

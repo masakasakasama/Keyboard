@@ -845,3 +845,19 @@ index 88f4488..3b4509d 100644
    bool RewriteCollocation(Segments* segments) const;
  
    const dictionary::PosMatcher pos_matcher_;
+diff --git a/src/session/session.cc b/src/session/session.cc
+index 3951e22..92f22a1 100644
+--- a/src/session/session.cc
++++ b/src/session/session.cc
+@@ -2303,7 +2303,10 @@ bool Session::DeleteCandidateFromHistory(commands::Command* command) {
+     id = command->input().command().id();
+   }
+   if (!context_->mutable_converter()->DeleteCandidateFromHistory(id)) {
+-    return DoNothing(command);
++    const bool result = DoNothing(command);
++    // 消すものが無かったことを、呼び出し側が分かるようにする
++    command->mutable_output()->set_consumed(false);
++    return result;
+   }
+   if (context_->state() == ImeContext::PRECOMPOSITION) {
+     // Keep PRECOMPOSITION for zero-query suggestions instead of calling
