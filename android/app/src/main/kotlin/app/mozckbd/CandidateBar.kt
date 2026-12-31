@@ -115,14 +115,18 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         addView(words.apply { addView(scroll, LayoutParams(0, -1, 1f)); addView(chipScroll, LayoutParams(0, -1, 1f)); addView(more, LayoutParams((40 * dp).toInt(), -1)) }, LayoutParams(-1, (wordsHeight(1) * dp).toInt()))
         grid.addView(flow)
         row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { moreShown() } }
-        viewTreeObserver.addOnPreDrawListener {
-            if (presentationPending && !waiting && !folded && asking == null &&
-                isShown && (scroll.isShown && scroll.width > 0 || grid.isShown && grid.height > 0)
-            ) {
-                presentationPending = false
-                onPresented(cands.size, shownContext)
-            }
-            true
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        // 実際に候補欄が描画されたときだけ数える。別ウィンドウの pre-draw や
+        // 未表示の候補で表示回数を増やさない。
+        if (presentationPending && !waiting && !folded && asking == null &&
+            (scroll.visibility == View.VISIBLE && scroll.width > 0 ||
+                grid.visibility == View.VISIBLE && grid.height > 0)
+        ) {
+            presentationPending = false
+            onPresented(cands.size, shownContext)
         }
     }
 
@@ -223,7 +227,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
             gridAnchor = null
             scroll.scrollTo(0, 0)
         }
-        if (list != cands || shownContext != candidateContext) presentationPending = list.isNotEmpty()
+        if (list != cands || shownContext != candidateContext) { presentationPending = list.isNotEmpty(); invalidate() }
         closeAsk()
         look0 = appearance
         shownContext = candidateContext
