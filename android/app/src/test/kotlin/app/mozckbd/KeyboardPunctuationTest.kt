@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class KeyboardPunctuationTest {
-    @Test fun englishAndGermanSwapPunctuationWithTheirLongPressOptions() {
+    @Test fun englishAndGermanPutBothPunctuationKeysLeftOfSpace() {
         val context = RuntimeEnvironment.getApplication()
         val keyboard = KeyboardView(context, Prefs(context).apply { keyPower = 0 }, object : KeyboardView.Listener {
             override fun onText(s: String, x: Float, y: Float) {}
@@ -28,15 +28,15 @@ class KeyboardPunctuationTest {
             keyboard.german = german
             keyboard.extra = ""
             val space = keyboard.center("space")
-            val left = keyboard.center("?")
-            val right = keyboard.center(",")
-            assertTrue(left.first < space.first && space.first < right.first)
+            val comma = keyboard.center(",")
+            val question = keyboard.center("?")
+            assertTrue(comma.first < question.first && question.first < space.first)
             assertEquals(listOf("!", ".", ":"), alternatives("?"))
             assertEquals(listOf("'", ".", "\"", "-"), alternatives(","))
             for (extra in listOf("@", "/")) {
                 keyboard.extra = extra
-                assertEquals(left, keyboard.center(extra))
-                assertEquals(right, keyboard.center("."))
+                assertEquals(comma, keyboard.center(extra))
+                assertTrue(keyboard.center("space").first < keyboard.center(".").first)
                 assertEquals(listOf("_", "-"), alternatives(extra))
                 assertEquals(listOf(".com", ".jp", ","), alternatives("."))
             }

@@ -158,15 +158,17 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3, 1.25f) + f("abc", if (jaLetters) "あいう" else "ABC", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, if (jaLetters) 1.25f else 1.1f) + (if (padSwitch) listOf(f("pad", "電卓型", 3.75f, 3, 1.35f), f("space", "空白", 5.1f, 3, 2.65f)) else if (jaLetters) listOf(f("space", "空白", 3.75f, 3, 4f)) else listOf(f("space", "空白", 3.6f, 3, 4.15f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
     private fun bottom(): List<Key> {
-        val punctuation = if (extra.isEmpty()) {
-            side("?", listOf("!", ".", ":"), 2.5f) + side(",", listOf("'", ".", "\"", "-"), 6.65f)
+        // ふつうの欄は , と ? を空白の左に並べる。URL・メールの欄は空白の両側
+        val plain = extra.isEmpty()
+        val punctuation = if (plain) {
+            side(",", listOf("'", ".", "\"", "-"), 2.5f) + side("?", listOf("!", ".", ":"), 3.6f)
         } else {
             side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ","), 6.65f)
         }
         return listOf(lang("あいう"), f("sym", "123", 1.25f, 3, 1.25f)) + punctuation +
-            f("space", "space", 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
+            f("space", "space", if (plain) 4.7f else 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
-    /** 空白の両側の記号。長押しでほかの記号 */
+    /** 空白の横の記号。長押しでほかの記号 */
     private fun side(c: String, alts: List<String>, col: Float) = listOf(Key(c, c, col, 3, 1.1f, listOf(c), alts = alts))
     private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("slideR", "→", 4f, 1, repeat = true), f("space", "空白", 4f, 2), f("enter", "↵", 4f, 3))
     /** 数字のキー。s は [中央, 左, 上, 右]。無い向きは中央の字 */

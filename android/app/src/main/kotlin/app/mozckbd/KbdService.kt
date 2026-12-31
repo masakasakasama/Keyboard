@@ -579,6 +579,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (!ic.commitText(replacement, 1)) return false
         habits.forget(); composed()
         if (save) rememberUndo(TextUndo(snapshot.start, snapshot.text, replacement, snapshot.before, snapshot.after, "変換"))
+        render()   // 候補を押した直後に ↩ を出す
         return true
     }
     private fun undoSnapshot() = if (noLearn || comp.active || en.active || shown.isNotEmpty()) null else snapshot()
