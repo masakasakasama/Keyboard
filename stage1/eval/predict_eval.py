@@ -61,7 +61,7 @@ def main():
         total[kind] += 1
         passed[kind] += good
         row = {"k": kind, "c": ctx, "t": typed, "w": want, "g": got[:6], "ok": int(good)}
-        if j is not None and not good:
+        if j is not None:
             row["raw"] = res[j][1]["raw"]
         if dump:
             print("PRED " + json.dumps(row, ensure_ascii=False, separators=(",", ":")))
