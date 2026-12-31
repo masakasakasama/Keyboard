@@ -83,14 +83,18 @@ class CandidateStabilityTest {
         val picked = mutableListOf<Int>()
         bar.onPresented = { n, _ -> presented.add(n) }
         bar.onPicked = { n, _ -> picked.add(n) }
-        bar.folded = true
         bar.show(candidates, "-", false, candidateContext = 1)
         layout()
+        assertTrue("Candidate viewport must be laid out before drawing", scroll.width > 0 && scroll.height > 0)
+        bar.folded = true
         bar.recordVisiblePresentation()
         assertTrue(presented.isEmpty())
+
         bar.folded = false
         layout()
         bar.recordVisiblePresentation()
+        assertEquals(listOf(candidates.size), presented)
+
         bar.show(candidates, "-", false, strong = 1, candidateContext = 1)
         layout()
         bar.recordVisiblePresentation()

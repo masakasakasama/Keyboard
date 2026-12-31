@@ -106,7 +106,7 @@ class ScreenTest {
         // 予測変換の強さ
         for (p in listOf(0, 2, 5, 10)) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
-            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
+            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.isShown0() }.map { it.text.toString() }
             if (p == 5) { assertTrue("何も書いていない欄では出さない", words().none { it.length > 2 && it.any { c -> c in 'ぁ'..'ゖ' } && it != "あいう" }); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
             tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("強さ$p " + words().take(12)); shot("19_ahead$p")
             if (p == 0) assertTrue("続きを出さない", words().none { it == "は" || it == "朝から" }) else { val b = all(root).first { it is CandidateBar }; val w = all(b).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.length > 1 && it.text.all { c -> c in 'ぁ'..'ゖ' || c in '一'..'鿿' } }; val t = w.text.toString(); assertTrue("長い文は出さない $t", t.length <= 8); w.performClick(); idle(); assertEquals("今日は$t", text)
