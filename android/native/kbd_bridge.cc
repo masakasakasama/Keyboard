@@ -535,6 +535,15 @@ std::string Bridge::Eval(const std::string& line) {
     m.last = m.Cmd(SessionCommand::UNDO);
     return m.Json(m.last);
   }
+  if (f[0] == "dump") {  // 調査用: 並べ替える前の候補と、その性質
+    std::string s = "{\"raw\":["; const auto& v = m.last.all_candidate_words();
+    for (int i = 0; i < v.candidates_size() && i < 14; ++i) {
+      const auto& c = v.candidates(i);
+      std::string a; for (const int x : c.attributes()) a += std::to_string(x) + " ";
+      s += std::string(i ? "," : "") + "[" + Q(c.value()) + "," + Q(c.has_key() ? c.key() : std::string()) + "," + Q(a) + "]";
+    }
+    return s + "]}";
+  }
   if (f[0] == "cancel") {
     m.CancelIfComposing();
     return "{}";
