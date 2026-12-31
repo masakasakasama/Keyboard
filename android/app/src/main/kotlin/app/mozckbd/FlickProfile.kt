@@ -2,6 +2,23 @@ package app.mozckbd
 
 import kotlin.math.*
 
+/** 離れた位置での指の重なりを一時的に数える。順番に押すだけの入力は判別できない。 */
+internal class TouchOverlap {
+    private val recent = ArrayDeque<Boolean>()
+    private var lastTouch: Long? = null
+
+    fun record(at: Long, overlaps: Boolean): Boolean {
+        val elapsed = lastTouch?.let { at - it }
+        if (elapsed != null && elapsed !in 0L..3000L) clear()
+        lastTouch = at
+        recent.addLast(overlaps)
+        if (recent.size > 24) recent.removeFirst()
+        return recent.size >= 16 && recent.count { it } >= 4 && recent.takeLast(8).any { it }
+    }
+
+    fun clear() { recent.clear(); lastTouch = null }
+}
+
 /** かなフリックの方向と、タップとの境目を学ぶ。 */
 class FlickProfile(saved: String = "") {
     private data class Stat(var n: Float = 0f, var sum: Float = 0f)
@@ -33,7 +50,7 @@ class FlickProfile(saved: String = "") {
         saved.substringAfter('|', "").substringAfter('|', "").split(';').forEach { row ->
             val fields = row.split(',')
             if (fields.size != 6) return@forEach
-            val level = fields[0].toIntOrNull()?.takeIf { it in 1..10 } ?: return@forEach
+            val level = fields[0].toIntOrNull()?.takeIf { it in 1..DISTANCE_LEVELS * 2 } ?: return@forEach
             val axis = fields[1].toIntOrNull()?.takeIf { it in 1..4 } ?: return@forEach
             val taps = readDistances(fields[2], fields[3], MIN_TAP, MAX_TAP) ?: return@forEach
             val flicks = readDistances(fields[4], fields[5], MIN_FLICK, MAX_FLICK) ?: return@forEach
@@ -42,12 +59,14 @@ class FlickProfile(saved: String = "") {
     }
 
     /** 距離補正は軸の近く、方向補正は角度の境界付近で使う。 */
-    fun direction(dx: Float, dy: Float, minDistance: Float, adaptive: Boolean, tune: Boolean = false, level: Int = 0): Int {
+    fun direction(dx: Float, dy: Float, minDistance: Float, adaptive: Boolean, tune: Boolean = false, level: Int = 0, overlap: Boolean = false): Int {
         if (!adaptive) return baseline(dx, dy, minDistance)
         val axis = axis(dx, dy)
         val angle = angle(dx, dy)
-        val factor = if (tune && abs(wrap(angle - AXES[axis])) <= DISTANCE_ANGLE)
-            distanceFactor(level, axis) else 1f
+        val factor = if (tune && level in 1..DISTANCE_LEVELS && abs(wrap(angle - AXES[axis])) <= DISTANCE_ANGLE) {
+            val overlapFactor = if (overlap) distanceFactor(level + DISTANCE_LEVELS, axis) else null
+            overlapFactor ?: distanceFactor(level, axis) ?: 1f
+        } else 1f
         if (hypot(dx, dy) < minDistance * factor) return 0
         val raw = axis
         val limit = if (tune) tuner.flickLimit else MAX_SHIFT
@@ -69,13 +88,17 @@ class FlickProfile(saved: String = "") {
         tune: Boolean = false,
         level: Int = 0,
         peak: Float = 0f,
+        overlap: Boolean = false,
     ) {
         val axis = axis(dx, dy)
         val length = hypot(dx, dy)
         val raw = if (length < minDistance) 0 else axis
         val error = wrap(angle(dx, dy) - AXES[axis])
-        val distance = if (tune && level in 1..10 && chosen == raw && abs(error) <= DISTANCE_ANGLE)
-            distanceSample(level, axis, length / minDistance, peak / minDistance, raw == 0)
+        val distance = if (tune && level in 1..DISTANCE_LEVELS && chosen == raw && abs(error) <= DISTANCE_ANGLE)
+            distanceSample(
+                if (overlap) level + DISTANCE_LEVELS else level, axis, length / minDistance,
+                peak / minDistance, raw == 0,
+            )
         else null
         val teachAngle = raw != 0 && raw == chosen && abs(error) <= CONFIDENT
         val sample = Sample(if (teachAngle) raw else 0, if (teachAngle) error else 0f, raw != chosen, tune, distance)
@@ -126,9 +149,9 @@ class FlickProfile(saved: String = "") {
         return null
     }
 
-    private fun distanceFactor(level: Int, axis: Int): Float {
-        val group = distances[level to axis] ?: return 1f
-        if (group.taps.n < DISTANCE_SAMPLES || group.flicks.n < DISTANCE_SAMPLES) return 1f
+    private fun distanceFactor(level: Int, axis: Int): Float? {
+        val group = distances[level to axis] ?: return null
+        if (group.taps.n < DISTANCE_SAMPLES || group.flicks.n < DISTANCE_SAMPLES) return null
         val midpoint = (group.taps.sum / group.taps.n + group.flicks.sum / group.flicks.n) / 2f
         // どちらの操作も十分に観測するまでは、感度の設定をそのまま使う。
         val adjustment = (midpoint - 1f) / 2f
@@ -161,6 +184,8 @@ class FlickProfile(saved: String = "") {
         const val MAX_SHIFT = 12f
         private const val MEMORY = 200f
         private const val CONFIDENT = 30f
+        // 保存上の 1〜10 は従来の感度、11〜20 は指の重なりを観測できた時の感度。
+        private const val DISTANCE_LEVELS = 10
         private const val DISTANCE_ANGLE = 20f
         private const val DISTANCE_SAMPLES = 16f
         private const val MIN_TAP = .15f

@@ -3,8 +3,9 @@ package app.mozckbd
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
-/** 変換エンジン Mozc への窓口。1つのスレッド（画面のスレッド）からだけ呼ぶ。 */
+/** 変換操作は画面のスレッドから呼ぶ。辞書だけを引く次語検索は裏でも実行できる。 */
 object Mozc {
     class Seg(val key: String, val value: String, val focus: Boolean)
     class Out(val preedit: List<Seg>, val cands: List<String>, val result: String?, val fixed: String? = null, val plain: List<String> = emptyList(), val fixes: List<String> = emptyList())
@@ -12,9 +13,11 @@ object Mozc {
     @Volatile var ready = false
         private set
     private val EMPTY = Out(emptyList(), emptyList(), null)
+    private val reader = Executors.newSingleThreadExecutor { task -> Thread(task, "Fude Japanese suggestions").apply { isDaemon = true } }
 
     @JvmStatic private external fun nativeInit(data: ByteArray, profile: ByteArray)
     @JvmStatic private external fun nativeEval(line: ByteArray): ByteArray
+    @Synchronized private fun command(line: String): ByteArray? = if (ready) nativeEval(line.toByteArray()) else null
 
     @Synchronized fun init(data: File, profile: File) {
         if (ready) return
@@ -23,17 +26,19 @@ object Mozc {
         ready = true
     }
 
-    /** 前の文章の後に来やすい語 */
+    fun readAhead(task: () -> Unit) { reader.execute { task() } }
+
+    /** ahead の深さ1は、確定後の辞書だけを読み、変換セッションを変更しない。 */
     fun next(before: String): List<String> {
-        if (!ready) return emptyList()
-        val o = JSONObject(String(nativeEval("ahead\t${before.replace('\n', ' ').replace('\t', ' ')}\t1".toByteArray()), Charsets.UTF_8))
+        val result = command("ahead\t${before.replace('\n', ' ').replace('\t', ' ')}\t1") ?: return emptyList()
+        val o = JSONObject(String(result, Charsets.UTF_8))
         return o.getJSONArray("next").map { it as String }
     }
     /** 準備ができていないときや、エンジンが断ったときは null */
     fun eval(vararg args: String): Out? {
-        if (!ready) return null
         val line = args.joinToString("\t") { it.replace('\n', ' ').replace('\t', ' ') }
-        val o = JSONObject(String(nativeEval(line.toByteArray()), Charsets.UTF_8))
+        val result = command(line) ?: return null
+        val o = JSONObject(String(result, Charsets.UTF_8))
         if (o.has("error")) return null
         if (!o.has("preedit")) return EMPTY
         return Out(

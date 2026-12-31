@@ -112,6 +112,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private var autoSpace = false                     // 候補を選んだときに足した空白
     private var spaced = false                        // 直前の操作が空白
     private var editingExisting = false
+    private var heldRange: SelectedRange? = null
     private var gap = false                           // 直前に , ? ! を打った。次に字を打ったら、先に空白を入れる
     private var picked = false                        // fixed は、候補を選んで変えた語（自動の直しではない）
     private var tried: Triple<String, String, Boolean>? = null  // 直前に自動で直した語: 前の文章, 打ったまま, その後に消したか
@@ -134,9 +135,55 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     /** 空白を押すと入る候補の番号 */
     val strong: Int get() = if (active) (if (auto.isEmpty() || word.length == 1 && !word.equals("i", true)) 0 else cands.indexOf(auto)) else -1
 
-    fun reset() { gap = false; contextPending = false; word = ""; num = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; tried = null; picked = false; onChange() }
+    fun reset() { gap = false; contextPending = false; word = ""; num = ""; pos.clear(); cands = emptyList(); auto = ""; fixed = null; autoSpace = false; spaced = false; editingExisting = false; heldRange = null; choices = emptyList(); recents.clear(); correctionNotice = null; back = ""; last = null; tried = null; picked = false; onChange() }
     /** 利用者がカーソルを動かした */
     fun moved() { gap = false; if (waiting || cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
+
+    /** 確定済みの1語を選んだとき、入力欄を書き換えずに候補を出す。 */
+    fun reselect(text: String): Boolean {
+        if (heldRange != null) reset()
+        if (active || plain || noFix || light || !learn || ahead == 0) return false
+        val range = ed.selectedRange()?.takeIf {
+            it.text == text && it.end.toLong() - it.start == text.length.toLong() &&
+                isWholeReselectedWord(it, de)
+        } ?: return false
+        val prefix = range.before.takeLast(80)
+        val out = English.word(prefix, text, English.centers(text))
+        val low = text.lowercase()
+        val contractions = if (de) emptyList() else SHORT.filter {
+            it.lowercase().replace("'", "").startsWith(low.replace("'", ""))
+        }.take(3)
+        val suggested = (listOfNotNull(Brands.name(low), Brands.maybe(low), out?.auto) +
+            out?.cands.orEmpty() + contractions).filter { it != text && selectedWord(it, de) }.distinct()
+        val right = followingWords(range.after.take(80))
+        val ranked = if (English.ready && ahead >= 6) {
+            val chunk = suggested.take(6)
+            rankEnglishSuggestions(chunk, low, !de && out?.known == false, right) { word, next ->
+                contextCost(prefix, word, next)
+            } + suggested.drop(chunk.size)
+        } else suggested
+        if (ranked.isEmpty()) return false
+        heldRange = range
+        cands = ranked.take(InputLevels.english(ahead))
+        onChange()
+        return true
+    }
+
+    private fun followingWords(text: String): List<String> =
+        text.takeWhile { it.isLetter() || it == ' ' || it == '\'' }
+            .split(' ').filter(String::isNotEmpty).take(2)
+
+    private fun contextCost(prefix: String, candidate: String, following: List<String>): Double {
+        var context = prefix + candidate + " "
+        var cost = English.lm(prefix, candidate)
+        for (word in following) {
+            val nextCost = English.lm(context, word)
+            if (nextCost >= 90) return 100.0
+            cost += nextCost
+            context += word + " "
+        }
+        return cost
+    }
     private fun reopen(): Boolean {
         if (plain || active) return false
         val b = ed.before(80)
@@ -149,12 +196,14 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
     /** 既に確定した語の末尾を消したときも、残った綴りから候補を作り直す。 */
     fun afterDeletion() {
+        if (heldRange != null) reset()
         if (plain || active) return
         recents.clear(); correctionNotice = null
         if (!reopen()) { cands = if (ed.before(1).endsWith(" ")) follow() else emptyList(); onChange() }
     }
 
     fun input(s: String, x: Float, y: Float) {
+        if (heldRange != null) reset()
         contextAccepted()
         val letter = s.length == 1 && English.letter(s[0])
         if (plain) { ed.commit(s); return }
@@ -227,18 +276,22 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
             val right = ed.after(80).substringBefore('\n')
             // 再編集のときは、単語そのものの残りを文脈として二重に数えない。
             val rest = if (editingExisting) right.drop(TOKEN_AT_START.find(right)?.value?.length ?: 0) else right
-            val following = rest.takeWhile { it.isLetter() || it == ' ' || it == '\'' }.trim().split(Regex(" +")).filter { it.isNotEmpty() }.take(2)
+            val following = followingWords(rest)
             val front = line.take(pinned)
             val chunk = line.drop(pinned).take(6)
             val ordered = rankEnglishSuggestions(chunk, low, !de && o?.known == false, following) { candidate, next ->
-                var ctx = before + candidate + " "
-                var cost = English.lm(before, candidate)
-                for (token in next) { val c = English.lm(ctx, token); if (c >= 90) return@rankEnglishSuggestions 100.0; cost += c; ctx += token + " " }
-                cost
+                contextCost(before, candidate, next)
             }
             front + ordered + line.drop(pinned + chunk.size)
         } else line
-        cands = (if (big == null || ranked.indexOf(big) in 0 until max) ranked.take(max) else ranked.take(max - 1) + big).let { mix(it, emoji(low), 3) }
+        val omission = if (ahead >= 4 && !de && learn && !plain && !noFix && !light &&
+            !slang && brand == null && Brands.maybe(low) == null && !mineAlready && o?.known == false) {
+            preferredEnglishOmission(word, choices) { English.lm(before, it) }
+        } else null
+        val suggestions = if (omission != null && omission !in ranked.take(pinned)) {
+            ranked.take(pinned) + omission + ranked.drop(pinned).filter { it != omission }
+        } else ranked
+        cands = (if (big == null || suggestions.indexOf(big) in 0 until max) suggestions.take(max) else suggestions.take(max - 1) + big).let { mix(it, emoji(low), 3) }
         onChange()
     }
 
@@ -418,6 +471,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     private fun oneSpace() { if (ed.after(1) == " ") ed.deleteAfter(" ") }
 
     fun space() {
+        if (heldRange != null) reset()
         contextAccepted(); gap = false
         if (active) { commitWord(auto, " "); spaced = true }
         else {
@@ -436,6 +490,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     /** 候補の言葉について覚えたことを消し、候補を出し直す。消すものがあれば true */
     fun forget(w: String): Boolean {
+        if (heldRange != null) reset()
         val m = all(); val n = m.filterKeys { !it.equals(w, true) }; val hit = n.size != m.size
         if (hit) prefs.enWords = n.entries.joinToString("\n") { "${it.key}\t${it.value}" }
         tried = null
@@ -445,6 +500,12 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     fun pick(i: Int) {
         val w = cands.getOrNull(i) ?: return
+        heldRange?.let { range ->
+            reset()
+            if (!plain && !noFix && !light && learn && ed.selectedRange() == range &&
+                ed.replaceSelected(range, w)) onCommit()
+            return
+        }
         contextAccepted()
         if (!active && wantsGap()) ed.commit(" ")
         gap = false
@@ -485,6 +546,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
 
     /** 打っている途中なら1字消す。自動で直した直後なら、元の語に戻して覚える */
     fun backspace(): Boolean {
+        if (heldRange != null) reset()
         tried = tried?.copy(third = true)
         gap = false; spaced = false; autoSpace = false; last = null; recents.clear(); correctionNotice = null
         if (active) {
@@ -516,7 +578,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
 
     /** 打ち終える（改行・送信・123・絵文字・言語の切り替え）。空白を打ったときと同じように直す */
-    fun finish(keep: Boolean = false) { contextAccepted(); if (active) commitWord(auto, ""); cands = emptyList(); recents.clear(); if (!keep) autoSpace = false; spaced = false; last = null; onChange() }
+    fun finish(keep: Boolean = false) { contextAccepted(); if (active) commitWord(auto, ""); heldRange = null; cands = emptyList(); recents.clear(); if (!keep) autoSpace = false; spaced = false; last = null; onChange() }
     /** , や ? の前の空白を詰める。候補の後に足した空白だけでなく、自分で打った空白1つも詰める */
     private fun closeUp(s: String) {
         if (s !in PUNCT || s in ":;)" && !autoSpace) return
@@ -524,6 +586,7 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     }
     /** 記号の画面で打った字。候補の後に足した空白は詰める */
     fun symbol(s: String) {
+        if (heldRange != null) reset()
         contextAccepted()
         closeUp(s); gap = s in GAPS
         ed.commit(s); fixed = null; recents.clear(); correctionNotice = null; autoSpace = false; spaced = false; cands = emptyList(); onChange()
@@ -588,14 +651,47 @@ object Brands {
     fun starting(low: String) = ALL.filter { it.length > low.length && it.lowercase().startsWith(low) }
 }
 
+private val SELECTED_ENGLISH_WORD = Regex("[A-Za-z]+(?:'[A-Za-z]+)*")
+private val SELECTED_GERMAN_WORD = Regex("[A-Za-zÄÖÜäöüßẞ]+(?:'[A-Za-zÄÖÜäöüßẞ]+)*")
+
+private fun selectedWord(text: String, german: Boolean): Boolean =
+    text.length in 1..32 && (if (german) SELECTED_GERMAN_WORD else SELECTED_ENGLISH_WORD).matches(text)
+
+private fun isWholeReselectedWord(range: SelectedRange, german: Boolean): Boolean {
+    if (!selectedWord(range.text, german)) return false
+    fun joined(c: Char?) = c != null && (c.isLetterOrDigit() || c in "'’_-@/")
+    val left = range.before; val right = range.after
+    return !joined(left.lastOrNull()) && !joined(right.firstOrNull()) &&
+        !(left.endsWith('.') && left.getOrNull(left.length - 2)?.isLetterOrDigit() == true) &&
+        !(right.startsWith('.') && right.getOrNull(1)?.isLetterOrDigit() == true)
+}
+
+private fun singleEnglishOmission(typed: String, candidate: String): Boolean =
+    candidate.length == typed.length + 1 &&
+        candidate.indices.any { candidate.removeRange(it, it + 1) == typed }
+
+/** タッチ候補の中で1字だけ足した語が明確に合う場合、表示順にだけ使う。 */
+internal fun preferredEnglishOmission(typed: String, complete: List<English.Choice>,
+                                      cost: (String) -> Double): String? {
+    if (typed.length !in 4..31 || typed.any { it !in 'a'..'z' }) return null
+    val ranked = complete.asSequence().take(6).filter { choice ->
+        choice.word.isNotEmpty() && choice.word.all { it in 'a'..'z' } &&
+            choice.distance.isFinite() && choice.distance in 0.0..8.0
+    }.distinctBy { it.word }.mapNotNull { choice ->
+        val language = cost(choice.word)
+        if (language.isFinite() && language < 90) choice.word to (language + 0.5 * choice.distance) else null
+    }.sortedBy { it.second }.toList()
+    val best = ranked.firstOrNull() ?: return null
+    val next = ranked.getOrNull(1)
+    if (next == null || next.second - best.second < 2.5) return null
+    return best.first.takeIf { singleEnglishOmission(typed, it) }
+}
+
 /** 候補の順位だけを改善する。関係ない単語・既知語・自動確定の扱いは変えない。 */
 internal fun rankEnglishSuggestions(words: List<String>, typed: String, missing: Boolean,
                                     right: List<String>, cost: (String, List<String>) -> Double): List<String> {
     if (words.size < 2 || typed.length < 3 || (!missing && right.isEmpty())) return words
-    fun omitted(word: String): Boolean {
-        val w = word.lowercase()
-        return w.length == typed.length + 1 && w.indices.any { w.removeRange(it, it + 1) == typed }
-    }
+    fun omitted(word: String) = singleEnglishOmission(typed, word.lowercase())
     val fixed = words.mapIndexed { i, w ->
         val eligible = w.all { it.isLetter() || it == '\'' } && (right.isNotEmpty() || missing && omitted(w))
         if (!eligible) return@mapIndexed i to Double.POSITIVE_INFINITY

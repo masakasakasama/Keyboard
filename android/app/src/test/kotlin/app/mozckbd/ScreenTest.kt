@@ -109,7 +109,10 @@ class ScreenTest {
             fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.isShown0() }.map { it.text.toString() }
             if (p == 5) { assertTrue("何も書いていない欄では出さない", words().none { it.length > 2 && it.any { c -> c in 'ぁ'..'ゖ' } && it != "あいう" }); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
             tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("強さ$p " + words().take(12)); shot("19_ahead$p")
-            if (p == 0) assertTrue("続きを出さない", words().none { it == "は" || it == "朝から" }) else { val b = all(root).first { it is CandidateBar }; val w = all(b).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.length > 1 && it.text.all { c -> c in 'ぁ'..'ゖ' || c in '一'..'鿿' } }; val t = w.text.toString(); assertTrue("長い文は出さない $t", t.length <= 8); w.performClick(); idle(); assertEquals("今日は$t", text)
+            if (p == 0) assertTrue("続きを出さない", words().none { it == "は" || it == "朝から" }) else { val b = all(root).first { it is CandidateBar }
+                fun next() = all(b).filterIsInstance<android.widget.TextView>().firstOrNull { it.isShown0() && it.text.length > 1 && it.text.all { c -> c in 'ぁ'..'ゖ' || c in '一'..'鿿' } }
+                repeat(100) { if (next() == null) { Thread.sleep(20); idle() } }
+                val w = checkNotNull(next()) { "先読み候補が届かない" }; val t = w.text.toString(); assertTrue("長い文は出さない $t", t.length <= 8); w.performClick(); idle(); assertEquals("今日は$t", text)
                 s.onStartInputView(s.info, false); idle(); println("開き直し " + words().take(8)) }
         }
         // 文が終わった後も、続きが見つからない言葉の後も、候補とアイコンを残す
@@ -146,6 +149,16 @@ class ScreenTest {
         assertEquals("Hello worl today", text)
         val world = all(root).first { it is android.widget.TextView && it.text.toString().equals("world", true) }
         world.performClick(); idle(); assertEquals("途中の候補で後ろの文章を壊さない", "Hello world today", text)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        s.field.setText("Hello world today"); s.field.setSelection(11)
+        tap("back"); assertEquals("Hello worl today", text)
+        all(root).first { it.tag == "undo" }.performClick(); idle()
+        assertEquals("削除の取消で後続を保つ", "Hello world today", text)
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        s.field.setText("one two three"); s.field.setSelection(4, 7)
+        tap("back"); assertEquals("one  three", text)
+        all(root).first { it.tag == "undo" }.performClick(); idle()
+        assertEquals("選択削除を取り消す", "one two three", text)
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         for (c in "yes cuz i'd like to ") {
             if (c == ' ') tap("space") else if (c == '\'') { tap("sym"); tap("'") } else tap(c.toString())
@@ -471,6 +484,7 @@ class ScreenTest {
         val image = clips.items[0]; card(image.id).performClick(); assertEquals("content://app.mozckbd.clips/" + image.id, s.sent?.contentUri.toString())
         org.junit.Assert.assertArrayEquals(png, clips.file(image).readBytes())
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); card(clips.items[1].id).performClick(); assertEquals("東京都千代田区1-1", text)
+        all(root).first { it.tag == "undo" }.performClick(); idle(); assertEquals("貼り付けの取消", "", text)
         s.sent = null; s.info.contentMimeTypes = null; all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); card(image.id).performClick(); assertEquals(null, s.sent); assertEquals("app.mozckbd.clips", cm.primaryClip!!.getItemAt(0).uri.authority)
         // 種類が書かれていない画像も、中身を見て入れる（Galaxy のスクショなど）。読めないときは理由を出す
         val pic2 = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFCC7799.toInt()) }; val png2 = java.io.ByteArrayOutputStream().also { pic2.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
