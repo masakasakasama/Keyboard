@@ -27,6 +27,9 @@ class Key(val id: String, val label: String, val col: Float, val row: Int, val w
     val rect = RectF()
 }
 
+/** 空白キーを滑らせたとき、カーソルが1字動く距離 */
+private const val SLIDE_DP = 8f
+
 class Palette(c: Context, secret: Boolean = false) {
     val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     /** シークレット中は、全体を紫にする。暗い画面では、ふだん（暗い地に明るめのキー）と逆に、明るい紫の地に暗いキーを置く */
@@ -302,7 +305,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 val k = hit(e.getX(i), e.getY(i)); val p = Press(k, e.getX(i), e.getY(i), e.eventTime); presses[id] = p
                 if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (k.act == "space") p.tick = object : Runnable {  // 画面の端まで滑らせたら、押している間ずっと動かす
-                    override fun run() { if (p.slide) { if (p.at < 14 * dp) step(-1) else if (p.at > width - 14 * dp) step(1) }; main.postDelayed(this, 80) }
+                    override fun run() { if (p.slide) { if (p.at < 14 * dp) step(-1) else if (p.at > width - 14 * dp) step(1) }; main.postDelayed(this, 65) }
                 }.also { main.postDelayed(it, 80) }
                 if (k.act == null && k.alts.isNotEmpty()) p.hold = Runnable { p.alt = 0; if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); invalidate() }.also { main.postDelayed(it, 330) }
                 if (isGlobe(k)) p.hold = Runnable { if (p.dir == 0 && presses[id] === p) openMenu(k) }.also { main.postDelayed(it, 400) }
@@ -314,7 +317,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                     p.at = e.getX(n)
                     // 速く打って指が流れただけなら、空白のまま
                     if (!p.slide && abs(p.at - p.x) > (if (e.eventTime - p.since < 130) 44 else 16) * dp) { p.slide = true; p.from = p.at; prev.clear(); step(if (p.at > p.x) 1 else -1) }
-                    while (p.slide && abs(p.at - p.from) >= 10 * dp) { val d = if (p.at > p.from) 1 else -1; p.from += d * 10 * dp; step(d) }
+                    while (p.slide && abs(p.at - p.from) >= SLIDE_DP * dp) { val d = if (p.at > p.from) 1 else -1; p.from += d * SLIDE_DP * dp; step(d) }
                 }
                 if (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA) {
                     val dx = e.getX(n) - p.x; val dy = e.getY(n) - p.y

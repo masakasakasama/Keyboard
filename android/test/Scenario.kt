@@ -168,6 +168,11 @@ fun main(a: Array<String>) {
     val cw = CopyWords(); cw.set("土曜18:30に八重洲口の叙々苑で、Zinnia と田中さんも来るって") { w -> Mozc.eval("cancel"); val o = Mozc.eval("reverse", w); Mozc.eval("cancel"); o!!.preedit.map { it.key to it.value } }
     println(cw.words.map { it.text + "/" + it.yomi }); check("コピー", cw.match("やえす"), cw.match("やえす") == listOf("八重洲口")); check("コピー", cw.match("じょじょ"), cw.match("じょじょ") == listOf("叙々苑")); check("コピー", cw.match("zin"), cw.match("zin") == listOf("Zinnia")); check("コピー", cw.match("どよう"), cw.match("どよう") == listOf("土曜"))
     clear(); c.copied = { cw.match(it) }; type("じょじょ"); check("候補に出る", c.cands.take(4), "叙々苑" in c.cands.take(3)); c.pick(c.cands.indexOf("叙々苑")); check("選ぶ", e.text, e.text.toString() == "叙々苑"); c.copied = { emptyList() }
+    // 数字の後の数え方
+    for ((n, y, w) in listOf(Triple("2", "かい", "回"), Triple("5", "か", "日"), Triple("20", "さい", "歳"), Triple("3", "つ", "つ"), Triple("2", "つめ", "つ目"), Triple("1", "ごう", "号"), Triple("8", "じょう", "畳"), Triple("2", "がっき", "学期"), Triple("10", "じすぎ", "時過ぎ"), Triple("10", "ぷん", "分"), Triple("3", "にんで", "人で")))
+        { c.romaji = false; Mozc.eval("clear"); clear(); c.direct(n); type(y); check("数字の後 $n$y", c.cands.take(4), c.cands[0] == w); c.pick(0); check("選ぶ", e.text, e.text.toString() == n + w) }
+    for ((b, w) in listOf("3" to "時", "午後3" to "時", "5月3" to "日", "2026" to "年", "10時30" to "分")) { clear(); e.text.append(b); c.peek(); check("数字の直後 $b", c.cands.take(6), c.cands[0] == w); c.pick(0); check("選ぶ", e.text, e.text.toString() == b + w) }
+    clear(); e.text.append("09012345678"); c.peek(); check("番号の後は何も出さない", c.cands, c.cands.isEmpty()); clear(); type("か"); check("数字が無ければ変わらない", c.cands.take(3), c.cands[0] != "日")
     // 候補の長押しで、その言葉の記憶を消す
     c.copied = { emptyList() }; c.romaji = false; Mozc.eval("clear")
     clear(); type("きかい"); val first = c.cands[0]; val other = c.cands.first { it != first && it in listOf("機会", "機械", "奇怪", "機会") }

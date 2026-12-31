@@ -138,6 +138,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             if (i > to) cands = cands.toMutableList().apply { add(to, removeAt(i)) }
         }
         if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
+        if (post.isEmpty() && kana == pre) Numbers.counter(context, kana)?.let { w -> cands = listOf(w) + cands.filter { it != w } }
         if (post.isEmpty() && kana.length > 1) cands = mixed(cands, kana)
         onChange()
     }
@@ -157,6 +158,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 続きが見つからないときの、どこでも使える候補 */
     private fun plain(b: String): List<String> = when (b.last()) {
+        in '0'..'9', in '０'..'９' -> Numbers.japanese(b)
         in 'ぁ'..'ゖ' -> listOf("。", "！", "？", "、", "ね", "よ", "けど", "から")
         in '一'..'鿿', in 'ァ'..'ヺ', 'ー', '々' -> listOf("は", "が", "を", "の", "に", "です", "で", "も", "と", "。")
         else -> listOf("。", "、", "です", "は", "が", "の")

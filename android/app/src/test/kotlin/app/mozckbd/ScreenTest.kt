@@ -337,6 +337,18 @@ class ScreenTest {
         part("名前と略語の大文字") {
             Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); for (x in "psm") tap(x.toString()); idle(); shot("43_caps"); tap("space"); for (x in "whatsapp") tap(x.toString()); tap("space"); assertTrue(text, text.endsWith("PSM WhatsApp ")); Prefs(s).english = false
         }
+        part("数字も含めた予測") {
+            fun seen() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }
+            Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); s.field.setText("on the "); s.field.setSelection(7); tap("2"); idle(); shot("45_num"); assertTrue(seen().any { it.text.toString() == "2nd" })
+            tap("m"); tap("d"); idle(); shot("45_num_typo"); assertEquals("on the 2md", text); tap("space"); assertEquals("on the 2nd ", text)
+            tap("3"); idle(); tap("r"); idle(); seen().first { it.text.toString() == "3rd" }.performClick(); idle(); assertEquals("on the 2nd 3rd ", text); tap("back"); tap("back"); idle(); assertEquals("on the 2nd 3r", text); tap("d"); tap("space"); assertEquals("on the 2nd 3rd ", text)
+            Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc"); tap("3"); idle(); shot("45_num_ja"); seen().first { it.text.toString() == "時" }.performClick(); idle(); assertEquals("3時", text)
+        }
+        part("空白でのカーソル移動の速さ") {
+            open(plain); s.field.setText("あいうえおかきくけこ"); s.field.setSelection(10); lay(); val d = s.resources.displayMetrics.density; val (x, y) = kb.center("space")
+            fun mv(dx: Float) = MotionEvent.obtain(0, 200, MotionEvent.ACTION_MOVE, x + dx * d, y, 0).also { kb.dispatchTouchEvent(it) }
+            ev(MotionEvent.ACTION_DOWN, x, y); mv(-17f); mv(-49.5f); ev(MotionEvent.ACTION_UP, x - 49.5f * d, y); idle(); assertEquals("8dp で1字", 5, s.field.selectionEnd)
+        }
         part("前後の言葉で同音語を選ぶ") {
             open(plain); kana("おれにあうき"); tap("や", dy = -90f); tap("゛"); kana("うし"); tap("゛"); tap("わ", dy = -90f); kana("ある"); assertEquals("おれにあうきゅうじんある", text); idle(); shot("41_homophone"); tap("space"); tap("enter"); assertEquals("俺に合う求人ある", text)
             open(plain); kana("あつくてのめない"); assertEquals("あつくてのめない", text); idle(); shot("42_stem"); tap("space"); tap("enter"); assertEquals("熱くて飲めない", text)

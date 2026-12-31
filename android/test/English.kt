@@ -66,6 +66,17 @@ object EnglishTest { @JvmStatic fun main(a: Array<String>) {
     st.enFix = false; t("自動修正オフ", "teh ", "teh "); st.enFix = true
     t("語の途中に足す", "hello <s ", "hellos ")
     e.text.clear(); c.reset(); st.enWords = "Zinnabar\t5\nhello\t2"; type("zinn"); check("消す前", c.cands, "Zinnabar" in c.cands.map { it.replaceFirstChar(Char::uppercase) }); check("覚えた語を消す", c.forget("zinnabar"), "Zinnabar" !in st.enWords && "hello" in st.enWords && c.active && c.cands.none { it.equals("Zinnabar", true) }); check("無ければ false", "", !c.forget("zinnabar")); st.enWords = ""
+    // 数字に続くもの
+    st.enWords = ""; for ((k, w) in listOf("the 2md " to "the 2nd ", "the 2nd " to "the 2nd ", "1dt " to "1st ", "3ed " to "3rd ", "21th " to "21st ", "11tg " to "11th ", "12nd " to "12th ", "4rh " to "4th ", "2dn " to "2nd ", "at 7pn " to "at 7pm ", "the 2md, " to "the 2nd, ",
+        "10km " to "10km ", "5kg " to "5kg ", "16gb " to "16gb ", "4k " to "4k ", "1at " to "1at ", "7an " to "7an ", "7am " to "7am ", "mp3s " to "mp3s ", "3blue1brown " to "3blue1brown ", "2FA " to "2FA ", "10m " to "10m ", "3d " to "3d ", "2x " to "2x ", "1.5st " to "1.5st ", "v2md " to "v2md ", "20mn " to "20mn ", "90s " to "90s ", "12345 " to "12345 "))
+        t("数字 $k", k, w)
+    fun n(k: String, vararg w: String) { e.text.clear(); c.reset(); type(k); check("数字の候補 $k", c.labels, w.all { it in c.cands.take(6) }); }
+    n("2", "2nd", "2pm", "2 minutes"); n("2n", "2nd", "2 nights"); n("2md", "2nd"); n("2m", "2 minutes", "2nd", "2min"); n("3 days in 20", "20th"); n("2wee", "2 weeks"); n("1wee", "1 week"); n("10:30", "10:30am"); n("5g", "5G"); n("16gb", "16GB"); n("2bedr", "2 bedroom"); n("2026"); check("年や番号には出さない", c.cands, c.cands.isEmpty()); n("in 10 ", "minutes"); n("for 2 ", "weeks"); n("in 2 da", "days"); t("数字の後の語も直す", "in 2 dsys ", "in 2 days ")
+    n("the 2md"); c.pick(c.cands.indexOf("2nd")); check("数字の候補を選ぶ", e.text, e.text.toString() == "the 2nd "); type("day "); check("続きも打てる", e.text, e.text.toString() == "the 2nd day ")
+    n("the 2"); c.pick(c.cands.indexOf("2nd")); check("数字の直後に選ぶ", e.text, e.text.toString() == "the 2nd "); n("for 3"); c.pick(c.cands.indexOf("3 days").let { if (it < 0) c.cands.indexOf("3 minutes") else it }); check("空白も入る", e.text, e.text.toString().startsWith("for 3 ") && e.text.endsWith("s "))
+    n("2md"); type(" "); check("↩ が出る", c.undoable, c.undoable == "2md"); c.undo(); check("戻す", e.text, e.text.toString() == "2md "); t("戻したら次から直さない", "2md ", "2md "); st.enWords = ""; t("消して打ち直したら直さない", "2md <<<md ", "2md "); st.enWords = ""
+    t("数字の後で消す", "2nd<<<3rd ", "3rd "); t("確定した後に消す", "2nd <<d ", "2nd "); n("2md"); c.pick(0); check("打ったままを選ぶ", e.text, e.text.toString() == "2md "); st.enWords = ""; c.noFix = true; t("直さない欄", "2md ", "2md "); c.noFix = false
+    English.german = true; t("独 数字", "2md ", "2md "); n("10u", "10 Uhr"); n("3 Tage und 2wo", "2 Wochen"); English.german = false; e.text.clear(); c.reset(); st.enWords = ""
     // 大文字の候補と、サービス名
     st.enWords = ""
     fun cs(k: String): List<String> { e.text.clear(); c.reset(); type(k); return c.labels }
