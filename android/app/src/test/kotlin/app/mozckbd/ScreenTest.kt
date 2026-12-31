@@ -106,7 +106,7 @@ class ScreenTest {
         // 予測変換の強さ
         for (p in listOf(0, 2, 5, 10)) {
             Prefs(s).ahead = p; Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
-            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() }
+            fun words() = all(root).filterIsInstance<android.widget.TextView>().filter { it.isShown0() }.map { it.text.toString() }
             if (p == 5) { assertTrue("何も書いていない欄では出さない", words().none { it.length > 2 && it.any { c -> c in 'ぁ'..'ゖ' } && it != "あいう" }); shot("19_start"); all(root).first { it.tag == "tools" }.performClick(); idle(); assertTrue("左右の選択が出る", "左手" in words()); all(root).first { it.tag == "tools" }.performClick(); idle() }
             tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("あ", dy = -90f); if (p == 5) shot("19_typing"); tap("は"); tap("space"); tap("enter"); assertEquals("今日は", text); println("強さ$p " + words().take(12)); shot("19_ahead$p")
             if (p == 0) assertTrue("続きを出さない", words().none { it == "は" || it == "朝から" }) else { val b = all(root).first { it is CandidateBar }; val w = all(b).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.length > 1 && it.text.all { c -> c in 'ぁ'..'ゖ' || c in '一'..'鿿' } }; val t = w.text.toString(); assertTrue("長い文は出さない $t", t.length <= 8); w.performClick(); idle(); assertEquals("今日は$t", text)
@@ -368,6 +368,14 @@ class ScreenTest {
             open(plain); lay(); val pad = at("pad"); tap("pad"); lay(); assertEquals("123 と同じ場所で戻る", pad, at("abc")); shot("46_pad"); tap("abc"); assertEquals(Layout.KANA, kb.layout)
             Prefs(s).english = true; open(multi); if (kb.layout != Layout.ENGLISH) tap("abc"); lay(); s.field.setText("abc\ndef"); s.field.setSelection(5); val (ex, ey) = at("space"); ev(MotionEvent.ACTION_DOWN, ex, ey); wait(340); shot("46_moving_en"); MotionEvent.obtain(0, 400, MotionEvent.ACTION_MOVE, ex, ey - 26 * d, 0).also { kb.dispatchTouchEvent(it) }; idle(); ev(MotionEvent.ACTION_UP, ex, ey); assertEquals(1, s.field.selectionEnd); Prefs(s).english = false; open(plain)
         }
+        part("打った直後のカーソル移動と古い通知") {
+            Prefs(s).english = false; open(plain)
+            kana("あかさ"); s.field.setSelection(1)
+            s.onUpdateSelection(3, 3, 1, 1, 0, 3)
+            // 直前の書き込みの古い通知が遅れて届いても、いまの位置を戻さない。
+            s.onUpdateSelection(1, 1, 3, 3, 0, 3)
+            tap("た"); assertEquals("あたかさ", text); assertEquals(2, s.field.selectionEnd)
+        }
         part("かっこの間にカーソル") {
             fun pick(w: String) { idle(); all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.toString() == w && it.parent.javaClass.name.endsWith("Rows") }.performClick(); idle() }
             for (old in listOf(false, true)) { s.oldAnswers = old; open(plain); s.field.setText("これです"); s.field.setSelection(2); kana("かつ"); tap("゛"); kana("こ"); println("かっこ: $text"); if (!old) shot("47_pair"); pick("（）"); assertEquals("これ（）です", text); assertEquals(3, s.field.selectionEnd)
@@ -425,11 +433,25 @@ class ScreenTest {
         val cm = s.getSystemService(android.content.ClipboardManager::class.java); val clips = Clips.get(s)
         fun waitFor(f: () -> Boolean) { val t = System.currentTimeMillis() + 10000; while (!f() && System.currentTimeMillis() < t) { Thread.sleep(20); idle() }; assertTrue(f()) }
         // セキュアフォルダのものを混ぜない：許可がない・通常の画面が前にない間は、残さない
-        fun copyText(t: String) = cm.setPrimaryClip(android.content.ClipData.newPlainText("", t))
+        fun copy(clip: android.content.ClipData) {
+            val prefs = Prefs(s)
+            val enabled = prefs.clips
+            prefs.clips = false
+            try {
+                cm.setPrimaryClip(clip)
+                // Robolectric は経過時間を入れるので、実機と同じ時計の時刻に直す。
+                org.robolectric.util.ReflectionHelpers.setField(
+                    cm.primaryClip!!.description, "mTimeStamp", maxOf(System.currentTimeMillis(), prefs.lastClip + 1)
+                )
+            } finally {
+                prefs.clips = enabled
+            }
+            clips.catchUp()
+        }
+        fun copyText(t: String) = copy(android.content.ClipData.newPlainText("", t))
         val ops = shadowOf(s.getSystemService(android.app.AppOpsManager::class.java)); val usage = shadowOf(s.getSystemService(android.app.usage.UsageStatsManager::class.java))
         fun usageMode(m: Int) = ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), s.packageName, m)
-        // 試験用のクリップボードは、時刻に起動からの時間を入れる（実機は今の時刻）ので、それに合わせる
-        fun front(type: Int) = usage.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(android.os.SystemClock.uptimeMillis()).setEventType(type).setPackage("com.example").setClass("Main").build())
+        fun front(type: Int) = usage.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(System.currentTimeMillis()).setEventType(type).setPackage("com.example").setClass("Main").build())
         usageMode(android.app.AppOpsManager.MODE_IGNORED); open(plain); copyText("kyoka-nashi"); Thread.sleep(300); idle(); assertTrue(clips.unsure); assertEquals(0, clips.items.size)
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); shot("12_unsure"); all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle()
         usageMode(android.app.AppOpsManager.MODE_ALLOWED); assertFalse(clips.unsure); copyText("secure-folder"); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
@@ -437,12 +459,12 @@ class ScreenTest {
         front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); later(); front(android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED); later()
         copyText("secure-folder-2"); Thread.sleep(300); idle(); assertEquals("通常の画面が退いた後", 0, clips.items.size)
         later(); front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); later(); open(plain); Thread.sleep(300); idle(); assertEquals("戻って開いても取り込まない", 0, clips.items.size)
-        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://150@media/external/images/media/3")))); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
-        open(plain); cm.setPrimaryClip(android.content.ClipData.newPlainText("", "東京都千代田区1-1")); waitFor { clips.items.size == 1 }
+        copy(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://150@media/external/images/media/3")))); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
+        open(plain); copy(android.content.ClipData.newPlainText("", "東京都千代田区1-1")); waitFor { clips.items.size == 1 }
         val pic = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7799CC.toInt()) }; val png = java.io.ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val pu = android.net.Uri.parse("content://media/external/images/media/7"); shadowOf(s.contentResolver).registerInputStream(pu, png.inputStream())
-        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(pu))); waitFor { clips.items.size == 2 && clips.items[0].isImage }
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("", "himitsu").apply { description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } }); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
+        copy(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(pu))); waitFor { clips.items.size == 2 && clips.items[0].isImage }
+        copy(android.content.ClipData.newPlainText("", "himitsu").apply { description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } }); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
         s.info.contentMimeTypes = arrayOf("image/*"); open(plain); shot("12_fresh")
         fun card(id: String) = all(root).first { it.tag == id }
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); waitFor { (card(clips.items[0].id) as android.widget.ImageView).drawable != null }; shot("13_clips")
@@ -453,18 +475,41 @@ class ScreenTest {
         // 種類が書かれていない画像も、中身を見て入れる（Galaxy のスクショなど）。読めないときは理由を出す
         val pic2 = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFCC7799.toInt()) }; val png2 = java.io.ByteArrayOutputStream().also { pic2.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val pu2 = android.net.Uri.parse("content://com.example.shot/9"); shadowOf(s.contentResolver).registerInputStream(pu2, png2.inputStream())
-        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("text/uri-list")), android.content.ClipData.Item(pu2))); waitFor { clips.items.size == 3 && clips.items[0].isImage }
+        copy(android.content.ClipData(android.content.ClipDescription("", arrayOf("text/uri-list")), android.content.ClipData.Item(pu2))); waitFor { clips.items.size == 3 && clips.items[0].isImage }
         clips.remove(clips.items[0]); waitFor { clips.items.size == 2 }
         shadowOf(s.contentResolver).registerInputStreamSupplier(android.net.Uri.parse("content://com.example.shot/10")) { throw SecurityException("no") }
-        cm.setPrimaryClip(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://com.example.shot/10")))); waitFor { clips.problem != null }
+        copy(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://com.example.shot/10")))); waitFor { clips.problem != null }
         all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle(); shot("16_clip_problem"); all(root).first { it.contentDescription == "コピーの履歴" }.performClick(); idle()
         // シークレット：学習もコピーの履歴も増えない
         s.info.contentMimeTypes = arrayOf("image/*"); open(plain); kb.saveTouches(); val t0 = Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }; val privateStats = Prefs(s).counters()
         fun quiet() { all(root).first { it.tag == "quiet" }.performClick(); idle() }
         quiet(); assertTrue(Prefs(s).quiet); shot("14_quiet"); tap("か", dx = -90f); tap("や", dy = 90f); tap("゛"); tap("space"); shot("15_quiet_typing"); tap("enter")
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("", "nokosanai")); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
+        copy(android.content.ClipData.newPlainText("", "nokosanai")); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
         open(plain); kb.saveTouches(); assertEquals(t0, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }); assertEquals(privateStats, Prefs(s).counters()); quiet(); assertEquals(false, Prefs(s).quiet)
         clips.remove(image); waitFor { clips.items.size == 1 && !clips.file(image).exists() }; clips.clear(); waitFor { clips.items.isEmpty() }
+        part("絵文字検索の入力先を分離する") {
+            Prefs(s).english = true; Prefs(s).german = false; open(plain)
+            s.field.setText("Hello "); s.field.setSelection(text.length)
+            all(root).first { it.tag == "emojiTop" }.performClick(); idle()
+            all(root).first { it.tag == "emojiSearch" }.performClick(); idle()
+            val search = all(root).filterIsInstance<EmojiSearchPanel>().single()
+            assertEquals(View.VISIBLE, search.visibility)
+            for (c in "cat") tap(c.toString())
+            assertEquals("Hello ", text)
+            assertEquals("cat", search.field.buf.toString().lowercase())
+            val result = all(search).first { it.tag == "emojiSearchResult" && (it as android.widget.TextView).text == "🐱" }
+            shot("17_emoji_search"); result.performClick(); idle()
+            assertEquals("Hello 🐱", text); assertEquals(View.GONE, search.visibility)
+            all(root).first { it.tag == "emojiTop" }.performClick(); idle()
+            all(root).first { it.tag == "emojiSearch" }.performClick(); idle()
+            search.field.ic.commitText("Katze", 1)
+            assertTrue(all(search).any { it.tag == "emojiSearchResult" && (it as android.widget.TextView).text == "🐱" })
+            search.field.set("ねこ")
+            assertTrue(all(search).any { it.tag == "emojiSearchResult" && (it as android.widget.TextView).text == "🐱" })
+            all(search).first { it.tag == "emojiSearchClose" }.performClick(); idle()
+            assertEquals("Hello 🐱", text); assertTrue(search.field.buf.isEmpty())
+            Prefs(s).english = false; open(plain)
+        }
         // 片手
         Prefs(s).hand = "right"; open(plain); kb.place(); shot("8_right"); Prefs(s).hand = "both"; kb.place()
         // パスワード欄：候補なし・英字・指の学習なし

@@ -220,7 +220,25 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val bigFirst = big != null && auto.isEmpty() && (big in own || names.isEmpty() && base.none { it.length > word.length && it.lowercase().startsWith(low) }.let { alone -> val abbr = low.length >= 3 && low.none { c -> c in "aeiouyäöü" }; if (o?.known == true) abbr else alone && low.length <= 6 })
         val max = InputLevels.english(ahead)
         val line = (base.take(head) + listOfNotNull(big.takeIf { bigFirst }) + names + u + base.drop(head)).distinct()
-        cands = (if (big == null || line.indexOf(big) in 0 until max) line.take(max) else line.take(max - 1) + big).let { mix(it, emoji(low), 3) }
+        // 打ったまま・自動修正・名前の候補は固定。編集中の後ろの語も使い、
+        // 残る普通の単語候補を少数だけ並べ替える。自動確定には反映しない。
+        val pinned = head + (if (bigFirst) 1 else 0) + names.size
+        val ranked = if (ahead >= 6 && low.length >= 3 && line.size - pinned >= 2 && learn && !plain && !noFix && !light && !caps && !slang && English.ready) {
+            val right = ed.after(80).substringBefore('\n')
+            // 再編集のときは、単語そのものの残りを文脈として二重に数えない。
+            val rest = if (editingExisting) right.drop(TOKEN_AT_START.find(right)?.value?.length ?: 0) else right
+            val following = rest.takeWhile { it.isLetter() || it == ' ' || it == '\'' }.trim().split(Regex(" +")).filter { it.isNotEmpty() }.take(2)
+            val front = line.take(pinned)
+            val chunk = line.drop(pinned).take(6)
+            val ordered = rankEnglishSuggestions(chunk, low, !de && o?.known == false, following) { candidate, next ->
+                var ctx = before + candidate + " "
+                var cost = English.lm(before, candidate)
+                for (token in next) { val c = English.lm(ctx, token); if (c >= 90) return@rankEnglishSuggestions 100.0; cost += c; ctx += token + " " }
+                cost
+            }
+            front + ordered + line.drop(pinned + chunk.size)
+        } else line
+        cands = (if (big == null || ranked.indexOf(big) in 0 until max) ranked.take(max) else ranked.take(max - 1) + big).let { mix(it, emoji(low), 3) }
         onChange()
     }
 
@@ -568,4 +586,28 @@ object Brands {
     private val TAILS = listOf("'s", "s")
     fun maybe(w: String) = MAYBE[w.lowercase()]
     fun starting(low: String) = ALL.filter { it.length > low.length && it.lowercase().startsWith(low) }
+}
+
+/** 候補の順位だけを改善する。関係ない単語・既知語・自動確定の扱いは変えない。 */
+internal fun rankEnglishSuggestions(words: List<String>, typed: String, missing: Boolean,
+                                    right: List<String>, cost: (String, List<String>) -> Double): List<String> {
+    if (words.size < 2 || typed.length < 3 || (!missing && right.isEmpty())) return words
+    fun omitted(word: String): Boolean {
+        val w = word.lowercase()
+        return w.length == typed.length + 1 && w.indices.any { w.removeRange(it, it + 1) == typed }
+    }
+    val fixed = words.mapIndexed { i, w ->
+        val eligible = w.all { it.isLetter() || it == '\'' } && (right.isNotEmpty() || missing && omitted(w))
+        if (!eligible) return@mapIndexed i to Double.POSITIVE_INFINITY
+        val c = cost(w, right)
+        i to (if (c.isFinite() && c < 90) c + i * 1.5 - (if (missing && omitted(w)) 1.5 else 0.0) else Double.POSITIVE_INFINITY)
+    }
+    // 元の順位を原則維持し、明確に有利な場合にだけ1つ前へ移す。
+    val best = fixed.minByOrNull { it.second } ?: return words
+    if (best.first == 0 || !best.second.isFinite()) return words
+    val previous = fixed[best.first - 1]
+    if (previous.second.isFinite() && previous.second - best.second < 2.0) return words
+    // 比較できなかった候補を飛ばさない。文字欠落は単語補完と同じ候補追加の扱い。
+    if (!previous.second.isFinite() && !(missing && omitted(words[best.first]))) return words
+    return words.toMutableList().apply { add(best.first - 1, removeAt(best.first)) }
 }

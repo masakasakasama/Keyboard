@@ -48,3 +48,23 @@ data class PracticeScore(val characters: Long = 0, val errors: Long = 0, val tri
 }
 
 enum class EnglishInputEvent { WORD, FIX, CONTEXT_FIX, UNDO, CONTEXT_UNDO, CONTEXT_ACCEPTED }
+
+/** 実際に候補が表示された入力操作と、そこから選択した操作の件数。正答率ではない。 */
+data class TypingQuality(val keys: Long = 0, val deletes: Long = 0, val shown: Long = 0,
+                        val picked: Long = 0, val lagCount: Long = 0, val lagMs: Long = 0) {
+    operator fun plus(o: TypingQuality) = TypingQuality(keys + o.keys, deletes + o.deletes,
+        shown + o.shown, picked + o.picked, lagCount + o.lagCount, lagMs + o.lagMs)
+    fun save() = listOf(keys, deletes, shown, picked, lagCount, lagMs).joinToString(",")
+    fun summary(): String {
+        val choice = if (shown == 0L) "未計測" else "%.1f%%（%d/%d）".format(100.0 * picked / shown, picked, shown)
+        val del = if (keys == 0L) "未計測" else "%.1f回".format(100.0 * deletes / keys)
+        val delay = if (lagCount == 0L) "未計測" else "%.1fms".format(lagMs.toDouble() / lagCount)
+        return "候補選択率 $choice・100キーあたり削除 $del・平均処理 $delay"
+    }
+    companion object {
+        fun parse(s: String): TypingQuality {
+            val a = s.split(',').mapNotNull { it.toLongOrNull()?.takeIf { n -> n >= 0 } }
+            return if (a.size == 6) TypingQuality(a[0], a[1], a[2], a[3], a[4], a[5]) else TypingQuality()
+        }
+    }
+}

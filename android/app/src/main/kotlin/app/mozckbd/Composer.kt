@@ -60,8 +60,20 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     private var plain: List<String> = emptyList()        // 打った分だけを変換した候補
     private var fixes: Pair<String, List<String>>? = null  // 出した直し案と、そのときの読み
     private var refused: String? = null                  // 直し案を選ばずに確定した読み。すぐ消したり取り消したりしなければ覚える
+    private fun refusalKey(yomi: String): String {
+        val left = context.takeLast(24).trim()
+        if (left.isEmpty()) return yomi
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(left.toByteArray(Charsets.UTF_8))
+        return yomi + "\t" + digest.take(12).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+    }
+    private var lastRefusalKey: String? = null
+    private var hiddenFix: Pair<String,String>? = null
     private fun settle() { refused?.let { reject(it, true) }; refused = null }
-    private fun chosen(yomi: String, text: String) { refused = fixes?.takeIf { it.first == yomi && yomi.length > 1 && it.second.isNotEmpty() && text !in it.second }?.first; fixes = null }
+    private fun chosen(yomi: String, text: String) {
+        refused = fixes?.takeIf { it.first == yomi && yomi.length > 1 && it.second.isNotEmpty() && text !in it.second }?.let { refusalKey(yomi) }
+        lastRefusalKey = refused ?: hiddenFix?.takeIf { it.first == yomi }?.second
+        fixes = null; hiddenFix = null
+    }
     private var context = ""
     private var raw = ""  // ローマ字入力で実際に打った英字。わからなくなったら空
     private var fixed: String? = null  // 1番目の候補が打ち間違いの直し案なら、その読み
@@ -82,7 +94,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         val (yomi, text) = last ?: return
         last = null; refused = null
         if (active || ed.before(text.length) != text) { onChange(); return }
-        reject(yomi, false)
+        lastRefusalKey?.let { reject(it, false) }; lastRefusalKey = null
         Mozc.eval("undo")
         ed.delete(text.length); context = ed.before(60); comp = yomi; raw = ""
         refresh(); asIs = true
@@ -107,7 +119,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     private fun takeHeld() { val y = held ?: return; held = null; last = null; raw = ""; typed = null; fixed = null; comp = y; Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", y) }
 
     fun reset() {
-        held = null; settle(); fixes = null; plain = emptyList()
+        held = null; settle(); fixes = null; plain = emptyList(); lastRefusalKey = null; hiddenFix = null; displayedSegments = emptyList()
         comp = ""; converting = false; cands = emptyList(); parts = emptyList(); context = ""; last = null; asIs = false
         Mozc.eval("cancel"); Mozc.eval("new")
         onChange()
@@ -125,14 +137,18 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     private fun refresh() {
-        tell(); converting = false; fixed = null; typed = null; parts = emptyList()
+        tell(); converting = false; fixed = null; typed = null; parts = emptyList(); hiddenFix = null
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)   // 打った文字は、候補の計算を待たずに先に出す
         val front = if (pre.isNotEmpty() && post.isNotEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", Romaji.finish(pre))?.cands?.take(4) } else null
         val kana = pre.dropLast(Romaji.tail(pre)) + post
         if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
         else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed; plain = o?.plain ?: emptyList()
             val wrong = o?.fixes.orEmpty(); fixes = kana to wrong
-            if (wrong.isNotEmpty() && rejected(kana)) { cands = cands.filter { it !in wrong }; fixes = null; fixed = null } }
+            if (wrong.isNotEmpty()) {
+                val key = refusalKey(kana)
+                val suppressed = if (rejected(key)) key else if (rejected(kana)) kana else null
+                if (suppressed != null) { hiddenFix = kana to suppressed; cands = cands.filter { it !in wrong }; fixes = null; fixed = null }
+            } }
         front?.filter { it != cands.firstOrNull() }?.take(3)?.let { p -> parts = p; cands = cands.take(1) + p + cands.drop(1).filter { it !in p } }
         // 本人が前にも続けて書いた言葉を先頭へ。打ち間違いの直し案が1番目のときは、その次
         if (InputLevels.ownFirst(ahead) && post.isEmpty() && kana == pre && cands.size > 1) usual(context).let { u ->
@@ -198,7 +214,9 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         comp = ""; converting = false; fixes = null; ed.commitPair(t); onCommit(); reset()
     }
 
+    private var displayedSegments: List<Mozc.Seg> = emptyList()
     private fun show(segs: List<Mozc.Seg>) {
+        displayedSegments = segs
         var p = 0; var focus: IntRange? = null
         for (s in segs) { if (s.focus) focus = p until p + s.value.length; p += s.value.length }
         ed.compose(segs.joinToString("") { questionWidth(it.value) }, focus)
@@ -260,7 +278,13 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** 打っている途中の文字の中でカーソルを動かす。変換中なら、かなに戻す */
     fun moveCaret(to: Int) {
         if (!active) return
-        if (converting) { typed?.let { comp = it }; refresh(); return }
+        if (converting) {
+            // 表示中の漢字の長さと、元の読みの長さは違う。文節の境界は正確に、
+            // 文節の内側はその読みの中の最寄りの位置に戻す。
+            val reading = typed ?: comp
+            val mapped = readingCaret(displayedSegments.map { it.value.length to it.key.length }, to, reading.length)
+            pre = reading.take(mapped); post = reading.drop(mapped); raw = ""; refresh(); return
+        }
         val all = Romaji.finish(pre) + post; val p = to.coerceIn(0, all.length)
         if (p == pre.length && all == comp) return
         pre = all.take(p); post = all.drop(p); refresh()
@@ -275,7 +299,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         }
         val shown = comp
         val o = Mozc.eval("submit")
-        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); chosen(shown, shown); val r = refused; refused = null; reset(); refused = r; last = shown to shown; onChange() } else take(o)
+        if (o?.result == null) { comp = ""; converting = false; ed.commit(shown); onCommit(); chosen(shown, shown); val r = refused; val k = lastRefusalKey; refused = null; reset(); refused = r; lastRefusalKey = k; last = shown to shown; onChange() } else take(o)
         return true
     }
 
@@ -354,4 +378,21 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         private val FACES = listOf("(^^)", "(^o^)", "(*^^*)", "^_^", "(>_<)", "(T_T)", "(;_;)", "(´・ω・｀)", "(｀・ω・´)", "(*´ω｀*)", "m(_ _)m", "＼(^o^)／", "( ・∇・)", "(・∀・)", "(￣▽￣)", "(-_-)", "(°_°)", "Σ(ﾟДﾟ)", "(^_^;)", "(´；ω；｀)", "(╹◡╹)", "( ˘ω˘ )", "٩( 'ω' )و", "¯\\_(ツ)_/¯", "┐(´д｀)┌", "(๑>◡<๑)", "orz", "(笑)", "(泣)")
         private val CYCLE = "かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ あぁ いぃ うぅゔ えぇ おぉ やゃ ゆゅ よょ わゎ".split(' ')
     }
+}
+
+/** 表示上のカーソルを読みの位置に写す。文節の境界は丸めず維持する。 */
+internal fun readingCaret(segments: List<Pair<Int, Int>>, offset: Int, readingLength: Int): Int {
+    val displayLength = segments.sumOf { it.first }
+    val nativeLength = segments.sumOf { it.second }
+    if (displayLength <= 0 || nativeLength <= 0) return offset.coerceIn(0, readingLength)
+    val at = offset.coerceIn(0, displayLength)
+    var d = 0; var r = 0
+    for ((display, reading) in segments) {
+        if (display > 0 && at <= d + display) {
+            val pos = r + ((at - d) * reading + display / 2) / display
+            return ((pos.toLong() * readingLength + nativeLength / 2) / nativeLength).toInt().coerceIn(0, readingLength)
+        }
+        d += display; r += reading
+    }
+    return readingLength
 }
