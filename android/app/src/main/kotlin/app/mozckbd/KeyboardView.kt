@@ -34,10 +34,11 @@ private const val ROW_DP = 24f
 
 class Palette(c: Context, secret: Boolean = false) {
     val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    /** シークレット中の色。暗い画面では、明るさはふだんとほぼ同じまま、灰色を紫にする（まぶしくせず、色みで見分ける）。
-     * 明るい画面では、うすい紫にとどめる */
-    private val s = if (!secret) null else if (dark) intArrayOf(0xFF2B174B.toInt(), 0xFF553B86.toInt(), 0xFF3D2868.toInt(), 0xFFF5F0FF.toInt(), 0xFFCDBBF0.toInt(), 0xFFD6BAFF.toInt(), 0xFF2F1557.toInt())
+    /** シークレット中の色。暗い画面は、利用者が見本から選んだもの（真っ黒の地に、紫のふちと改行）。明るい画面は、うすい紫 */
+    private val s = if (!secret) null else if (dark) intArrayOf(0xFF050507.toInt(), 0xFF1A191F.toInt(), 0xFF0C0B10.toInt(), 0xFFF3F0FA.toInt(), 0xFFAFA6C4.toInt(), 0xFFB79CF2.toInt(), 0xFF1E1040.toInt())
         else intArrayOf(0xFFE2D8F5.toInt(), 0xFFFBF9FF.toInt(), 0xFFC9BBE7.toInt(), 0xFF23133F.toInt(), 0xFF5A4488.toInt(), 0xFF6B3FC4.toInt(), 0xFFFFFFFF.toInt())
+    /** キーのふち。0 なら無し */
+    val edge = if (secret && dark) 0xFF4B3F6B.toInt() else 0
     val bg = s?.get(0) ?: c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100)
     val key = s?.get(1) ?: c.getColor(if (dark) android.R.color.system_neutral1_700 else android.R.color.system_neutral1_0)
     val func = s?.get(2) ?: c.getColor(if (dark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_200)
@@ -165,11 +166,11 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             val p = presses.values.lastOrNull { it.key === k }
             val r = RectF(k.rect).apply { inset(gap, gap + dp) }
             if (moving && k.act != "space") {   // カーソルを動かしている間は、iPhone と同じくキーの字を消して薄くする
-                fill.color = if (k.act == null || k.act == "mod") pal.key else pal.func; fill.alpha = 90; cv.drawRoundRect(r, 9 * dp, 9 * dp, fill); fill.alpha = 255; continue
+                fill.color = if (k.act == null || k.act == "mod") pal.key else pal.func; fill.alpha = 90; cv.drawRoundRect(r, 9 * dp, 9 * dp, fill); fill.alpha = 255; edge(cv, r, 9 * dp, 130); continue
             }
             fill.color = when { p != null -> pal.accent; k.act == "enter" -> pal.accent; k.act != null && k.act != "mod" -> pal.func; else -> pal.key }
             cv.drawRoundRect(r, 9 * dp, 9 * dp, fill)
-            val lit = p != null || k.act == "enter"
+            val lit = p != null || k.act == "enter"; if (!lit) edge(cv, r, 9 * dp)
             text.color = if (lit) pal.onAccent else pal.ink
             val s = when {
                 p != null && k.chars.isNotEmpty() -> cased(k.chars[p.dir.coerceAtMost(k.chars.size - 1)])
@@ -190,7 +191,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             }
             if ((k.id == "lang" || k.id == "abc" && !layout.sym) && p == null) { globe(cv, r.centerX(), r.top + 13 * dp); r.offset(0f, 8 * dp) }
             if (k.act == "space" && tint && !moving) {   // 色だけに頼らず、字でも示す
-                val c = text.color; text.color = if (p != null) pal.onAccent else pal.sub; text.textSize = 9.5f * dp; cv.drawText("シークレット", r.centerX(), r.bottom - 6 * dp, text); text.color = c; r.offset(0f, -5 * dp)
+                val c = text.color; text.color = if (p != null) pal.onAccent else if (pal.dark) pal.accent else pal.sub; text.textSize = 9.5f * dp; cv.drawText("シークレット", r.centerX(), r.bottom - 6 * dp, text); text.color = c; r.offset(0f, -5 * dp)
             }
             val big = k.act == null && s.length == 1
             text.textSize = (if (k.row < 0) 18f else if (big) (if (p != null) 27f else 23f) else if (s.length == 1) 20f else 14f) * dp
@@ -199,7 +200,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         }
         if (!layout.pad) for (p in presses.values) if (p.key.act == null) drawPopup(cv, p)
         menu?.let { m ->   // 地球の長押しで出る、言語の一覧
-            fill.color = pal.key; fill.setShadowLayer(5 * dp, 0f, dp, 0x66000000); cv.drawRoundRect(m, 12 * dp, 12 * dp, fill); fill.clearShadowLayer()
+            fill.color = pal.key; fill.setShadowLayer(5 * dp, 0f, dp, 0x66000000); cv.drawRoundRect(m, 12 * dp, 12 * dp, fill); fill.clearShadowLayer(); edge(cv, m, 12 * dp)
             for ((i, l) in LANGS.withIndex()) {
                 val r = item(m, i); val on = i == (if (at >= 0) at else now())
                 if (on) { fill.color = if (at >= 0) pal.accent else pal.func; r.inset(3 * dp, 3 * dp); cv.drawRoundRect(r, 9 * dp, 9 * dp, fill) }
@@ -230,6 +231,11 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         val r = 5.5f * dp; line.color = pal.sub; line.strokeWidth = 1.1f * dp
         cv.drawCircle(x, y, r, line); cv.drawOval(x - r * .45f, y - r, x + r * .45f, y + r, line); cv.drawLine(x - r, y, x + r, y, line)
     }
+    private fun edge(cv: Canvas, r: RectF, c: Float, alpha: Int = 255) {
+        if (pal.edge == 0) return
+        line.color = pal.edge; line.alpha = alpha; line.strokeWidth = 1.2f * dp; val h = .6f * dp
+        cv.drawRoundRect(r.left + h, r.top + h, r.right - h, r.bottom - h, c, c, line)
+    }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private fun cell(p: Press) = p.key.rect.width().coerceAtLeast(30 * dp)
     private fun altLeft(p: Press) = (p.key.rect.centerX() - cell(p) / 2).coerceIn(4 * dp, (width - 4 * dp - cell(p) * p.key.alts.size).coerceAtLeast(4 * dp))
@@ -238,7 +244,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         val k = p.key; val h = k.rect.height() * .95f; val bottom = k.rect.top + 2 * dp
         val open = p.alt >= 0; val n = if (open) k.alts.size else 1; val w = if (open) cell(p) else k.rect.width() + 10 * dp
         val left = if (open) altLeft(p) else (k.rect.centerX() - w / 2).coerceIn(0f, width - w)
-        fill.color = pal.key; fill.setShadowLayer(4 * dp, 0f, dp, 0x55000000); cv.drawRoundRect(left, bottom - h, left + w * n, bottom, 9 * dp, 9 * dp, fill); fill.clearShadowLayer()
+        fill.color = pal.key; fill.setShadowLayer(4 * dp, 0f, dp, 0x55000000); cv.drawRoundRect(left, bottom - h, left + w * n, bottom, 9 * dp, 9 * dp, fill); fill.clearShadowLayer(); edge(cv, RectF(left, bottom - h, left + w * n, bottom), 9 * dp)
         for (i in 0 until n) {
             val on = open && i == p.alt
             if (on) { fill.color = pal.accent; cv.drawRoundRect(left + w * i + 2 * dp, bottom - h + 2 * dp, left + w * (i + 1) - 2 * dp, bottom - 2 * dp, 7 * dp, 7 * dp, fill) }

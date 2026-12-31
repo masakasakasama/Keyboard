@@ -476,7 +476,7 @@ class ScreenTest {
         println("権限: ${p?.toList()}"); assertTrue(p == null || p.none { "INTERNET" in it })
         RuntimeEnvironment.setQualifiers("+night"); root = s.onCreateInputView(); kb = all(root).first { it is KeyboardView } as KeyboardView; open(plain); shot("10_dark")
         fun toggle() { all(root).first { it.tag == "quiet" }.performClick(); idle() }
-        toggle(); shot("10_dark_quiet"); kana("あつくて"); idle(); shot("10_dark_quiet_typing"); toggle(); assertEquals(false, Prefs(s).quiet); open(plain)
+        toggle(); shot("10_dark_quiet"); kana("あつくて"); idle(); shot("10_dark_quiet_typing"); tap("abc"); idle(); shot("10_dark_quiet_en"); val (qx, qy) = kb.center("space"); ev(MotionEvent.ACTION_DOWN, qx, qy); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(340)); shot("10_dark_quiet_moving"); ev(MotionEvent.ACTION_CANCEL, qx, qy); tap("abc"); toggle(); assertEquals(false, Prefs(s).quiet); open(plain)
         Prefs(s).keyPower = 5; Prefs(s).ahead = 10; Prefs(s).flickSensitivity = 5
         fun settings(page: String? = null) = Robolectric.buildActivity(SettingsActivity::class.java, android.content.Intent().apply { if (page != null) putExtra("page", page) }).setup().get().also { root = it.window.decorView }
         fun shows(t: String) = all(root).any { it is android.widget.TextView && t in it.text.toString() }

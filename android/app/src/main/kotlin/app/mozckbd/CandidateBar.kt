@@ -75,7 +75,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     /** 候補欄の地の上に書く字の色 */
     private val inkOnBar get() = pal.ink
     private val topSub get() = pal.sub
-    private val topAccent get() = if (quietOn && pal.dark) 0xFFFFD866.toInt() else pal.accent
+    private val topAccent get() = pal.accent
     /** 左手・両手・右手と設定を選んでいる */
     private var toolsOpen = false
     private var last: (() -> Unit)? = null
