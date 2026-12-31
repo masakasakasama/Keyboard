@@ -14,6 +14,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var now: TextView; private lateinit var state: TextView; private lateinit var go: Button; private lateinit var tr: Button; private lateinit var trNote: TextView
+    private lateinit var log: TextView
     private val sp by lazy { getSharedPreferences("u", MODE_PRIVATE) }
 
     override fun onCreate(b: Bundle?) {
@@ -29,12 +30,16 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("auto", on).apply(); Updater.daily(this@MainActivity, on) }
         }
         val note = TextView(this).apply { textSize = 14f; text = "自動更新は、Wi-Fiにつながっていて、端末を使っていないときに行います。\n\n通信するのはこのアプリだけです。GitHubの配布欄から新しい版を取ってくるだけで、キーボードで打った内容には触れられません。" }
+        log = TextView(this).apply { textSize = 14f; setPadding(0, pad, 0, 0); text = sp.getString("changes", null)?.let(::history) ?: "" }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad)
-            for (v in listOf(now, state, go, auto, tr, trNote, note)) addView(v, LinearLayout.LayoutParams(-1, -2)) }
+            for (v in listOf(now, state, go, auto, tr, trNote, note, log)) addView(v, LinearLayout.LayoutParams(-1, -2)) }
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(box) })
         Updater.daily(this, auto.isChecked)
     }
-    override fun onResume() { super.onResume(); Updater.screen = this; version() }
+    override fun onResume() { super.onResume(); Updater.screen = this; version(); changes() }
+    private fun history(s: String) = "版ごとの変更\n\n$s"
+    /** 配布欄の変更の一覧を読む。届かなければ、前に読んだものを出したままにする */
+    private fun changes() { thread { try { val s = Source.changes(); sp.edit().putString("changes", s).apply(); runOnUiThread { log.text = history(s) } } catch (e: Exception) {} } }
     override fun onDestroy() { if (Updater.screen === this) Updater.screen = null; super.onDestroy() }
 
     private fun version() { val v = Updater.installed(this); now.text = if (v == 0L) "Fude はまだ入っていません" else "今のキーボード：0.1.$v"

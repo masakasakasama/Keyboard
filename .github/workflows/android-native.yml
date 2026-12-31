@@ -96,9 +96,11 @@ jobs:
           V=$(git rev-list --count HEAD); mkdir -p pub
           rm -rf old; gh release download yubi -p version.txt -D old || true; O=$(cut -d' ' -f1 old/version.txt 2>/dev/null || echo 0)
           if [ "${O:-0}" -gt "$V" ]; then echo "もっと新しい版 $O が配られているので何もしない"; exit 0; fi
+          grep -q "^0\.1\.$V（" app/src/main/assets/changes.txt || { echo "changes.txt に 0.1.$V の変更が書かれていない"; exit 1; }
+          cp app/src/main/assets/changes.txt pub/changes.txt
           cp app/build/outputs/apk/release/*.apk pub/yubi-keyboard.apk; cp updater/build/outputs/apk/release/*.apk pub/yubi-updater.apk
           echo "$V $(sha256sum pub/yubi-keyboard.apk | cut -d' ' -f1)" > pub/version.txt; cat pub/version.txt
           echo "$(grep -oP "versionCode = \K\d+" updater/build.gradle.kts) $(sha256sum pub/yubi-updater.apk | cut -d' ' -f1)" > pub/updater.txt; cat pub/updater.txt
           gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "Fude" --notes "Fudeの配布欄。更新アプリがここを見ます。"
-          gh release upload yubi pub/yubi-updater.apk pub/yubi-keyboard.apk --clobber
+          gh release upload yubi pub/yubi-updater.apk pub/yubi-keyboard.apk pub/changes.txt --clobber
           gh release upload yubi pub/version.txt pub/updater.txt --clobber

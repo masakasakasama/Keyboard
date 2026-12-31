@@ -10,8 +10,8 @@ android {
         applicationId = "app.mozckbd.updater"
         minSdk = 31          // Android 12 以上
         targetSdk = 36
-        versionCode = 5      // 更新アプリを変えたら増やす
-        versionName = "5"
+        versionCode = 6      // 更新アプリを変えたら増やす
+        versionName = "6"
     }
     signingConfigs { getByName("debug") { storeFile = file("../app/debug.keystore"); storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
     buildTypes { release { signingConfig = signingConfigs.getByName("debug"); isMinifyEnabled = false } }

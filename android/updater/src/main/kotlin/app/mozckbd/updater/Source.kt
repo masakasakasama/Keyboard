@@ -32,6 +32,9 @@ object Source {
 
     fun latest(name: String = "version.txt") = open(name) { c -> parse(c.inputStream.bufferedReader().readText()) }
 
+    /** 版ごとの変更の一覧 */
+    fun changes(): String = open("changes.txt") { c -> c.inputStream.bufferedReader().readText() }
+
     /** ダウンロードする。途中で切れたら、続きから取り直す。最後に、壊れたりすり替わったりしていないか確かめる */
     fun download(want: Latest, to: File, name: String = "yubi-keyboard.apk", progress: (Int) -> Unit = {}) {
         var stuck = 0
