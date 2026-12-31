@@ -308,6 +308,12 @@ struct Bridge::Impl {
     return x < 0xE2 || (x >= 0xE3 && x < 0xEF) || (x == 0xEF && typed == c.value());
   }
 
+  static bool Latin(const std::string& s) {
+    if (s.size() < 2) return false;
+    for (const unsigned char c : s) if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z')) return false;
+    return true;
+  }
+
   std::string Json(const Output& o, bool order = false) {
     std::string s = "{\"preedit\":[";
     for (int i = 0; i < o.preedit().segment_size(); ++i) {
@@ -325,7 +331,14 @@ struct Bridge::Impl {
       const auto cand = [&](int i) -> const auto& { return o.all_candidate_words().candidates(i); };
       const auto kana = [&](int i) { for (const auto& x : Chars(cand(i).value())) if (x < "ぁ" || x > "ー") return false; return true; };
       const auto wrong = [&](int i) { for (const int a : cand(i).attributes()) if (a == mozc::commands::TYPING_CORRECTION) return true; return false; };
-      // 打ったままのかなは確定キーで入るので、前には出さない（8番目へ）
+      // Mozc 自身が、打ったままのかな（ちゃうねん・どゆこと）か英字（PDF）をいちばん自然と見たら、
+      // 無理に漢字やかたかなへ置き換えず、そのまま1番目にする
+      const bool keep = !at.empty() && (cand(0).value() == typed ? Plain(cand(0), typed) : Latin(cand(0).value()));
+      if (keep) {
+        const auto first = std::find(at.begin(), at.end(), 0);
+        std::rotate(at.begin(), first, first + 1);
+      } else {
+      // それ以外では、打ったままのかなは前に出さない（8番目へ）
       if (const auto raw = std::find_if(at.begin(), at.end(), [&](int i) { return cand(i).value() == typed; }); raw != at.end() && raw - at.begin() < 7) std::rotate(raw, raw + 1, at.begin() + std::min<size_t>(8, at.size()));
       // 1番目は、打った分だけを漢字などにしたもの。予測や直しは2番目から。
       // かたかなは、もとの順でも1番目のとき（ラーメン）だけ。漢字にならない途中の読み（ありが）は、いちばんの予測を出す
@@ -333,6 +346,7 @@ struct Bridge::Impl {
       auto it = std::find_if(at.begin(), at.begin() + std::min<size_t>(3, at.size()), [&](int i) { return cand(i).value() != typed && Plain(cand(i), typed) && (!kana(i) || i == at[0]); });
       if (it == at.begin() + std::min<size_t>(3, at.size())) it = std::find_if(at.begin(), at.end(), [&](int i) { return !wrong(i) && cand(i).value() != typed; });
       if (it != at.end()) std::rotate(at.begin(), it, it + 1);
+      }
     }
     std::set<std::string> shown;
     for (int i = 0; i < o.all_candidate_words().candidates_size(); ++i) {
@@ -534,15 +548,6 @@ std::string Bridge::Eval(const std::string& line) {
   if (f[0] == "undo") {  // 直前の確定の学習を取り消す。画面の文字は呼び出し側で戻す
     m.last = m.Cmd(SessionCommand::UNDO);
     return m.Json(m.last);
-  }
-  if (f[0] == "dump") {  // 調査用: 並べ替える前の候補と、その性質
-    std::string s = "{\"raw\":["; const auto& v = m.last.all_candidate_words();
-    for (int i = 0; i < v.candidates_size() && i < 14; ++i) {
-      const auto& c = v.candidates(i);
-      std::string a; for (const int x : c.attributes()) a += std::to_string(x) + " ";
-      s += std::string(i ? "," : "") + "[" + Q(c.value()) + "," + Q(c.has_key() ? c.key() : std::string()) + "," + Q(a) + "]";
-    }
-    return s + "]}";
   }
   if (f[0] == "cancel") {
     m.CancelIfComposing();

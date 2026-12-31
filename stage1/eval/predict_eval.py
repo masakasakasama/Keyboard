@@ -43,26 +43,20 @@ def main():
         cmds += ["ja\tnew", "ja\tfix\t1", f"ja\tcontext\t{ctx}"]
         cmds.append(f"ja\tahead\t{ctx}\t1" if kind == "next" else f"ja\ttype\t{typed}")
         i = len(cmds) - 1
-        j = None
-        if dump and kind != "next":
-            cmds.append("ja\tdump")
-            j = len(cmds) - 1
         cmds.append("ja\tcancel")
-        at.append((i, j))
+        at.append(i)
     with tempfile.TemporaryDirectory() as d:
         p = subprocess.run(["java", HERE / "ConversionProbe.java", lib, assets, d], input="\n".join(cmds) + "\n",
                            stdout=subprocess.PIPE, encoding="utf-8", timeout=900, check=True)
     res = parse_output(p.stdout, cmds)
     total, passed = Counter(), Counter()
-    for (kind, ctx, typed, want), (i, j) in zip(cases, at):
+    for (kind, ctx, typed, want), i in zip(cases, at):
         o = res[i][1]
         got = o.get("next" if kind == "next" else "cands", [])
         good = ok(kind, got, want)
         total[kind] += 1
         passed[kind] += good
         row = {"k": kind, "c": ctx, "t": typed, "w": want, "g": got[:6], "ok": int(good)}
-        if j is not None:
-            row["raw"] = res[j][1]["raw"]
         if dump:
             print("PRED " + json.dumps(row, ensure_ascii=False, separators=(",", ":")))
     for k in total:
