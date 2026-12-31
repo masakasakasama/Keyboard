@@ -119,6 +119,11 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
 
     override fun dispatchDraw(canvas: android.graphics.Canvas) {
         super.dispatchDraw(canvas)
+        recordVisiblePresentation()
+    }
+
+    /** 描画された候補欄の世代を一度だけ記録する。 */
+    internal fun recordVisiblePresentation() {
         // 実際に候補欄が描画されたときだけ数える。別ウィンドウの pre-draw や
         // 未表示の候補で表示回数を増やさない。
         if (presentationPending && !waiting && !folded && asking == null &&

@@ -487,6 +487,29 @@ class ScreenTest {
         copy(android.content.ClipData.newPlainText("", "nokosanai")); Thread.sleep(200); idle(); assertEquals(2, clips.items.size)
         open(plain); kb.saveTouches(); assertEquals(t0, Prefs(s).sp.all.filterKeys { it.startsWith("touch.") || it == "enWords" }); assertEquals(privateStats, Prefs(s).counters()); quiet(); assertEquals(false, Prefs(s).quiet)
         clips.remove(image); waitFor { clips.items.size == 1 && !clips.file(image).exists() }; clips.clear(); waitFor { clips.items.isEmpty() }
+        part("絵文字検索の入力先を分離する") {
+            Prefs(s).english = true; Prefs(s).german = false; open(plain)
+            s.field.setText("Hello "); s.field.setSelection(text.length)
+            all(root).first { it.tag == "emojiTop" }.performClick(); idle()
+            all(root).first { it.tag == "emojiSearch" }.performClick(); idle()
+            val search = all(root).filterIsInstance<EmojiSearchPanel>().single()
+            assertEquals(View.VISIBLE, search.visibility)
+            for (c in "cat") tap(c.toString())
+            assertEquals("Hello ", text)
+            assertEquals("cat", search.field.buf.toString().lowercase())
+            val result = all(search).first { it.tag == "emojiSearchResult" && (it as android.widget.TextView).text == "🐱" }
+            shot("17_emoji_search"); result.performClick(); idle()
+            assertEquals("Hello 🐱", text); assertEquals(View.GONE, search.visibility)
+            all(root).first { it.tag == "emojiTop" }.performClick(); idle()
+            all(root).first { it.tag == "emojiSearch" }.performClick(); idle()
+            search.field.ic.commitText("Katze", 1)
+            assertTrue(all(search).any { it.tag == "emojiSearchResult" && (it as android.widget.TextView).text == "🐱" })
+            search.field.set("ねこ")
+            assertTrue(all(search).any { it.tag == "emojiSearchResult" && (it as android.widget.TextView).text == "🐱" })
+            all(search).first { it.tag == "emojiSearchClose" }.performClick(); idle()
+            assertEquals("Hello 🐱", text); assertTrue(search.field.buf.isEmpty())
+            Prefs(s).english = false; open(plain)
+        }
         // 片手
         Prefs(s).hand = "right"; open(plain); kb.place(); shot("8_right"); Prefs(s).hand = "both"; kb.place()
         // パスワード欄：候補なし・英字・指の学習なし

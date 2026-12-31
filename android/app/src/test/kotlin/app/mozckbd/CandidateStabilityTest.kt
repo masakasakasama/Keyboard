@@ -86,14 +86,14 @@ class CandidateStabilityTest {
         bar.folded = true
         bar.show(candidates, "-", false, candidateContext = 1)
         layout()
-        bar.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(width, 300, android.graphics.Bitmap.Config.ARGB_8888)))
+        bar.recordVisiblePresentation()
         assertTrue(presented.isEmpty())
         bar.folded = false
         layout()
-        bar.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(width, 300, android.graphics.Bitmap.Config.ARGB_8888)))
+        bar.recordVisiblePresentation()
         bar.show(candidates, "-", false, strong = 1, candidateContext = 1)
         layout()
-        bar.draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(width, 300, android.graphics.Bitmap.Config.ARGB_8888)))
+        bar.recordVisiblePresentation()
         assertEquals(listOf(candidates.size), presented)
 
         val cell = (scroll.getChildAt(0) as ViewGroup).getChildAt(0)
