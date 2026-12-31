@@ -342,7 +342,7 @@ class ScreenTest {
             Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); s.field.setText("on the "); s.field.setSelection(7); tap("2"); idle(); shot("45_num"); assertTrue(seen().any { it.text.toString() == "2nd" })
             tap("m"); tap("d"); idle(); shot("45_num_typo"); assertEquals("on the 2md", text); tap("space"); assertEquals("on the 2nd ", text)
             tap("3"); idle(); tap("r"); idle(); seen().first { it.text.toString() == "3rd" }.performClick(); idle(); assertEquals("on the 2nd 3rd ", text); tap("back"); tap("back"); idle(); assertEquals("on the 2nd 3r", text); tap("d"); tap("space"); assertEquals("on the 2nd 3rd ", text)
-            Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc"); tap("3"); idle(); shot("45_num_ja"); seen().first { it.text.toString() == "時" }.performClick(); idle(); assertEquals("3時", text)
+            Prefs(s).english = false; open(plain); if (kb.layout == Layout.ENGLISH) tap("abc"); tap("3"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); lay(); shot("45_num_ja"); seen().first { it.text.toString() == "時" }.performClick(); idle(); assertEquals("3時", text)
         }
         part("空白でのカーソル移動の速さ") {
             open(plain); s.field.setText("あいうえおかきくけこ"); s.field.setSelection(10); lay(); val d = s.resources.displayMetrics.density; val (x, y) = kb.center("space")
