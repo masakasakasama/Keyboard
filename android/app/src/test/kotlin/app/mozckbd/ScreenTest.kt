@@ -32,7 +32,9 @@ class TestService : KbdService() {
         override fun endBatchEdit(): Boolean { depth--; return depth > 0 }
         override fun getExtractedText(r: android.view.inputmethod.ExtractedTextRequest?, f: Int) = android.view.inputmethod.ExtractedText().apply { text = field.text; selectionStart = field.selectionStart; selectionEnd = if (oldAnswers && depth > 0) kept else field.selectionEnd }
          override fun sendKeyEvent(e: android.view.KeyEvent) = if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {  // 画面に付いていない EditText は矢印キーで動かないので、代わりに動かす
-            if (e.action == android.view.KeyEvent.ACTION_DOWN) field.setSelection((field.selectionEnd + if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1).coerceIn(0, field.length())); true } else if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
+            if (e.action == android.view.KeyEvent.ACTION_DOWN) field.setSelection((field.selectionEnd + if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1).coerceIn(0, field.length())); true } else if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {   // 上下は、本物の入力欄が使うのと同じ計算で動かす
+            if (e.action == android.view.KeyEvent.ACTION_DOWN) { field.measure(View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); field.layout(0, 0, 900, field.measuredHeight)
+                if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) android.text.Selection.moveUp(field.text, field.layout) else android.text.Selection.moveDown(field.text, field.layout) }; true } else if (e.action == android.view.KeyEvent.ACTION_DOWN) field.onKeyDown(e.keyCode, e) else field.onKeyUp(e.keyCode, e); override fun commitContent(i: android.view.inputmethod.InputContentInfo, f: Int, o: android.os.Bundle?): Boolean { sent = i; return true } } }
     val info = EditorInfo()
     var oldAnswers = false
     var sent: android.view.inputmethod.InputContentInfo? = null
@@ -348,6 +350,23 @@ class ScreenTest {
             open(plain); s.field.setText("あいうえおかきくけこ"); s.field.setSelection(10); lay(); val d = s.resources.displayMetrics.density; val (x, y) = kb.center("space")
             fun mv(dx: Float) = MotionEvent.obtain(0, 200, MotionEvent.ACTION_MOVE, x + dx * d, y, 0).also { kb.dispatchTouchEvent(it) }
             ev(MotionEvent.ACTION_DOWN, x, y); mv(-17f); mv(-49.5f); ev(MotionEvent.ACTION_UP, x - 49.5f * d, y); idle(); assertEquals("8dp で1字", 5, s.field.selectionEnd)
+        }
+        part("左右のボタンと、空白での上下の移動") {
+            val d = s.resources.displayMetrics.density; val multi = plain or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            open(multi); lay(); fun at(id: String) = kb.center(id)
+            assertEquals("← は た の段", at("た").second, at("slideL").second, 1f); assertEquals("→ は は の段", at("は").second, at("slideR").second, 1f); assertTrue(at("slideL").first < at("た").first && at("slideR").first > at("は").first)
+            assertEquals("空白は ら の段", at("ら").second, at("space").second, 1f); assertEquals("改行は右下", at("わ").second, at("enter").second, 1f); shot("46_arrows")
+            s.field.setText("あいう\nかきく\nさしす"); s.field.setSelection(5); tap("slideL"); assertEquals(4, s.field.selectionEnd); tap("slideR"); tap("slideR"); assertEquals(6, s.field.selectionEnd); tap("slideL")
+            val (x, y) = at("space"); fun mv(dx: Float, dy: Float, ms: Long = 200) { MotionEvent.obtain(0, ms, MotionEvent.ACTION_MOVE, x + dx * d, y + dy * d, 0).also { kb.dispatchTouchEvent(it) }; idle() }
+            fun wait(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+            val bar = all(root).first { it is CandidateBar }
+            ev(MotionEvent.ACTION_DOWN, x, y); assertFalse(kb.moving); wait(340); assertTrue("長押しで移動の表示", kb.moving); assertTrue(bar.alpha < 1f); shot("46_moving"); mv(0f, -26f); assertEquals("上の行へ", 1, s.field.selectionEnd); mv(0f, 1f); assertEquals("下へ戻る", 5, s.field.selectionEnd); mv(0f, 25f); assertEquals("さらに下", 9, s.field.selectionEnd); mv(-9f, 25f); assertEquals("続けて左", 8, s.field.selectionEnd)
+            ev(MotionEvent.ACTION_UP, x, y); assertFalse(kb.moving); assertEquals(1f, bar.alpha); assertEquals("空白は入らない", "あいう\nかきく\nさしす", text)
+            s.field.setSelection(11); ev(MotionEvent.ACTION_DOWN, x, y); wait(340); ev(MotionEvent.ACTION_UP, x, y); assertEquals("動かさなければ空白", "あいう\nかきく\nさしす　", text); assertFalse(kb.moving)
+            s.field.setText("あ\nい"); s.field.setSelection(1); ev(MotionEvent.ACTION_DOWN, x, y); mv(0f, -100f); assertEquals("上の端で止まる", 0, s.field.selectionEnd); ev(MotionEvent.ACTION_UP, x, y)
+            kana("か"); ev(MotionEvent.ACTION_DOWN, x, y); mv(0f, -60f); ev(MotionEvent.ACTION_UP, x, y); assertTrue("打っている途中は動かない", text.startsWith("か")); tap("back")
+            open(plain); lay(); val pad = at("pad"); tap("pad"); lay(); assertEquals("123 と同じ場所で戻る", pad, at("abc")); shot("46_pad"); tap("abc"); assertEquals(Layout.KANA, kb.layout)
+            Prefs(s).english = true; open(multi); if (kb.layout != Layout.ENGLISH) tap("abc"); lay(); s.field.setText("abc\ndef"); s.field.setSelection(5); val (ex, ey) = at("space"); ev(MotionEvent.ACTION_DOWN, ex, ey); wait(340); shot("46_moving_en"); MotionEvent.obtain(0, 400, MotionEvent.ACTION_MOVE, ex, ey - 26 * d, 0).also { kb.dispatchTouchEvent(it) }; idle(); ev(MotionEvent.ACTION_UP, ex, ey); assertEquals(1, s.field.selectionEnd); Prefs(s).english = false; open(plain)
         }
         part("前後の言葉で同音語を選ぶ") {
             open(plain); kana("おれにあうき"); tap("や", dy = -90f); tap("゛"); kana("うし"); tap("゛"); tap("わ", dy = -90f); kana("ある"); assertEquals("おれにあうきゅうじんある", text); idle(); shot("41_homophone"); tap("space"); tap("enter"); assertEquals("俺に合う求人ある", text)

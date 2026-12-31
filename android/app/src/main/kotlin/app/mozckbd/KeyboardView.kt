@@ -29,12 +29,15 @@ class Key(val id: String, val label: String, val col: Float, val row: Int, val w
 
 /** 空白キーを滑らせたとき、カーソルが1字動く距離 */
 private const val SLIDE_DP = 8f
+/** 上下に1行動く距離 */
+private const val ROW_DP = 24f
 
 class Palette(c: Context, secret: Boolean = false) {
     val dark = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    /** シークレット中は、全体を紫にする。暗い画面では、ふだん（暗い地に明るめのキー）と逆に、明るい紫の地に暗いキーを置く */
-    private val s = if (!secret) null else if (dark) intArrayOf(0xFF5B34B0.toInt(), 0xFF24173F.toInt(), 0xFF3B2470.toInt(), 0xFFF6F1FF.toInt(), 0xFFDCCDF8.toInt(), 0xFFE0CBFF.toInt(), 0xFF2F1557.toInt())
-        else intArrayOf(0xFF4B3575.toInt(), 0xFFF3ECFF.toInt(), 0xFFB9A3E3.toInt(), 0xFF23133F.toInt(), 0xFF5A4488.toInt(), 0xFF7A3FE0.toInt(), 0xFFFFFFFF.toInt())
+    /** シークレット中の色。暗い画面では、明るさはふだんとほぼ同じまま、灰色を紫にする（まぶしくせず、色みで見分ける）。
+     * 明るい画面では、うすい紫にとどめる */
+    private val s = if (!secret) null else if (dark) intArrayOf(0xFF2B174B.toInt(), 0xFF553B86.toInt(), 0xFF3D2868.toInt(), 0xFFF5F0FF.toInt(), 0xFFCDBBF0.toInt(), 0xFFD6BAFF.toInt(), 0xFF2F1557.toInt())
+        else intArrayOf(0xFFE2D8F5.toInt(), 0xFFFBF9FF.toInt(), 0xFFC9BBE7.toInt(), 0xFF23133F.toInt(), 0xFF5A4488.toInt(), 0xFF6B3FC4.toInt(), 0xFFFFFFFF.toInt())
     val bg = s?.get(0) ?: c.getColor(if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100)
     val key = s?.get(1) ?: c.getColor(if (dark) android.R.color.system_neutral1_700 else android.R.color.system_neutral1_0)
     val func = s?.get(2) ?: c.getColor(if (dark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_200)
@@ -91,7 +94,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long) { val flickDistance = InputLevels.flickDp(prefs.flickSensitivity) * dp; var slide = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
+    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long) { val flickDistance = InputLevels.flickDp(prefs.flickSensitivity) * dp; var slide = false; var ready = false; var fromY = y; var atY = y; var down = false; var from = x; var at = x; var dir = 0; var dx = 0f; var dy = 0f; var alt = -1; var hold: Runnable? = null; var repeated = false; var tick: Runnable? = null }
     private val presses = LinkedHashMap<Int, Press>()
 
     // ---- 配列 ----
@@ -103,14 +106,14 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     /** 設定や画面の向きが変わったら、数字の段を出し入れする */
     fun sync() { val on = stripOn(context, prefs); if (on != strip) { strip = on; flush(); keys = make(layout); requestLayout(); place() } }
     private fun build(l: Layout): List<Key> = when (l) {
-        // 左列 → 123（テンキー） ABC 絵文字、右列 ⌫ 空白 改行2段
-        Layout.KANA -> left("ABC").map { if (it.id == "rev") f("pad", "123", 0f, 1) else it } + listOf(
+        // 左列 絵文字 ← 123（テンキー） ABC、右列 ⌫ → 空白 改行
+        Layout.KANA -> listOf(f("emoji", "😀", 0f, 0), f("slideL", "←", 0f, 1, repeat = true), f("pad", "123", 0f, 2), lang("ABC", 1f)) + listOf(
             k("あ", 1f, 0, "あいうえお"), k("か", 2f, 0, "かきくけこ"), k("さ", 3f, 0, "さしすせそ"),
             k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"),
             k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"),
             Key("゛", "゛゜小", 1f, 3, act = "mod"), k("わ", 2f, 3, "わをんー〜"), Key("、", "、。？！", 3f, 3, chars = listOf("、", "。", "？", "！", "…"))) + right()
         // 123：電卓の並びの数字。記号はフリックで出す。123 を押したのと同じ場所で文字に戻り、左下はどの画面でも言語の切り替え
-        Layout.NUMBER -> listOf(f("flat", "横並び", 0f, 0), f("abc", if (jaLetters) "あいう" else "ABC", 0f, 1), f("emoji", "😀", 0f, 2), f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3)) + listOf(
+        Layout.NUMBER -> listOf(f("flat", "横並び", 0f, 0), f("slideL", "←", 0f, 1, repeat = true), f("abc", if (jaLetters) "あいう" else "ABC", 0f, 2), f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3)) + listOf(
             n("1☆♪→", 1f, 0), n("2¥$€", 2f, 0), n("3%°#", 3f, 0), n("4○＊・", 1f, 1), n("5+×÷", 2f, 1), n("6<=>", 3f, 1),
             n("7「」：", 1f, 2), n("8〒々〆", 2f, 2), n("9^|\\", 3f, 2), n("()[]", 1f, 3, "()[]"), n("0〜…", 2f, 3), n(".,-/", 3f, 3, ".,-/")) + right()
         Layout.ROMAJI -> (row("qwertyuiop", 0, 0f) + row("asdfghjkl", 1, 0f) + Key("-", "ー", 9f, 1, chars = listOf("-")) + f("left", "◀", 0f, 2, 1.5f, true) + row("zxcvbnm", 2, 1.5f) + f("back", "⌫", 8.5f, 2, 1.5f, true) +
@@ -133,8 +136,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private fun bottom() = listOf(lang("あいう")) + f("sym", "123", 1.25f, 3, 1.25f) + (if (extra.isEmpty()) side(",", listOf("'", ".", "\"", "-"), 2.5f) + side("?", listOf("!", ".", ":"), 6.65f) else side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ",") , 6.65f)) + f("space", "space", 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
     /** 空白の両側の記号。長押しでほかの記号 */
     private fun side(c: String, alts: List<String>, col: Float) = listOf(Key(c, c, col, 3, 1.1f, listOf(c), alts = alts))
-    private fun left(label: String) = listOf(f("slideR", "→", 0f, 0, repeat = true), f("rev", "↺", 0f, 1), f("emoji", "😀", 0f, 2), lang(label, 1f))
-    private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("space", "空白", 4f, 1), Key("enter", "↵", 4f, 2, act = "enter", h = 2f))
+    private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("slideR", "→", 4f, 1, repeat = true), f("space", "空白", 4f, 2), f("enter", "↵", 4f, 3))
     /** 数字のキー。s は [中央, 左, 上, 右]。無い向きは中央の字 */
     private fun n(s: String, col: Float, r: Int, label: String = s.take(1)) = Key(s.take(1), label, col, r, chars = List(5) { (s.getOrNull(it) ?: s[0]).toString() })
     private fun k(id: String, col: Float, r: Int, s: String) = Key(id, id, col, r, chars = s.map { it.toString() })
@@ -162,6 +164,9 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         for (k in keys) {
             val p = presses.values.lastOrNull { it.key === k }
             val r = RectF(k.rect).apply { inset(gap, gap + dp) }
+            if (moving && k.act != "space") {   // カーソルを動かしている間は、iPhone と同じくキーの字を消して薄くする
+                fill.color = if (k.act == null || k.act == "mod") pal.key else pal.func; fill.alpha = 90; cv.drawRoundRect(r, 9 * dp, 9 * dp, fill); fill.alpha = 255; continue
+            }
             fill.color = when { p != null -> pal.accent; k.act == "enter" -> pal.accent; k.act != null && k.act != "mod" -> pal.func; else -> pal.key }
             cv.drawRoundRect(r, 9 * dp, 9 * dp, fill)
             val lit = p != null || k.act == "enter"
@@ -171,7 +176,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 k.act == "enter" -> enterLabel
                 k.act == "mod" && !composing -> "^_^"
                 p != null && p.dir == 2 && k.id == "abc" -> "☆123"
-                k.act == "space" -> if (p?.slide == true) "◀ ▶" else spaceLabel
+                k.act == "space" -> if (moving) "カーソル" else spaceLabel
                 k.act == "shift" -> if (shift == 2) "⇪" else "⇧"
                 else -> cased(k.label)
             }
@@ -184,6 +189,9 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 val c = text.color; text.color = pal.sub; text.textSize = 11f * dp; cv.drawText(subs, r.centerX(), if (k.act != null) r.top + 14 * dp else r.bottom - 7 * dp, text); text.color = c; if (k.act == null) r.offset(0f, -5 * dp) else r.offset(0f, 5 * dp)
             }
             if ((k.id == "lang" || k.id == "abc" && !layout.sym) && p == null) { globe(cv, r.centerX(), r.top + 13 * dp); r.offset(0f, 8 * dp) }
+            if (k.act == "space" && tint && !moving) {   // 色だけに頼らず、字でも示す
+                val c = text.color; text.color = if (p != null) pal.onAccent else pal.sub; text.textSize = 9.5f * dp; cv.drawText("シークレット", r.centerX(), r.bottom - 6 * dp, text); text.color = c; r.offset(0f, -5 * dp)
+            }
             val big = k.act == null && s.length == 1
             text.textSize = (if (k.row < 0) 18f else if (big) (if (p != null) 27f else 23f) else if (s.length == 1) 20f else 14f) * dp
             val tw = text.measureText(s); if (tw > r.width() - 4 * dp) text.textSize *= (r.width() - 4 * dp) / tw  // せまくしても、はみ出さない
@@ -304,8 +312,13 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 for (o in presses.keys.toList()) release(o)  // 前の指を離す前に次を押しても、順番どおりに入れる
                 val k = hit(e.getX(i), e.getY(i)); val p = Press(k, e.getX(i), e.getY(i), e.eventTime); presses[id] = p
                 if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (k.act == "space") p.hold = Runnable { if (presses[id] === p && !p.slide) { p.ready = true; if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); shown() } }.also { main.postDelayed(it, 330) }
                 if (k.act == "space") p.tick = object : Runnable {  // 画面の端まで滑らせたら、押している間ずっと動かす
-                    override fun run() { if (p.slide) { if (p.at < 14 * dp) step(-1) else if (p.at > width - 14 * dp) step(1) }; main.postDelayed(this, 65) }
+                    var n = 0
+                    override fun run() {
+                        if (p.slide) { if (p.at < 14 * dp) step(-1) else if (p.at > width - 14 * dp) step(1) else if (p.down && p.atY > height - 10 * dp && ++n % 3 == 0) stepY(1) }   // 下の端では、ゆっくり下へ
+                        main.postDelayed(this, 65)
+                    }
                 }.also { main.postDelayed(it, 80) }
                 if (k.act == null && k.alts.isNotEmpty()) p.hold = Runnable { p.alt = 0; if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); invalidate() }.also { main.postDelayed(it, 330) }
                 if (isGlobe(k)) p.hold = Runnable { if (p.dir == 0 && presses[id] === p) openMenu(k) }.also { main.postDelayed(it, 400) }
@@ -314,10 +327,12 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             MotionEvent.ACTION_MOVE -> for (n in 0 until e.pointerCount) presses[e.getPointerId(n)]?.let { p ->
                 if (p.alt >= 0) p.alt = ((p.key.rect.centerX() + e.getX(n) - p.x - altLeft(p)) / cell(p)).toInt().coerceIn(0, p.key.alts.size - 1)
                 if (p.key.act == "space") {  // 空白キーを横に滑らせると、カーソルが動く
-                    p.at = e.getX(n)
+                    p.at = e.getX(n); p.atY = e.getY(n)
                     // 速く打って指が流れただけなら、空白のまま
-                    if (!p.slide && abs(p.at - p.x) > (if (e.eventTime - p.since < 130) 44 else 16) * dp) { p.slide = true; p.from = p.at; prev.clear(); step(if (p.at > p.x) 1 else -1) }
-                    while (p.slide && abs(p.at - p.from) >= SLIDE_DP * dp) { val d = if (p.at > p.from) 1 else -1; p.from += d * SLIDE_DP * dp; step(d) }
+                    if (!p.slide && abs(p.at - p.x) > (if (p.ready) SLIDE_DP.toInt() else if (e.eventTime - p.since < 130) 44 else 16) * dp) { p.slide = true; p.from = p.at; p.fromY = p.atY; prev.clear(); shown(); step(if (p.at > p.x) 1 else -1) }
+                    if (!p.slide && e.eventTime - p.since >= 130 && abs(p.atY - p.y) > ROW_DP * dp) { p.slide = true; p.from = p.at; p.fromY = p.y; prev.clear(); shown() }
+                    while (p.slide && abs(p.at - p.from) >= SLIDE_DP * dp) { val d = if (p.at > p.from) 1 else -1; p.from += d * SLIDE_DP * dp; p.fromY += (p.atY - p.fromY) * .3f; p.down = false; step(d) }   // 横に動かすときの上下のぶれは数えない
+                    while (p.slide && abs(p.atY - p.fromY) >= ROW_DP * dp) { val d = if (p.atY > p.fromY) 1 else -1; p.fromY += d * ROW_DP * dp; p.from = p.at; p.down = d > 0; stepY(d) }
                 }
                 if (p.key.chars.size == 5 || p.key.id == "abc" && layout == Layout.KANA) {
                     val dx = e.getX(n) - p.x; val dy = e.getY(n) - p.y
@@ -343,7 +358,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         return true
     }
     private fun release(id: Int) {
-        val p = presses.remove(id) ?: return
+        val p = presses.remove(id) ?: return; if (p.slide || p.ready) shown()
         p.tick?.let(main::removeCallbacks)
         p.hold?.let(main::removeCallbacks)
         if (p.alt >= 0) { count(InputCounters(keys = 1)); if (learnFlick()) flickModel().neutral(); if (!secret && !quiet && !layout.sym) model().deleted(); val c = cased(p.key.alts[p.alt]); prev.clear(); if (shift == 1) shift = 0; listener.onText(c, -1f, -1f) }
@@ -360,7 +375,15 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             fire(p.key, p.dir, p.x, p.y)
         }
     }
-    private fun flush() { presses.values.forEach { it.tick?.let(main::removeCallbacks); it.hold?.let(main::removeCallbacks) }; presses.clear() }
+    private fun flush() { presses.values.forEach { it.tick?.let(main::removeCallbacks); it.hold?.let(main::removeCallbacks) }; presses.clear(); shown() }
+
+    // ---- 空白キーでのカーソル移動 ----
+    /** 空白を長押しするか滑らせて、カーソルを動かしている間 */
+    val moving get() = presses.values.any { it.slide || it.ready }
+    var onMoving: (Boolean) -> Unit = {}
+    private var told = false
+    private fun shown() { if (told != moving) { told = moving; onMoving(told) }; invalidate() }
+    private fun stepY(d: Int) { discardFlicks(); listener.onAction(if (d < 0) "slideU" else "slideD"); if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
     private fun step(d: Int) { discardFlicks(); listener.onAction(if (d < 0) "slideL" else "slideR"); if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     private var shiftAt = 0L

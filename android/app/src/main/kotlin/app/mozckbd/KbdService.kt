@@ -113,7 +113,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render(); panel?.fill()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
-            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b; b.forget = ::forgetWord; b.chips = chips
+            }, ::openSettings, { if (kb?.layout == Layout.ENGLISH) en.undo() else comp.undo() }); bar = b; b.forget = ::forgetWord; k.onMoving = { b.alpha = if (it) .35f else 1f }; b.chips = chips
         val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, { bar?.visibility = if (it) View.GONE else View.VISIBLE }); emoji = ep
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -349,7 +349,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
                 "back" -> done = en.backspace()
                 "space" -> en.space()
                 "enter" -> { en.finish(); done = false }
-                "left", "right", "slideL", "slideR", "sym", "abc", "emoji", "lang:ja", "lang:en", "lang:de" -> { en.finish(keep = a == "sym"); done = false }
+                "left", "right", "slideL", "slideR", "slideU", "slideD", "sym", "abc", "emoji", "lang:ja", "lang:en", "lang:de" -> { en.finish(keep = a == "sym"); done = false }
                 else -> done = false
             }
             if (done) { autoShift(); return }
@@ -373,6 +373,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             }
             "lang:ja", "lang:en", "lang:de" -> speak(a.takeLast(2))
             "emoji" -> openEmoji()
+            "slideU", "slideD" -> if (!comp.active) {  // 上下。打っている途中は動かさない。文の端では止まる
+                val u = a == "slideU"; if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset()
+                if ((if (u) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0))?.isEmpty() != true) key(if (u) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN)
+            }
             "slideL", "slideR" -> {  // 空白キーの滑らせ。文の端では止まる（ほかの欄へ飛ばない）
                 val l = a == "slideL"
                 if (!comp.move(if (l) "left" else "right")) {
@@ -452,7 +456,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
     override fun previewCorrection(text: String) {
         val s = SpannableString(text)
-        if (s.isNotEmpty()) s.setSpan(ForegroundColorSpan(if (Palette(this, prefs.quiet).dark || prefs.quiet) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
+        if (s.isNotEmpty()) s.setSpan(ForegroundColorSpan(if (Palette(this).dark) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE or Spanned.SPAN_COMPOSING)
         compose(s, null, -1)
     }
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) {
@@ -508,5 +512,5 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private companion object {
         /** 文の終わりではない . で終わる、ドイツ語の略語 */
         val ABBR = Regex("(?i)(^|[\\s(])(bzw|ca|evtl|ggf|inkl|exkl|vgl|sog|bspw|max|min|mind|nr|dr|prof|str|tel|gem|abs|bzgl|zzgl|z\\. ?b|d\\. ?h|u\\. ?a|o\\. ?ä|i\\. ?d|v\\. ?a)\\. $")
-        val MOVES = setOf("space", "back", "enter", "left", "right", "slideL", "slideR") }
+        val MOVES = setOf("space", "back", "enter", "left", "right", "slideL", "slideR", "slideU", "slideD") }
 }

@@ -66,16 +66,16 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     var undoable: String? = null
     var correctionNotice: String? = null
     private var correctionIndex = -1
-    private val correctionColor get() = if (quietOn) 0xFFFFCACA.toInt() else if (pal.dark) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()
+    private val correctionColor get() = if (pal.dark) 0xFFFF9E9E.toInt() else 0xFFB91C1C.toInt()
     /** さっきコピーしたもの（あれば、打っていないときに出す） */
     var fresh: String? = null
     /** シークレット中は、打っている間も分かるように候補欄の色を変える */
     var quietOn = false; set(v) { if (field != v) { field = v; pal = Palette(context, v)
         setBackgroundColor(pal.bg); grid.setBackgroundColor(pal.bg); more.setTextColor(inkOnBar); paint() } }
     /** 候補欄の地の上に書く字の色 */
-    private val inkOnBar get() = if (quietOn) 0xFFFFFFFF.toInt() else pal.ink
-    private val topSub get() = if (quietOn) 0xFFE0D2FF.toInt() else pal.sub
-    private val topAccent get() = if (quietOn) 0xFFFFD866.toInt() else pal.accent
+    private val inkOnBar get() = pal.ink
+    private val topSub get() = pal.sub
+    private val topAccent get() = if (quietOn && pal.dark) 0xFFFFD866.toInt() else pal.accent
     /** 左手・両手・右手と設定を選んでいる */
     private var toolsOpen = false
     private var last: (() -> Unit)? = null
