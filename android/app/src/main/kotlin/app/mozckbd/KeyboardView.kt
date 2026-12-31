@@ -67,7 +67,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     var jaSymbols = false                                       // 記号の画面を日本語から開いた
     /** メールの欄なら "@"、URL の欄なら "/"。空白の両側を、コンマと ? の代わりに、これと . にする */
     var extra = ""; set(v) { if (field != v) { field = v; if (layout == Layout.ENGLISH) { flush(); keys = make(layout); place() } } }
-    var stay = false                                            // 数字の欄など、記号の画面のままにする
+    // 数字の欄など、記号の画面のままにする
+    var stay = false; set(v) { if (v && !field) touchOverlap.clear(); field = v }
     private var marked = false                                  // 記号の画面で何か打った
     var composing = false; set(v) { if (field != v) { field = v; invalidate() } }
     private var page = 0                                        // 記号の画面の1枚目・2枚目
@@ -77,8 +78,9 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     var spaceLabel = "空白"; set(v) { field = v; invalidate() }
     /** 今の操作のもとになった、指を離した時刻。長押しの繰り返しなどでは 0 */
     var touchedAt = 0L
-    var quiet = false; set(v) { if (v && !field) flicks.values.forEach { it.discard() }; field = v } // 学習だけしない（当たり判定の補正は使う）
-    var secret = false                                          // パスワード欄。学習も予測もしない
+    var quiet = false; set(v) { if (v && !field) { discardFlicks(); touchOverlap.clear() }; field = v } // 学習だけしない（当たり判定の補正は使う）
+    // パスワード欄。学習も予測もしない
+    var secret = false; set(v) { if (v && !field) { discardFlicks(); touchOverlap.clear() }; field = v }
     private var pal = Palette(c)
     /** シークレット中の色にする */
     var tint = false; set(v) { if (field != v) { field = v; pal = Palette(context, v); invalidate() } }
@@ -87,6 +89,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private var keys = make(layout)
     private val models = HashMap<String, TouchModel>()
     private val flicks = HashMap<String, FlickProfile>()
+    private val touchOverlap = TouchOverlap()
     private val counters = HashMap<String, InputCounters>()
     private var statsGeneration = prefs.statsGen
     private var gen = prefs.touchGen
@@ -96,7 +99,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long) {
+    private inner class Press(val key: Key, val x: Float, val y: Float, val since: Long, val overlap: Boolean) {
+        val useOverlap get() = overlap && prefs.hand == "both"
         val flickLevel = prefs.flickSensitivity
         val flickDistance = InputLevels.flickDp(flickLevel) * dp
         var peak = 0f
@@ -153,8 +157,18 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             // 文字の画面と同じ並び・同じ幅。切り替えても、地球・絵文字・空白の位置は動かない
             f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3, 1.25f) + f("abc", if (jaLetters) "あいう" else "ABC", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, if (jaLetters) 1.25f else 1.1f) + (if (padSwitch) listOf(f("pad", "電卓型", 3.75f, 3, 1.35f), f("space", "空白", 5.1f, 3, 2.65f)) else if (jaLetters) listOf(f("space", "空白", 3.75f, 3, 4f)) else listOf(f("space", "空白", 3.6f, 3, 4.15f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
-    private fun bottom() = listOf(lang("あいう")) + f("sym", "123", 1.25f, 3, 1.25f) + (if (extra.isEmpty()) side(",", listOf("'", ".", "\"", "-"), 2.5f) + side("?", listOf("!", ".", ":"), 6.65f) else side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ",") , 6.65f)) + f("space", "space", 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
-    /** 空白の両側の記号。長押しでほかの記号 */
+    private fun bottom(): List<Key> {
+        // ふつうの欄は , と ? を空白の左に並べる。URL・メールの欄は空白の両側
+        val plain = extra.isEmpty()
+        val punctuation = if (plain) {
+            side(",", listOf("'", ".", "\"", "-"), 2.5f) + side("?", listOf("!", ".", ":"), 3.6f)
+        } else {
+            side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ","), 6.65f)
+        }
+        return listOf(lang("あいう"), f("sym", "123", 1.25f, 3, 1.25f)) + punctuation +
+            f("space", "space", if (plain) 4.7f else 3.6f, 3, 3.05f) + f("enter", "↵", 7.75f, 3, 2.25f)
+    }
+    /** 空白の横の記号。長押しでほかの記号 */
     private fun side(c: String, alts: List<String>, col: Float) = listOf(Key(c, c, col, 3, 1.1f, listOf(c), alts = alts))
     private fun right() = listOf(f("back", "⌫", 4f, 0, repeat = true), f("slideR", "→", 4f, 1, repeat = true), f("space", "空白", 4f, 2), f("enter", "↵", 4f, 3))
     /** 数字のキー。s は [中央, 左, 上, 右]。無い向きは中央の字 */
@@ -169,6 +183,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
 
     /** 片手のときは、その手の側に寄せて幅を狭める */
     fun place() {
+        touchOverlap.clear()
         if (width == 0) return
         val cols = if (layout.pad) 5f else if (wideRow) 11f else 10f
         val one = prefs.hand != "both"; val w = width * prefs.wide / 100f * if (one) .84f else 1f
@@ -333,10 +348,20 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 }
                 p.peak = maxOf(p.peak, hypot(p.dx, p.dy))
             }
-            p.dir = flickModel().direction(p.dx, p.dy, p.flickDistance, true, prefs.autoTune, distanceLevel)
+            p.dir = flickModel().direction(p.dx, p.dy, p.flickDistance, true, prefs.autoTune, distanceLevel, p.useOverlap)
         } else {
             p.dir = FlickProfile.baseline(p.dx, p.dy, p.flickDistance)
         }
+    }
+
+    private fun overlappingFingerX(event: MotionEvent): Float? {
+        if (event.actionMasked != MotionEvent.ACTION_POINTER_DOWN || event.pointerCount != 2) return null
+        val other = 1 - event.actionIndex
+        val p = presses[event.getPointerId(other)] ?: return null
+        if (event.eventTime - p.since !in 1L..120L || event.getToolType(other) != MotionEvent.TOOL_TYPE_FINGER ||
+            p.key.act != null || p.key.row < 0 || p.alt >= 0 || !p.key.rect.contains(p.x, p.y) ||
+            !p.key.rect.contains(event.getX(other), event.getY(other))) return null
+        return event.getX(other)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -354,8 +379,19 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val otherX = overlappingFingerX(e)
                 for (o in presses.keys.toList()) release(o)  // 前の指を離す前に次を押しても、順番どおりに入れる
-                val k = hit(e.getX(i), e.getY(i)); val p = Press(k, e.getX(i), e.getY(i), e.eventTime); presses[id] = p
+                val x = e.getX(i); val y = e.getY(i)
+                val k = hit(x, y)
+                val track = learnFlick() && prefs.autoTune && prefs.hand == "both" &&
+                    e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER
+                if (!track) touchOverlap.clear()
+                val overlap = if (track && k.act == null && k.row >= 0 && k.rect.contains(x, y)) {
+                    val opposite = otherX != null && abs(x - otherX) >= k.rect.width() * 1.7f &&
+                        (x < width / 2f) != (otherX < width / 2f)
+                    touchOverlap.record(e.eventTime, opposite)
+                } else false
+                val p = Press(k, x, y, e.eventTime, overlap); presses[id] = p
                 if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (k.act == "space") p.hold = Runnable { if (presses[id] === p && !p.slide) { p.ready = true; if (prefs.haptic) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); shown() } }.also { main.postDelayed(it, 330) }
                 if (k.act == "space") p.tick = object : Runnable {  // 画面の端まで滑らせたら、押している間ずっと動かす
@@ -388,7 +424,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                 }
                 touchedAt = e.eventTime; release(id, e.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER); touchedAt = 0
             }
-            MotionEvent.ACTION_CANCEL -> flush()
+            MotionEvent.ACTION_CANCEL -> { touchOverlap.clear(); flush() }
         }
         invalidate()
         return true
@@ -409,7 +445,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
                         val centered = abs(p.x - rect.centerX()) <= rect.width() * .3f &&
                             abs(p.y - rect.centerY()) <= rect.height() * .3f
                         val level = if (fingerUp && centered) p.flickLevel else 0
-                        flickModel().typed(p.dx, p.dy, p.flickDistance, p.dir, prefs.autoTune, level, p.peak)
+                        flickModel().typed(p.dx, p.dy, p.flickDistance, p.dir, prefs.autoTune, level, p.peak, p.useOverlap)
                     } else flickModel().neutral()
                 }
             }
@@ -455,7 +491,7 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             if (learnFlick()) flickModel().confirmed(prefs.autoTune) else discardFlicks()
         }
     }
-    fun startField() { menu = null; at = -1; prev.clear(); models.values.forEach { it.discard() }; flicks.values.forEach { it.discard() } }
+    fun startField() { touchOverlap.clear(); menu = null; at = -1; prev.clear(); models.values.forEach { it.discard() }; flicks.values.forEach { it.discard() } }
     fun saveTouches() {
         saveCounters()
         if (gen != prefs.touchGen) { models.clear(); flicks.clear(); gen = prefs.touchGen; return }

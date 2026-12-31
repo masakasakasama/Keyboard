@@ -5,6 +5,7 @@ import java.util.Random
 
 class FakeEditor : Editor {
     var sel = ""   // カーソルの後ろで選んでいる文字。次に書いたものと入れ替わる
+    var selectionOffset = 0
     val text = StringBuilder(); var comp = ""; var focus: IntRange? = null
     override fun commit(text: String) { this.text.append(text); comp = ""; sel = "" }
     var after = ""
@@ -13,6 +14,15 @@ class FakeEditor : Editor {
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString(); if (comp.isNotEmpty()) sel = ""; this.focus = focus; this.caret = caret }
     override fun delete(n: Int) { text.setLength(text.length - n) }
     override fun before(n: Int) = text.takeLast(n).toString()
+    override fun selectedRange() = sel.takeIf { it.isNotEmpty() }?.let {
+        val start = text.length + selectionOffset
+        SelectedRange(start, start + it.length, it, before(60), after.take(24))
+    }
+    override fun replaceSelected(snapshot: SelectedRange, replacement: String): Boolean {
+        if (selectedRange() != snapshot) return false
+        commit(replacement)
+        return true
+    }
 }
 var bad = 0
 fun check(name: String, got: Any?, ok: Boolean) { println((if (ok) "OK  " else "NG  ") + name + " → " + got); if (!ok) bad++ }
@@ -154,6 +164,12 @@ fun main(a: Array<String>) {
     fun again(before: String, s: String): List<String> { Mozc.eval("clear"); clear(); e.text.append(before); e.sel = s; c.reselect(s); return c.cands }
     for ((s, w) in listOf("かってにおくんなよ" to "勝手に送んなよ", "きょうはあつい" to "今日は暑い", "期待" to "機体", "ギャラクシー" to "ぎゃらくしー", "変えるね" to "帰るね")) { val r = again("", s); check("選び直し $s", r.take(12), w in r && s !in r && e.sel == s && e.comp.isEmpty()) }
     again("明日は", "かえる").let { r -> c.pick(r.indexOf("帰る")); check("選び直して候補を押す", e.text.toString() + e.comp, e.text.toString() == "明日は帰る" && !c.active && e.sel.isEmpty()) }
+    for (change in listOf({ e.sel = "かう" }, { e.selectionOffset = 3 }, { e.after = "を買う" })) {
+        e.after = ""; e.selectionOffset = 0
+        val r = again("明日は", "かえる"); change()
+        c.pick(r.indexOf("帰る")); check("選択が変わったら候補で置き換えない", e.text, e.text.toString() == "明日は" && !c.active && c.cands.isEmpty())
+    }
+    e.after = ""; e.selectionOffset = 0
     again("明日は", "かえる"); check("選び直して変換キー", c.convert(), c.converting && e.comp.isNotEmpty() && e.sel.isEmpty()); c.submit(); check("選び直して確定", e.text, e.text.startsWith("明日は") && e.text.length > 3)
     again("明日は", "かえる"); c.input("あ"); check("選んだまま打つと、打った字だけ", e.comp, e.comp == "あ" && c.held == null)
     for (s in listOf("hello", "123", "。", "か\nき", "")) check("選び直しの対象外 $s", c.held, again("", s).isEmpty() && c.held == null)

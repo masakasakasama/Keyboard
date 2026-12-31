@@ -1,5 +1,7 @@
 package app.mozckbd
 
+data class SelectedRange(val start: Int, val end: Int, val text: String, val before: String, val after: String)
+
 /** 入力欄への操作。画面部品に依存させず、パソコン上でも試せるようにする。 */
 interface Editor {
     fun commit(text: String)
@@ -10,6 +12,9 @@ interface Editor {
     /** 英語の打ち直し専用。カーソルより前の既存の語を選んで編集する。 */
     fun reopenBefore(text: String): Boolean = false
     fun after(n: Int): String = ""
+    fun afterPreedit(n: Int): String = after(n)
+    fun selectedRange(): SelectedRange? = null
+    fun replaceSelected(snapshot: SelectedRange, replacement: String): Boolean = false
     fun deleteAfter(expected: String): Boolean = false
     fun replaceBefore(expected: String, replacement: String): Boolean {
         if (before(expected.length) != expected) return false
@@ -24,6 +29,46 @@ interface Editor {
 
 /** 打っている途中の文字・変換中の状態・候補を管理する。変換と学習はすべて Mozc に任せる。 */
 class Composer(private val ed: Editor, private val onChange: () -> Unit, private val onCommit: () -> Unit) {
+    /** 裏で辞書を引いた結果を、画面のスレッドに戻す。未設定なら同期で実行する。 */
+    var postNext: ((() -> Unit) -> Unit)? = null
+    var suggestionScope: () -> Long? = { 0L }
+    private var suggestionGeneration = 0L
+    private var pendingSuggestion: (() -> Unit)? = null
+    private var readingSuggestions = false
+    private var following: Pair<Long, String>? = null
+
+    private fun cancelSuggestions() {
+        suggestionGeneration++
+        pendingSuggestion = null
+        following = null
+    }
+
+    private fun startSuggestion() {
+        if (readingSuggestions) return
+        val request = pendingSuggestion ?: return
+        pendingSuggestion = null
+        readingSuggestions = true
+        request()
+    }
+
+    private fun suggest(find: () -> List<String>, apply: (List<String>) -> Unit) {
+        val scope = suggestionScope() ?: return
+        val generation = suggestionGeneration
+        val post = postNext
+        if (post == null) { apply(find()); return }
+        pendingSuggestion = {
+            Mozc.readAhead {
+                val result = runCatching(find).getOrDefault(emptyList())
+                post {
+                    readingSuggestions = false
+                    if (generation == suggestionGeneration && scope == suggestionScope()) apply(result)
+                    startSuggestion()
+                }
+            }
+        }
+        startSuggestion()
+    }
+
     private var pre = ""    // カーソルより前の、打っている途中の文字
     private var post = ""   // カーソルより後ろ
     var comp: String
@@ -102,24 +147,35 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 選んだ、確定済みの文字の読み。候補を選ぶか変換キーを押すまでは、入力欄には何も書かない */
     var held: String? = null; private set
+    private var heldRange: SelectedRange? = null
     /** 確定済みの文字を選んだとき、その変換候補を出す */
     fun reselect(text: String) {
+        cancelSuggestions()
         if (active || !Mozc.ready || text.length !in 1..40 || text.none { it in 'ぁ'..'ヺ' || it in '一'..'鿿' || it == '々' } || text.any { it == '\n' || it == '\t' }) return
+        val range = ed.selectedRange()?.takeIf { it.text == text && it.end.toLong() - it.start == text.length.toLong() } ?: return
         val hira = { s: String -> s.map { if (it in 'ァ'..'ヶ') it - 0x60 else it }.joinToString("") }
         Mozc.eval("cancel")
         val yomi = if (text.all { it in 'ぁ'..'ゖ' || it in 'ァ'..'ヶ' || it == 'ー' }) hira(text) else hira(Mozc.eval("reverse", text)?.preedit?.joinToString("") { it.key } ?: "").also { Mozc.eval("cancel") }
         if (yomi.isEmpty() || yomi.any { it in '一'..'鿿' }) return   // 読めなかった
-        tell(); context = ed.before(60); Mozc.eval("fix", "0"); Mozc.eval("context", context)
+        tell(); context = range.before.substringAfterLast('\n'); Mozc.eval("fix", "0"); Mozc.eval("context", context)
         val o = Mozc.eval("type", yomi) ?: return
         // 選んだ分だけを変換したもの。続きを足したものや、前半だけのものは出さない
         val list = (o.plain.map(::questionWidth) + yomi + yomi.map { if (it in 'ぁ'..'ゖ') it + 0x60 else it }.joinToString("")).distinct().filter { it != text }
-        held = yomi; cands = list; parts = emptyList(); onChange()
+        held = yomi; heldRange = range; cands = list; parts = emptyList(); onChange()
+        improve(o.plain.map(::questionWidth), range.after) { ed.selectedRange() == range }
     }
     /** 選んだ文字を、打っている途中の読みとして引き取る。次に入力欄へ書いたものが、選んだ範囲と置き換わる */
-    private fun takeHeld() { val y = held ?: return; held = null; last = null; raw = ""; typed = null; fixed = null; comp = y; Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", y) }
+    private fun takeHeld(): Boolean {
+        val y = held ?: return true
+        if (heldRange == null || ed.selectedRange() != heldRange) { reset(); return false }
+        held = null; heldRange = null; last = null; raw = ""; typed = null; fixed = null; comp = y
+        Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", y)
+        return true
+    }
 
     fun reset() {
-        held = null; settle(); fixes = null; plain = emptyList(); lastRefusalKey = null; hiddenFix = null; displayedSegments = emptyList()
+        cancelSuggestions()
+        held = null; heldRange = null; settle(); fixes = null; plain = emptyList(); lastRefusalKey = null; hiddenFix = null; displayedSegments = emptyList()
         comp = ""; converting = false; cands = emptyList(); parts = emptyList(); context = ""; last = null; asIs = false
         Mozc.eval("cancel"); Mozc.eval("new")
         onChange()
@@ -128,7 +184,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     fun input(text: String) {
         val s = questionWidth(text)
         if (converting) submit()
-        held = null; settle(); last = null; asIs = false
+        held = null; heldRange = null; settle(); last = null; asIs = false
         if (!active) context = ed.before(60)
         raw = if (romaji && post.isEmpty() && (pre.isEmpty() || raw.isNotEmpty())) (if (pre.isEmpty()) s else raw + s) else ""
         pre = if (romaji) Romaji.convert(pre + s) else pre + s
@@ -137,11 +193,12 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     private fun refresh() {
+        cancelSuggestions()
         tell(); converting = false; fixed = null; typed = null; parts = emptyList(); hiddenFix = null
         ed.compose(comp, null, if (post.isEmpty()) -1 else caret)   // 打った文字は、候補の計算を待たずに先に出す
         val front = if (pre.isNotEmpty() && post.isNotEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", Romaji.finish(pre))?.cands?.take(4) } else null
         val kana = pre.dropLast(Romaji.tail(pre)) + post
-        if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList() }
+        if (kana.isEmpty()) { Mozc.eval("cancel"); cands = emptyList(); plain = emptyList() }
         else { if (!romaji) Mozc.eval("fix", "1") else Romaji.fixes(raw).let { if (it.isEmpty()) Mozc.eval("fix", "0") else Mozc.eval("roman", *it.toTypedArray()) }; Mozc.eval("context", context); val o = Mozc.eval("type", kana); cands = o?.cands ?: emptyList(); fixed = o?.fixed; plain = o?.plain ?: emptyList()
             val wrong = o?.fixes.orEmpty(); fixes = kana to wrong
             if (wrong.isNotEmpty()) {
@@ -151,28 +208,61 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             } }
         front?.filter { it != cands.firstOrNull() }?.take(3)?.let { p -> parts = p; cands = cands.take(1) + p + cands.drop(1).filter { it !in p } }
         // 本人が前にも続けて書いた言葉を先頭へ。打ち間違いの直し案が1番目のときは、その次
+        var usualFirst: String? = null
         if (InputLevels.ownFirst(ahead) && post.isEmpty() && kana == pre && cands.size > 1) usual(context).let { u ->
             val i = cands.indexOfFirst { c -> u.any { it.startsWith(c) || c.startsWith(it) } }; val to = if (fixed == null && cands.getOrNull(i) in plain) 0 else 1   // 1番目は、打った分だけの変換のまま
+            if (i >= 0 && to == 0) usualFirst = cands[i]
             if (i > to) cands = cands.toMutableList().apply { add(to, removeAt(i)) }
         }
         if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
         if (post.isEmpty() && kana == pre) PAIR_NAMES[kana]?.split(' ')?.let { p -> cands = cands.take(1) + p + cands.drop(1).filter { it !in p } }   // 1番目は、いつもの変換のまま
-        if (post.isEmpty() && kana == pre) Numbers.counter(context, kana)?.let { w -> cands = listOf(w) + cands.filter { it != w } }
+        val counter = if (post.isEmpty() && kana == pre) Numbers.counter(context, kana) else null
+        if (counter != null) cands = listOf(counter) + cands.filter { it != counter }
         if (post.isEmpty() && kana.length > 1) cands = mixed(cands, kana)
         onChange()
+        if (ahead >= 9 && plain.size >= 2 && kana == comp && counter == null) {
+            val right = ed.afterPreedit(24)
+            improve(plain.filterNot { it in parts || it == usualFirst }, right) { ed.afterPreedit(24) == right }
+        }
+    }
+
+    private fun improve(exact: List<String>, right: String, stillHere: () -> Boolean) {
+        if (ahead < 9 || exact.size < 2 || right.isEmpty() || suggestionScope() == null) return
+        val list = cands
+        val left = context
+        suggest({ rankJapaneseContext(list, exact, left, right, Mozc::next) }) { ranked ->
+            if (ranked.isNotEmpty() && ranked != list && cands == list && stillHere()) { cands = ranked; onChange() }
+        }
     }
 
     /** 確定した後の候補。本人がよく書く続きと、次の語。文は作らない */
-    private fun follow(words: List<String>): List<String> {
-        if (ahead == 0) return emptyList()
-        val result = ((if (InputLevels.own(ahead)) own(ed.before(60)) else emptyList()) + general(words)).map(::questionWidth).distinct()
-        return if (ahead == 1) result.take(3) else result
-    }
-    private fun general(words: List<String>): List<String> {
+    private fun follow(words: List<String>, decorate: (List<String>) -> List<String> = { it }): List<String> {
+        val scope = suggestionScope() ?: return emptyList()
+        if (ahead == 0 || ed.after(1).isNotEmpty()) return emptyList()
         val b = context.ifEmpty { ed.before(60) }
-        if (b.isEmpty() || b.last() in ENDS) return emptyList()   // 文が終わった後は、次に何を書くかの手がかりがない。関係のない言葉を並べない
-        val next = words.ifEmpty { Mozc.next(b.takeLast(40)) }
-        return if (next.none { it !in MARKS }) (next + plain(b)).distinct() else next.filter { it !in MARKS } + next.filter { it in MARKS }
+        // 文の終わりや空欄では、関係のない言葉を並べない。
+        if (b.isEmpty() || b.last() in ENDS) return decorate(emptyList())
+        val level = ahead
+        val personal = if (InputLevels.own(level)) own(ed.before(60)) else emptyList()
+        fun merge(next: List<String>): List<String> {
+            val general = if (next.none { it !in MARKS }) next + plain(b) else next.filter { it !in MARKS } + next.filter { it in MARKS }
+            val result = (personal + general).map(::questionWidth).distinct()
+            return decorate(if (level == 1) result.take(3) else result)
+        }
+        if (words.isNotEmpty()) return merge(words)
+        if (postNext == null) return merge(Mozc.next(b.takeLast(40)))
+        val request = scope to b
+        if (following != request) {
+            following = request
+            suggest({ Mozc.next(b.takeLast(40)) }) { next ->
+                following = null
+                if (!active && held == null && ahead == level && ed.before(60) == b && ed.after(1).isEmpty()) {
+                    val result = merge(next)
+                    if (cands != result) { cands = result; onChange() }
+                }
+            }
+        }
+        return decorate(personal)
     }
 
     /** 続きが見つからないときの、どこでも使える候補 */
@@ -185,7 +275,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 何も打っていないときに、カーソルの前の文章から続きを出す */
     fun peek() {
-        if (active || ahead < 2 || cands.isNotEmpty()) return
+        if (active || held != null || ahead < 2 || cands.isNotEmpty()) return
         val b = ed.before(60)
         cands = if (b.isEmpty() || b.last() in ENDS) emptyList() else { context = b; follow(emptyList()) }
         if (cands.isNotEmpty()) onChange()
@@ -193,6 +283,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** Mozc の返事を画面に反映する */
     private fun take(o: Mozc.Out, tail: String = "") {
+        cancelSuggestions()
         val yomi = comp.removeSuffix(tail)
         o.result?.let(::questionWidth)?.takeIf { it in PAIRS && o.preedit.isEmpty() && tail.isEmpty() }?.let { pair(it); return }
         o.result?.let(::questionWidth)?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; last?.let { l -> chosen(l.first, l.second) }; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
@@ -205,7 +296,12 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             comp = rest.joinToString("") { questionWidth(it.key) } + tail
             if (converting) show(rest) else ed.compose(comp, null)
         }
-        if (!active && o.result != null) cands = follow(cands).let { f -> emoji?.invoke(typed ?: yomi)?.let { e -> val n = when (emojiLevel) { 1 -> 4; 2 -> 2; else -> 1 }; f.take(n) + (if (emojiLevel == 1) e.take(1) else e) + f.drop(n) } ?: f }.distinct()
+        if (!active && o.result != null) {
+            val e = emoji?.invoke(typed ?: yomi).orEmpty()
+            val level = emojiLevel
+            val n = when (level) { 1 -> 4; 2 -> 2; else -> 1 }
+            cands = follow(cands) { f -> (f.take(n) + (if (level == 1) e.take(1) else e) + f.drop(n)).distinct() }
+        }
         onChange()
     }
 
@@ -224,6 +320,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 候補の言葉について覚えたことを消し、候補を出し直す。消すものがあれば true。then は、出し直す前にすること */
     fun forget(w: String, then: () -> Unit = {}): Boolean {
+        cancelSuggestions()
         val typing = active; val list = cands
         var hit = Mozc.eval("forget", w) != null
         if (!hit) {   // 次の語の候補など、読みを打っていないもの
@@ -232,13 +329,24 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         }
         Mozc.eval("cancel"); then()
         if (typing) { typed?.let { comp = it }; refresh() }
-        else if (held == null) { last = null; cands = if (list.isEmpty()) list else follow(emptyList()).filter { it != w }; onChange() }
+        else if (held == null) { last = null; cands = if (list.isEmpty()) list else follow(emptyList()) { it.filter { it != w } }; onChange() }
         return hit
     }
 
     fun pick(i: Int) {
         val c = cands.getOrNull(i) ?: return
-        takeHeld()
+        cancelSuggestions()
+        val range = heldRange
+        if (range != null) {
+            val yomi = held ?: return
+            val replacement = questionWidth(c)
+            if (ed.replaceSelected(range, replacement)) {
+                Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", yomi); Mozc.eval("pick", c)
+                onCommit()
+            }
+            reset()
+            return
+        }
         if (!active && cands === FACES) { ed.commit(c); reset(); return }
         if (c in parts) {
             val front = Romaji.finish(pre); Mozc.eval("fix", "0"); Mozc.eval("context", context); Mozc.eval("type", front)
@@ -253,14 +361,18 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
 
     /** 変換キー。打っていなければ false */
     fun convert(): Boolean {
-        takeHeld()
+        cancelSuggestions()
+        val selected = heldRange
+        if (!takeHeld()) return true
         if (!active) return false
         if (!converting) {
             comp = Romaji.finish(pre) + post
             typed = fixed?.let { comp }  // 消すキーで、打ったままの文字に戻れるようにする
             Mozc.eval("context", context); Mozc.eval("type", fixed ?: comp)
         }
-        val o = Mozc.eval("space") ?: return true
+        val o = Mozc.eval("space")
+        if (selected != null && (o == null || ed.selectedRange() != selected)) { reset(); return true }
+        if (o == null) return true
         converting = true
         take(o)
         return true
@@ -331,6 +443,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
 
     fun backspace(): Boolean {
+        cancelSuggestions()
         if (!active) { refused = null; if (cands.isNotEmpty() || last != null) reset(); return false }
         if (!converting) { if (pre.isEmpty()) return true; pre = pre.dropLast(1); while (raw.isNotEmpty() && Romaji.convert(raw) != pre) raw = raw.dropLast(1) } else { typed?.let { comp = it }; refresh(); asIs = true; return true }
         refresh()
@@ -372,13 +485,14 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         /** かっこの呼び名。辞書に無いか、候補の後ろのほうに出るもの */
         private val PAIR_NAMES = mapOf("かっこ" to "（） () 「」", "まるかっこ" to "（） ()", "かぎかっこ" to "「」 『』", "にじゅうかぎかっこ" to "『』", "すみつきかっこ" to "【】", "すみかっこ" to "【】", "なみかっこ" to "｛｝ {}", "ちゅうかっこ" to "｛｝ {}",
             "だいかっこ" to "［］ []", "かくかっこ" to "［］ []", "やまかっこ" to "〈〉 《》", "にじゅうやまかっこ" to "《》", "きっこうかっこ" to "〔〕", "いんようふ" to "“” 「」", "だぶるくおーと" to "“” \"\"", "だぶるくぉーと" to "“” \"\"", "しんぐるくおーと" to "‘’ ''")
-        private const val ENDS = "。！？!?\n"
         private val MARKS = setOf("、", "。", "！", "？")  // 専用のキーがあるので、言葉を先に出す
         private val ROWS = "あいうえおぁぃぅぇぉ かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてとっ だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも やゆよゃゅょ らりるれろ わをんー".split(' ')
         private val FACES = listOf("(^^)", "(^o^)", "(*^^*)", "^_^", "(>_<)", "(T_T)", "(;_;)", "(´・ω・｀)", "(｀・ω・´)", "(*´ω｀*)", "m(_ _)m", "＼(^o^)／", "( ・∇・)", "(・∀・)", "(￣▽￣)", "(-_-)", "(°_°)", "Σ(ﾟДﾟ)", "(^_^;)", "(´；ω；｀)", "(╹◡╹)", "( ˘ω˘ )", "٩( 'ω' )و", "¯\\_(ツ)_/¯", "┐(´д｀)┌", "(๑>◡<๑)", "orz", "(笑)", "(泣)")
         private val CYCLE = "かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ あぁ いぃ うぅゔ えぇ おぉ やゃ ゆゅ よょ わゎ".split(' ')
     }
 }
+
+private const val ENDS = "。！？!?\n"
 
 /** 表示上のカーソルを読みの位置に写す。文節の境界は丸めず維持する。 */
 internal fun readingCaret(segments: List<Pair<Int, Int>>, offset: Int, readingLength: Int): Int {
@@ -395,4 +509,25 @@ internal fun readingCaret(segments: List<Pair<Int, Int>>, offset: Int, readingLe
         d += display; r += reading
     }
     return readingLength
+}
+
+/** 入力した読みを全て使う候補だけを、すでにある右側の文字と辞書で照合する。 */
+internal fun rankJapaneseContext(
+    candidates: List<String>, exact: List<String>, left: String, right: String,
+    next: (String) -> List<String>,
+): List<String> {
+    val suffix = right.takeWhile { it !in ENDS }
+    if (suffix.length < 2) return candidates
+    val slots = candidates.indices.filter { candidates[it] in exact }.take(6)
+    if (slots.size < 2) return candidates
+    val scores = slots.map { i ->
+        next((left + candidates[i]).takeLast(40)).filter { it.length >= 2 && suffix.startsWith(it) }.maxOfOrNull { it.length } ?: 0
+    }
+    val best = scores.max()
+    val winner = scores.indexOf(best)
+    if (best == 0 || winner == 0 || scores.count { it == best } != 1) return candidates
+    return candidates.toMutableList().apply {
+        for (i in winner downTo 1) this[slots[i]] = candidates[slots[i - 1]]
+        this[slots.first()] = candidates[slots[winner]]
+    }
 }
