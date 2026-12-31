@@ -17,6 +17,8 @@ interface Editor {
     }
     /** 打っている途中の前半だけを確定し、残りは打っている途中のまま、カーソルをその先頭に置く */
     fun commitPart(text: String, rest: String) { commit(text); compose(rest, null, 0) }
+    /** （）や「」を入れて、カーソルを間に置く */
+    fun commitPair(text: String) = commit(text)
     fun previewCorrection(text: String) = compose(text, null)
 }
 
@@ -138,6 +140,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
             if (i > to) cands = cands.toMutableList().apply { add(to, removeAt(i)) }
         }
         if (post.isEmpty() && kana == pre) copied(kana).filter { it != cands.firstOrNull() }.let { c -> if (c.isNotEmpty()) cands = cands.take(1) + c + cands.drop(1).filter { it !in c } }
+        if (post.isEmpty() && kana == pre) PAIR_NAMES[kana]?.split(' ')?.let { p -> cands = cands.take(1) + p + cands.drop(1).filter { it !in p } }   // 1番目は、いつもの変換のまま
         if (post.isEmpty() && kana == pre) Numbers.counter(context, kana)?.let { w -> cands = listOf(w) + cands.filter { it != w } }
         if (post.isEmpty() && kana.length > 1) cands = mixed(cands, kana)
         onChange()
@@ -175,6 +178,7 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     /** Mozc の返事を画面に反映する */
     private fun take(o: Mozc.Out, tail: String = "") {
         val yomi = comp.removeSuffix(tail)
+        o.result?.let(::questionWidth)?.takeIf { it in PAIRS && o.preedit.isEmpty() && tail.isEmpty() }?.let { pair(it); return }
         o.result?.let(::questionWidth)?.let { last = if (o.preedit.isEmpty() && tail.isEmpty() && yomi.isNotEmpty()) (typed ?: yomi) to it else null; last?.let { l -> chosen(l.first, l.second) }; ed.commit(it); context = (context + it).takeLast(60); onCommit() }
         cands = o.cands; parts = emptyList()
         val rest = o.preedit
@@ -187,6 +191,11 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         }
         if (!active && o.result != null) cands = follow(cands).let { f -> emoji?.invoke(typed ?: yomi)?.let { e -> val n = when (emojiLevel) { 1 -> 4; 2 -> 2; else -> 1 }; f.take(n) + (if (emojiLevel == 1) e.take(1) else e) + f.drop(n) } ?: f }.distinct()
         onChange()
+    }
+
+    /** かっこを入れて、間から打ち始められるようにする */
+    private fun pair(t: String) {
+        comp = ""; converting = false; fixes = null; ed.commitPair(t); onCommit(); reset()
     }
 
     private fun show(segs: List<Mozc.Seg>) {
@@ -220,7 +229,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         val tail = if (converting || post.isNotEmpty()) "" else pre.takeLast(Romaji.tail(pre))
         if (!active) context = context.ifEmpty { ed.before(60) }
         val o = Mozc.eval("pick", c)
-        if (o == null) { val t = c; comp = ""; ed.commit(t); reset(); context = ed.before(60); cands = follow(emptyList()); onChange() } else take(o, tail)
+        if (o == null && c in PAIRS && tail.isEmpty()) pair(c)
+        else if (o == null) { val t = c; comp = ""; ed.commit(t); reset(); context = ed.before(60); cands = follow(emptyList()); onChange() } else take(o, tail)
     }
 
     /** 変換キー。打っていなければ false */
@@ -333,6 +343,11 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         // Mozc の変換中の読みは半角の ? になる。かなに戻る時も表示・確定は全角を守る。
         // 日本語の Composer のみで使い、英語・数字欄・貼り付けには適用しない。
         private fun questionWidth(s: String) = s.replace('?', '？')
+        /** 開きと閉じだけの組。確定したら、カーソルを間に置く */
+        private val PAIRS = "（） () 「」 『』 【】 ［］ [] ｛｝ {} 〈〉 《》 〔〕 〚〛 〘〙 “” ‘’ 〝〟 «» ‹› <> ＜＞ \"\" '' ＂＂".split(' ').toSet()
+        /** かっこの呼び名。辞書に無いか、候補の後ろのほうに出るもの */
+        private val PAIR_NAMES = mapOf("かっこ" to "（） () 「」", "まるかっこ" to "（） ()", "かぎかっこ" to "「」 『』", "にじゅうかぎかっこ" to "『』", "すみつきかっこ" to "【】", "すみかっこ" to "【】", "なみかっこ" to "｛｝ {}", "ちゅうかっこ" to "｛｝ {}",
+            "だいかっこ" to "［］ []", "かくかっこ" to "［］ []", "やまかっこ" to "〈〉 《》", "にじゅうやまかっこ" to "《》", "きっこうかっこ" to "〔〕", "いんようふ" to "“” 「」", "だぶるくおーと" to "“” \"\"", "だぶるくぉーと" to "“” \"\"", "しんぐるくおーと" to "‘’ ''")
         private const val ENDS = "。！？!?\n"
         private val MARKS = setOf("、", "。", "！", "？")  // 専用のキーがあるので、言葉を先に出す
         private val ROWS = "あいうえおぁぃぅぇぉ かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてとっ だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも やゆよゃゅょ らりるれろ わをんー".split(' ')

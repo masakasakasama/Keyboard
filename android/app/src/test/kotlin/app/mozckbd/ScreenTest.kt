@@ -368,6 +368,11 @@ class ScreenTest {
             open(plain); lay(); val pad = at("pad"); tap("pad"); lay(); assertEquals("123 と同じ場所で戻る", pad, at("abc")); shot("46_pad"); tap("abc"); assertEquals(Layout.KANA, kb.layout)
             Prefs(s).english = true; open(multi); if (kb.layout != Layout.ENGLISH) tap("abc"); lay(); s.field.setText("abc\ndef"); s.field.setSelection(5); val (ex, ey) = at("space"); ev(MotionEvent.ACTION_DOWN, ex, ey); wait(340); shot("46_moving_en"); MotionEvent.obtain(0, 400, MotionEvent.ACTION_MOVE, ex, ey - 26 * d, 0).also { kb.dispatchTouchEvent(it) }; idle(); ev(MotionEvent.ACTION_UP, ex, ey); assertEquals(1, s.field.selectionEnd); Prefs(s).english = false; open(plain)
         }
+        part("かっこの間にカーソル") {
+            fun pick(w: String) { idle(); all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.toString() == w && it.parent.javaClass.name.endsWith("Rows") }.performClick(); idle() }
+            for (old in listOf(false, true)) { s.oldAnswers = old; open(plain); s.field.setText("これです"); s.field.setSelection(2); kana("かつ"); tap("゛"); kana("こ"); println("かっこ: $text"); if (!old) shot("47_pair"); pick("（）"); assertEquals("これ（）です", text); assertEquals(3, s.field.selectionEnd)
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); kana("あ"); tap("enter"); assertEquals("これ（あ）です", text); tap("slideR"); assertEquals(5, s.field.selectionEnd) }; s.oldAnswers = false
+        }
         part("前後の言葉で同音語を選ぶ") {
             open(plain); kana("おれにあうき"); tap("や", dy = -90f); tap("゛"); kana("うし"); tap("゛"); tap("わ", dy = -90f); kana("ある"); assertEquals("おれにあうきゅうじんある", text); idle(); shot("41_homophone"); tap("space"); tap("enter"); assertEquals("俺に合う求人ある", text)
             open(plain); kana("あつくてのめない"); assertEquals("あつくてのめない", text); idle(); shot("42_stem"); tap("space"); tap("enter"); assertEquals("熱くて飲めない", text)

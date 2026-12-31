@@ -412,6 +412,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
 
     // ---- Editor ----
     override fun commit(text: String) { if (prefs.habits && !noLearn && !plainKeys && !pasting && !looking) habits.add(text, before(30).removeSuffix(shown.take(shownAt))); lastEdit = SystemClock.uptimeMillis(); currentInputConnection?.commitText(text, 1); composed() }
+    override fun commitPair(text: String) {   // 閉じる側は「入れた字の前にカーソル」と頼むので、位置を調べなくても間に来る
+        val ic = currentInputConnection ?: return; val n = text.length / 2
+        ic.beginBatchEdit(); commit(text.take(n)); ic.commitText(text.drop(n), 0); ic.endBatchEdit()
+    }
     override fun commitPart(text: String, rest: String) {
         val ic = currentInputConnection ?: return
         // 書き込んだ直後は古い位置を返すアプリがあるので、先に調べておく

@@ -7,6 +7,8 @@ class FakeEditor : Editor {
     var sel = ""   // カーソルの後ろで選んでいる文字。次に書いたものと入れ替わる
     val text = StringBuilder(); var comp = ""; var focus: IntRange? = null
     override fun commit(text: String) { this.text.append(text); comp = ""; sel = "" }
+    var after = ""
+    override fun commitPair(text: String) { commit(text.take(text.length / 2)); after = text.drop(text.length / 2) + after }
     var caret = -1
     override fun compose(text: CharSequence, focus: IntRange?, caret: Int) { comp = text.toString(); if (comp.isNotEmpty()) sel = ""; this.focus = focus; this.caret = caret }
     override fun delete(n: Int) { text.setLength(text.length - n) }
@@ -173,6 +175,11 @@ fun main(a: Array<String>) {
         { c.romaji = false; Mozc.eval("clear"); clear(); c.direct(n); type(y); check("数字の後 $n$y", c.cands.take(4), c.cands[0] == w); c.pick(0); check("選ぶ", e.text, e.text.toString() == n + w) }
     for ((b, w) in listOf("3" to "時", "午後3" to "時", "5月3" to "日", "2026" to "年", "10時30" to "分")) { clear(); e.text.append(b); c.peek(); check("数字の直後 $b", c.cands.take(6), c.cands[0] == w); c.pick(0); check("選ぶ", e.text, e.text.toString() == b + w) }
     clear(); e.text.append("09012345678"); c.peek(); check("番号の後は何も出さない", c.cands, c.cands.isEmpty()); clear(); type("か"); check("数字が無ければ変わらない", c.cands.take(3), c.cands[0] != "日")
+    // かっこを確定したら、カーソルは間
+    for ((y, w) in listOf("かっこ" to "（）", "かっこ" to "()", "かぎかっこ" to "「」", "すみつきかっこ" to "【】", "だいかっこ" to "［］", "ちゅうかっこ" to "｛｝", "にじゅうかぎかっこ" to "『』", "だぶるくおーと" to "“”")) {
+        Mozc.eval("clear"); clear(); e.after = ""; e.text.append("これ"); type(y); check("$y の候補", c.cands.take(4), w in c.cands.take(4) && c.cands[0] != w); c.pick(c.cands.indexOf(w)); check("間にカーソル $w", e.text.toString() + "|" + e.after, e.text.toString() == "これ" + w[0] && e.after == w.drop(1) && !c.active && c.undoable == null)
+        type("てすと"); c.submit(); check("続けて間に打てる", e.text, e.text.toString().startsWith("これ" + w[0]) && e.text.length > 3 && e.after == w.drop(1)) }
+    clear(); e.after = ""; type("なみかっこ"); while (true) { c.convert(); if (e.comp == "｛｝" || e.comp.isEmpty()) break }; c.submit(); check("変換キーで選んでも間", e.text.toString() + "|" + e.after, e.text.toString() == "｛" && e.after == "｝"); e.after = ""
     // 候補の長押しで、その言葉の記憶を消す
     c.copied = { emptyList() }; c.romaji = false; Mozc.eval("clear")
     clear(); type("きかい"); val first = c.cands[0]; val other = c.cands.first { it != first && it in listOf("機会", "機械", "奇怪", "機会") }
