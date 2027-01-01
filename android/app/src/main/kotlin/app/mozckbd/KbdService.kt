@@ -173,7 +173,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
             override fun replaced() { composed(); comp.reset(); en.reset() }
             override fun moved(old: Int, now: Int, from: Int, to: Int) = selected(old, old, now, now, from, to)
         }); look = lp
-        b.calc = { emojiSearch?.close(); comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = { openLook(false) }; b.translate = { openLook(true) }
+        b.stepBack = ::stepBack; b.calc = { emojiSearch?.close(); comp.submit(); en.finish(); emoji?.close(); panel?.close(); look?.close(); ca.open() }; b.look = { openLook(false) }; b.translate = { openLook(true) }
         val stage = FrameLayout(this).apply { addView(k, FrameLayout.LayoutParams(-1, -2)); clipChildren = false; for (v in listOf(b.grid, cp, ep, ca)) addView(v, FrameLayout.LayoutParams(-1, 0)) }; sizes()
         return LinearLayout(this).also { root = it }.apply { orientation = LinearLayout.VERTICAL; clipChildren = false  // キーの拡大表示を候補欄に重ねる
             setBackgroundColor(Palette(context).bg)
@@ -200,7 +200,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     // パスワードなどの自動入力。候補の行に出す
     override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle) = autofill.request(prefs.quiet)
     override fun onInlineSuggestionsResponse(r: android.view.inputmethod.InlineSuggestionsResponse) = autofill.show(r)
-    override fun onStartInput(info: EditorInfo?, restarting: Boolean) { super.onStartInput(info, restarting); textUndo = null; history.reset(); if (!restarting) autofill.clear() }
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) { super.onStartInput(info, restarting); textUndo = null; if (!restarting) { history.reset(); autofill.clear() } }
     override fun onFinishInput() { textUndo = null; history.reset(); super.onFinishInput(); autofill.clear() }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -208,6 +208,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (looking) { if (restarting) return; emojiSearch?.close(); look?.close() }
         if (!restarting) calc?.close()
         giveWords(); bar?.canTranslate = Translator.available(this); setField(info, restarting, null)
+        doc()?.let(history::sync)
     }
     /** 欄の種類に合わせる。keep があれば、その言語（英語なら true）のまま */
     private fun setField(info: EditorInfo, restarting: Boolean, keep: Boolean?) {
@@ -256,7 +257,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 利用者がカーソルを動かしたら、打っている途中のものを区切る */
     override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
-        if (depth == 0 && SystemClock.uptimeMillis() - keyAt < 500) remember()
+        // アプリの「貼り付け」など、キーボードの外の変化もここで覚える
+        if (depth == 0) remember(keyDeletes && SystemClock.uptimeMillis() - keyAt < 500)
         if (!looking) selected(os, oe, ns, ne, cs, ce)
     }
     private fun selected(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
@@ -381,6 +383,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emojiLevel = prefs.emojiLevel; en.emojiLevel = prefs.emojiLevel; comp.emoji = if (prefs.emojiLevel > 0 && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys && !searchingEmoji
         bar?.showEmoji = k.layout == Layout.ENGLISH || k.layout == Layout.KANA
+        bar?.showBack = k.layout != Layout.KANA   // かな配列には「戻す」のキーがある
         bar?.correctionNotice = if (textUndo == null && !secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.editUndo = textUndo != null
         bar?.undoable = if (secret) null else textUndo?.label ?: (if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable)
@@ -425,10 +428,17 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 打っている途中の文字を除いた本文。確かめられない欄では null */
     private fun doc(): Doc? {
         if (secret || plainKeys || looking) return null
-        val e = currentInputConnection?.getExtractedText(ExtractedTextRequest(), 0) ?: return null
-        val text = e.text?.toString() ?: return null
-        val at = e.selectionStart
-        if (e.startOffset != 0 || text.length > 20_000 || at !in 0..text.length) return null
+        val ic = currentInputConnection ?: return null
+        var text: String; var at: Int
+        val e = ic.getExtractedText(ExtractedTextRequest(), 0)
+        if (e?.text != null && e.startOffset == 0) { text = e.text.toString(); at = e.selectionStart }
+        else {   // 全文を返さないアプリは、カーソルの前後と選択から組み立てる
+            val before = ic.getTextBeforeCursor(10_000, 0) ?: return null
+            val after = ic.getTextAfterCursor(10_000, 0) ?: return null
+            if (before.length >= 10_000 || after.length >= 10_000) return null
+            text = before.toString() + (ic.getSelectedText(0) ?: "") + after; at = before.length
+        }
+        if (text.length > 20_000 || at !in 0..text.length) return null
         if (shown.isEmpty()) return Doc(text, at)
         val from = at - shownAt
         if (from < 0 || !text.startsWith(shown, from)) return null
@@ -440,9 +450,9 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (outer) { keyAt = SystemClock.uptimeMillis(); keyDeletes = deletes; doc()?.let(history::sync) }
         depth++
         try { f() } finally { depth-- }
-        if (outer) remember()
+        if (outer) remember(keyDeletes)
     }
-    private fun remember() { doc()?.let { history.record(it, keyDeletes, SystemClock.uptimeMillis()) } }
+    private fun remember(deleted: Boolean) { doc()?.let { history.record(it, deleted, SystemClock.uptimeMillis()) } }
     /** 「戻す」キー。打っている途中ならそれを消し、そうでなければ1つ前の本文に戻す */
     private fun stepBack() {
         val ic = currentInputConnection ?: return

@@ -369,6 +369,20 @@ class ScreenTest {
             tap("undo"); assertEquals("あ", text); tap("undo"); assertEquals("", text); tap("undo"); assertEquals("", text)
             tap("さ"); tap("undo"); assertEquals("打っている途中のものは消す", "", text)
         }
+        part("アプリの貼り付けを戻す") {
+            // キーボードを通らない貼り付け：本文が変わって、位置の知らせだけが来る
+            fun appPaste(add: String) { val at = s.field.selectionEnd; s.field.text.insert(at, add); s.field.setSelection(at + add.length); s.onUpdateSelection(at, at, at + add.length, at + add.length, -1, -1); idle() }
+            fun prepare(t: String) { open(plain); s.field.setText(t); s.field.setSelection(t.length); s.onStartInputView(s.info, false); idle() }
+            prepare("件名: "); if (kb.layout != Layout.KANA) tap("abc")
+            appPaste("打ち合わせ"); assertEquals("件名: 打ち合わせ", text); tap("undo"); assertEquals("件名: ", text)
+            appPaste("一"); s.onStartInput(s.info, true); idle(); tap("undo"); assertEquals("入力欄の再開の後も戻せる", "件名: ", text)
+            prepare("Hi "); if (kb.layout != Layout.ENGLISH) tap("abc")
+            appPaste("there"); fun back() { lay(); all(root).first { it.tag == "stepBack" && it.isShown0() }.performClick(); idle() }
+            back(); assertEquals("英語でも貼り付けを戻す", "Hi ", text)
+            for (c in "ab") tap(c.toString()); tap("space"); assertEquals("Hi ab ", text.replace("Ab", "ab")); back(); assertEquals("英語で打った語を戻す", "Hi ", text)
+            tap("back"); assertEquals("Hi", text); back(); assertEquals("英語で消した字を戻す", "Hi ", text)
+            tap("abc"); Prefs(s).english = false
+        }
         part("数字も含めた予測") {
             fun seen() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }
             Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); s.field.setText("on the "); s.field.setSelection(7); tap("2"); idle(); shot("45_num"); assertTrue(seen().any { it.text.toString() == "2nd" })
@@ -494,6 +508,11 @@ class ScreenTest {
         later(); front(android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED); later(); open(plain); Thread.sleep(300); idle(); assertEquals("戻って開いても取り込まない", 0, clips.items.size)
         copy(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(android.net.Uri.parse("content://150@media/external/images/media/3")))); Thread.sleep(300); idle(); assertEquals(0, clips.items.size)
         open(plain); copy(android.content.ClipData.newPlainText("", "東京都千代田区1-1")); waitFor { clips.items.size == 1 }
+        run {   // キーボードの貼り付けも「戻す」で戻る
+            open(plain); if (kb.layout != Layout.KANA) tap("abc"); s.field.setText("宛先: "); s.field.setSelection(4); s.onStartInputView(s.info, false); idle(); lay()
+            all(root).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.toString().startsWith("貼り付け: ") }.performClick(); idle()
+            assertEquals("宛先: 東京都千代田区1-1", text); tap("undo"); assertEquals("キーボードの貼り付けを戻す", "宛先: ", text); open(plain)
+        }
         val pic = Bitmap.createBitmap(600, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7799CC.toInt()) }; val png = java.io.ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val pu = android.net.Uri.parse("content://media/external/images/media/7"); shadowOf(s.contentResolver).registerInputStream(pu, png.inputStream())
         copy(android.content.ClipData(android.content.ClipDescription("", arrayOf("image/png")), android.content.ClipData.Item(pu))); waitFor { clips.items.size == 2 && clips.items[0].isImage }

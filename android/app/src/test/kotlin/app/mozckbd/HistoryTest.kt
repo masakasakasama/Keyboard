@@ -17,12 +17,12 @@ class HistoryTest {
         assertNull(h.back(d("")))
     }
 
-    @Test fun 外で変わったら戻さない() {
+    @Test fun 外の変化も戻せて_送信の後は戻さない() {
         val h = History(); h.sync(d("")); h.record(d("送る文"), false, 0)
         h.sync(d(""))
         assertNull(h.back(d("")))
         h.record(d("次"), false, 10)
-        assertNull(h.back(d("ほかの文")))
+        assertEquals("次", h.back(d("次と貼った文"))?.text)
     }
 
     @Test fun 二十回まで() {

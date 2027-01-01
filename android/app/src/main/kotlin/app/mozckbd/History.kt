@@ -12,8 +12,8 @@ internal class History(private val max: Int = 20) {
     val size get() = past.size
     fun reset(doc: Doc? = null) { past.clear(); now = doc; deletedAt = -1 }
 
-    /** キーを押す前。キーボードの外で本文が変わっていたら（送信など）、前には戻せないので捨てる */
-    fun sync(doc: Doc) { if (now?.text != doc.text) reset(doc) else now = doc }
+    /** キーを押す前。アプリの「貼り付け」などキーボードの外で本文が変わっていたら、それも1回分にする */
+    fun sync(doc: Doc) = record(doc, false, 0)
 
     /** 書き換えた後。続けて消した分は、まとめて1回にする */
     fun record(doc: Doc, deleted: Boolean, time: Long) {
@@ -26,9 +26,9 @@ internal class History(private val max: Int = 20) {
         deletedAt = if (deleted) time else -1
     }
 
-    /** 1つ前の状態。今の本文が覚えているものと違えば、何も戻さない */
+    /** 1つ前の状態。まだ覚えていない変化があれば、先に覚えてから戻す */
     fun back(current: Doc): Doc? {
-        if (current.text != now?.text) { reset(current); return null }
+        sync(current)
         val doc = past.removeLastOrNull() ?: return null
         now = doc; deletedAt = -1
         return doc
