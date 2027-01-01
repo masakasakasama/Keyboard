@@ -61,6 +61,10 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           python3 -m unittest discover -s stage1/eval -p test_conversion_gate.py
           python3 stage1/eval/conversion_gate.py android/build-host/libkbdmozc.so android/app/src/main/assets
+      - name: Measure predictions
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"; export PATH="$JAVA_HOME/bin:$PATH"
+          PYTHONPATH=stage1/eval python3 stage1/eval/predict_eval.py android/build-host/libkbdmozc.so android/app/src/main/assets
       - name: Build and test
         working-directory: android
         run: |
