@@ -379,7 +379,7 @@ class ScreenTest {
             prepare("Hi "); if (kb.layout != Layout.ENGLISH) tap("abc")
             appPaste("there"); fun back() { lay(); all(root).first { it.tag == "stepBack" && it.isShown0() }.performClick(); idle() }
             back(); assertEquals("英語でも貼り付けを戻す", "Hi ", text)
-            for (c in "ok") tap(c.toString()); tap("space"); assertEquals("Hi ok ", text); back(); assertEquals("英語で打った語を戻す", "Hi ", text)
+            for (c in "you") tap(c.toString()); tap("space"); assertEquals("Hi you ", text); back(); assertEquals("英語で打った語を戻す", "Hi ", text)
             tap("back"); assertEquals("Hi", text); back(); assertEquals("英語で消した字を戻す", "Hi ", text)
             tap("abc"); Prefs(s).english = false
         }
