@@ -440,6 +440,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         }
         if (text.length > 20_000 || at !in 0..text.length) return null
         if (shown.isEmpty()) return Doc(text, at)
+        // 英語は消すと前の語が「打っている途中」に戻るので、終わるまでは覚えない
+        if (en.active) return null
         val from = at - shownAt
         if (from < 0 || !text.startsWith(shown, from)) return null
         return Doc(text.removeRange(from, from + shown.length), from)
@@ -453,14 +455,12 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         if (outer) remember(keyDeletes)
     }
     private fun remember(deleted: Boolean) { doc()?.let { history.record(it, deleted, SystemClock.uptimeMillis()) } }
-    /** 「戻す」キー。打っている途中ならそれを消し、そうでなければ1つ前の本文に戻す */
+    /** 「戻す」キー。打っている途中なら打つ前に、そうでなければ1つ前の本文に戻す */
     private fun stepBack() {
         val ic = currentInputConnection ?: return
         textUndo = null; later.removeCallbacks(again); later.removeCallbacks(settleSoon); candidateEpoch++; keyAt = 0
-        if (shown.isNotEmpty()) {
-            expectedCaret = -1; lastEdit = SystemClock.uptimeMillis()
-            ic.setComposingText("", 1); ic.finishComposingText()
-            composed(); comp.reset(); en.reset(); render(); return
+        if (shown.isNotEmpty()) {   // 打っている途中の字も本文として扱ってから、1つ前に戻す
+            ic.finishComposingText(); composed(); comp.reset(); en.reset()
         }
         val cur = doc() ?: run { undoLast(); return }
         val to = history.back(cur) ?: return
