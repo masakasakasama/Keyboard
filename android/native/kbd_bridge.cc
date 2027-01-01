@@ -11,11 +11,14 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
 #include "base/system_util.h"
 #include "base/util.h"
+#include "converter/converter_interface.h"
 #include "converter/word_lm.h"
 #include "data_manager/data_manager.h"
 #include "dictionary/user_dictionary_util.h"
@@ -107,6 +110,7 @@ std::vector<std::string> Chars(const std::string& s) {
 
 struct Bridge::Impl {
   std::unique_ptr<mozc::SessionHandler> handler;
+  std::shared_ptr<const mozc::ConverterInterface> converter;
   KanaFix* fix = nullptr;  // 持ち主は handler の中の Modules
   const mozc::ZeroQueryDict* next = nullptr;  // 確定後の「次の語」の表。持ち主は同じ
   uint64_t id = 0;
@@ -401,6 +405,7 @@ Bridge::Bridge(const std::string& data_file, const std::string& profile_dir)
   impl_->next = &(*modules)->GetZeroQueryDict();
   auto engine = mozc::Engine::CreateEngine(*std::move(modules));
   if (!engine.ok()) abort();
+  impl_->converter = (*engine)->GetConverter();
   impl_->handler =
       std::make_unique<mozc::SessionHandler>(*std::move(engine));
   impl_->SetConfig();
@@ -539,6 +544,8 @@ std::string Bridge::Eval(const std::string& line) {
       hit = m.Cmd(SessionCommand::DELETE_CANDIDATE_FROM_HISTORY, c.id()).consumed();   // 消すものが無ければ false（mozc.patch）
       break;
     }
+    // ほかの読み・ほかの文脈で覚えた分も、その言葉を含む文のつながりごと消す
+    for (const std::string& w : std::set<std::string>{arg, Wide(arg)}) hit |= m.converter->ForgetWord(w);
     return hit ? "{}" : "{\"error\":\"notfound\"}";
   }
   if (f[0] == "submit") {

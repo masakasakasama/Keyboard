@@ -207,6 +207,24 @@ fun main(a: Array<String>) {
     Mozc.eval("clear"); repeat(2) { clear(); type("ぐるぐるめがね"); c.submit() }; clear(); type("ぐるぐるめ"); val g = c.cands.firstOrNull { it == "ぐるぐるめがね" }
     if (g != null) { check("途中から出る言葉も消す", c.cands.take(5), c.forget(g) && g !in c.cands) }
     Mozc.eval("clear"); clear(); e.text.append("今日は"); c.peek(); check("次の語の長押し", c.cands.take(3), c.cands.isNotEmpty() && c.cands[0].let { w -> c.forget(w); w !in c.cands && !c.active && e.text.toString() == "今日は" })
+    // どの文脈で覚えたものも消す。消した後は、また覚える
+    fun sen(before: String, yomi: String) { clear(); e.text.append(before); type(yomi) }
+    val ctx = listOf("古い" to "きかい", "良い" to "きかいを", "" to "きかいがあれば", "次の" to "きかいに")
+    fun tops() = ctx.map { (b, y) -> sen(b, y); c.cands.take(4) }
+    Mozc.eval("clear"); val fresh = tops()
+    repeat(2) { for ((b, y) in ctx) { sen(b, y); val i = c.cands.indexOfFirst { it.startsWith("奇怪") }; if (i >= 0) c.pick(i) else { while (!e.comp.startsWith("奇怪")) { if (!c.convert()) break; if (e.comp.startsWith("きかい")) break }; c.submit() } } }
+    repeat(3) { clear(); type("きかいなじけん"); c.cands.indexOfFirst { it == "奇怪な事件" }.let { if (it >= 0) c.pick(it) else c.submit() } }
+    val learned = tops(); check("文脈ごとに覚えた", learned.map { it[0] }, learned.count { it[0].startsWith("奇怪") } >= 2)
+    clear(); type("きかい"); c.forget("奇怪"); val after = tops(); check("どの文脈でも消える", after.map { it[0] }, after.map { it[0] } == fresh.map { it[0] })
+    check("もう消すものがない", "", !c.forget("奇怪"))
+    val fg = prof.walkTopDown().first { it.name == "forgotten.txt" }.readText(); check("消した言葉そのものは残さない", fg.trim(), fg.isNotBlank() && "奇怪" !in fg)
+    Mozc.eval("sync"); check("記憶のファイルにも残らない", "", prof.walkTopDown().filter { it.isFile }.none { "奇怪" in it.readText() })
+    Thread.sleep(1100); repeat(3) { clear(); type("きかい"); c.pick(c.cands.indexOf("奇怪")) }; clear(); type("きかい"); check("消した後に、また覚える", c.cands.take(3), c.cands[0] == "奇怪")
+    var gone = ""; c.forgetReading = { gone = it }; c.forget("奇怪"); check("直し案を断った記憶も消す", gone, gone == "きかい"); Mozc.eval("clear")
+    h = Habits(hf); repeat(2) { say("I use ", "Notion ", "today", "."); say("the ", "notions ", "of ", "."); say("生", "ビール", "。"); say("先生", "に聞く", "。"); say("明日", "会議", "がある", "。"); say("次の", "会議室", "。") }
+    h.remove("notion"); check("英単語は切れ目で、大文字小文字は同じ", h.next("I use ") + h.next("the "), h.next("I use ").isEmpty() && h.next("Notion ").isEmpty() && h.next("the ").isNotEmpty())
+    h.remove("生"); check("1字の言葉", h.next("生") + h.next("先生"), h.next("生").isEmpty() && h.next("先生").isNotEmpty())
+    h.remove("会議"); h.save(); check("前でも後でも消す", hf.readText().lines().filter { "会議" in it }, "会議" !in hf.readText() && h.next("明日会議").isEmpty()); h.clear()
     h = Habits(hf); repeat(2) { say("お世話に", "なっております", "。"); say("今から", "行くね", "。") }; check("言い回しも消す", h.next("今から"), h.remove("行くね") && h.next("今から").isEmpty() && h.next("お世話に").isNotEmpty() && !h.remove("行くね")); h.save(); check("保存しても消えたまま", "", Habits(hf).next("今から").isEmpty()); h.clear()
     check("コピーした言葉も消す", "", cw.remove("叙々苑") && cw.match("じょじょ").isEmpty())
     println(if (bad == 0) "全部OK" else "NG $bad 件"); prof.deleteRecursively(); System.exit(if (bad == 0) 0 else 1)

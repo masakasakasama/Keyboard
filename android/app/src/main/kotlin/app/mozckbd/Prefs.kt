@@ -99,6 +99,11 @@ class Prefs(c: Context) : EnglishComposer.Store {
     var noFixJa: Set<String> get() = sp.getString("noFixJa", "")!!.split('\n').filter { it.isNotEmpty() }.toCollection(LinkedHashSet()); set(v) = sp.edit().putString("noFixJa", v.toList().takeLast(1000).joinToString("\n")).apply()
     /** 覚えた語。ドイツ語は別にしまう */
     override var enWords: String get() = sp.getString(if (English.german) "deWords" else "enWords", "")!!; set(v) = sp.edit().putString(if (English.german) "deWords" else "enWords", v).apply()
+    /** 英語・ドイツ語で覚えた語から消す。消したら true */
+    fun forgetLatin(w: String): Boolean = listOf("enWords", "deWords").count { k ->
+        val a = sp.getString(k, "")!!.split('\n'); val b = a.filter { !it.substringBefore('\t').equals(w, true) }
+        (a.size != b.size).also { if (it) sp.edit().putString(k, b.joinToString("\n")).apply() }
+    } > 0
     fun forgetWords() = sp.edit().remove("enWords").remove("deWords").apply()
     /** 英字のキーボードがドイツ語か（最後に選んだほう） */
     var german: Boolean get() = sp.getBoolean("german", false); set(v) = sp.edit().putBoolean("german", v).apply()

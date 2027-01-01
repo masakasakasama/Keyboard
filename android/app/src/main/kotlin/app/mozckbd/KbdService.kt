@@ -73,7 +73,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         habits = Habits(File(filesDir, "habits.tsv")); noFix = prefs.noFixJa
         clips.typingElsewhere = { isInputViewShown && currentInputBinding?.let { MainSide.user(it.uid) != MainSide.user(android.os.Process.myUid()) } == true }
         clips.onChange = { panel?.fill(); render() }
-        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.rejected = { it in noFix }; comp.reject = { y, on -> if (!noLearn && !secret && (y in noFix) != on) { noFix = if (on) noFix + y else noFix - y; prefs.noFixJa = noFix } }; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
+        comp = Composer(this, ::render) { kb?.confirmTouches() }; comp.rejected = { it in noFix }; comp.forgetReading = { y -> val n = noFix.filterTo(LinkedHashSet()) { it.substringBefore('\t') != y }; if (n.size != noFix.size) { noFix = n; prefs.noFixJa = n } }; comp.reject = { y, on -> if (!noLearn && !secret && (y in noFix) != on) { noFix = if (on) noFix + y else noFix - y; prefs.noFixJa = noFix } }; comp.own = ::mine; comp.usual = ::usual; comp.copied = ::copied; comp.emoji = ::jaEmoji
         comp.postNext = { f -> later.post { f() } }
         comp.suggestionScope = { candidateEpoch.takeIf { !secret && !plainKeys && !searchingEmoji && !looking && (kb?.layout == Layout.KANA || kb?.layout == Layout.ROMAJI) } }
         English.german = prefs.german
@@ -101,9 +101,11 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         var hit = habits.remove(w); hit = copy.remove(w) || hit
         if (w in prefs.emojiRecent) { prefs.emojiRecent = prefs.emojiRecent - w; hit = true }
         val mine = prefs.words.filter { it.second != w }; if (mine.size != prefs.words.size) { prefs.words = mine; hit = true }
+        hit = prefs.forgetLatin(w) || hit
+        if (eng) { hit = Mozc.eval("forget", w) != null || hit; Mozc.eval("cancel") }   // 日本語の変換で使った英単語
         hit = (if (eng) en.forget(w) else comp.forget(w) { giveWords(true) }) || hit
         habits.save(); Mozc.eval("sync")
-        Toast.makeText(this, if (hit) "「$w」の記憶を消しました" else "「$w」は覚えていません（もとの辞書の言葉です）", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (hit) "「$w」の記憶を、使った文脈ごと全部消しました" else "「$w」の記憶は残っていません（もとの辞書の言葉です）", Toast.LENGTH_SHORT).show()
     }
     private fun giveWords(now: Boolean = false) {
         if (!Mozc.ready || wordsGen == prefs.wordsGen || comp.active && !now) return

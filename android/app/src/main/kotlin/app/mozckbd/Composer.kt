@@ -101,6 +101,8 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
     }
     /** 打ち間違いの直しを断った読み。同じ読みには、もう直し案を出さない */
     var rejected: (String) -> Boolean = { false }
+    /** この読みで、打ち間違いの直し案を断った記憶を、文脈ごとの分も全部消す */
+    var forgetReading: (String) -> Unit = {}
     var reject: (String, Boolean) -> Unit = { _, _ -> }
     private var plain: List<String> = emptyList()        // 打った分だけを変換した候補
     private var fixes: Pair<String, List<String>>? = null  // 出した直し案と、そのときの読み
@@ -323,9 +325,10 @@ class Composer(private val ed: Editor, private val onChange: () -> Unit, private
         cancelSuggestions()
         val typing = active; val list = cands
         var hit = Mozc.eval("forget", w) != null
-        if (!hit) {   // 次の語の候補など、読みを打っていないもの
+        refused = null; lastRefusalKey = null; hiddenFix = null
+        run {   // 次の語の候補など、読みを打っていないもの
             Mozc.eval("cancel"); val y = Mozc.eval("reverse", w)?.preedit?.joinToString("") { it.key }; Mozc.eval("cancel")
-            if (!y.isNullOrEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", if (typing) context else ""); if (Mozc.eval("type", y) != null) hit = Mozc.eval("forget", w) != null }
+            if (!y.isNullOrEmpty()) { Mozc.eval("fix", "0"); Mozc.eval("context", if (typing) context else ""); if (Mozc.eval("type", y) != null) hit = Mozc.eval("forget", w) != null || hit; forgetReading(y) }
         }
         Mozc.eval("cancel"); then()
         if (typing) { typed?.let { comp = it }; refresh() }

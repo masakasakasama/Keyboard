@@ -1,5 +1,5 @@
 diff --git a/src/converter/BUILD.bazel b/src/converter/BUILD.bazel
-index c81aacc..258232f 100644
+index c81aacc..f6a7d4b 100644
 --- a/src/converter/BUILD.bazel
 +++ b/src/converter/BUILD.bazel
 @@ -215,11 +215,18 @@ mozc_cc_test(
@@ -8,7 +8,7 @@ index c81aacc..258232f 100644
  
 +mozc_cc_library(
 +    name = "word_lm",
-+    hdrs = ["word_lm.h"],
++    hdrs = ["forget_word.h", "word_lm.h"],
 +    visibility = ["//visibility:public"],
 +)
 +
@@ -21,6 +21,49 @@ index c81aacc..258232f 100644
          "//dictionary:dictionary_token",
      ],
  )
+diff --git a/src/converter/converter.cc b/src/converter/converter.cc
+index 751024a..3a31cd9 100644
+--- a/src/converter/converter.cc
++++ b/src/converter/converter.cc
+@@ -407,6 +407,11 @@ bool Converter::DeleteCandidateFromHistory(const Segments& segments,
+   return result;
+ }
+ 
++bool Converter::ForgetWord(absl::string_view word) const {
++  rewriter_->ForgetWord(word);
++  return predictor_->ClearHistoryEntry("", word);
++}
++
+ bool Converter::ReconstructHistory(
+     Segments* segments, const absl::string_view preceding_text) const {
+   segments->Clear();
+diff --git a/src/converter/converter.h b/src/converter/converter.h
+index 5732ed8..d716163 100644
+--- a/src/converter/converter.h
++++ b/src/converter/converter.h
+@@ -113,6 +113,8 @@ class Converter final : public ConverterInterface {
+                                   size_t segment_index,
+                                   int candidate_index) const override;
+ 
++  bool ForgetWord(absl::string_view word) const override;
++
+   [[nodiscard]]
+   bool ReconstructHistory(Segments* segments,
+                           absl::string_view preceding_text) const override;
+diff --git a/src/converter/converter_interface.h b/src/converter/converter_interface.h
+index e89d427..6a68d1a 100644
+--- a/src/converter/converter_interface.h
++++ b/src/converter/converter_interface.h
+@@ -100,6 +100,9 @@ class ConverterInterface {
+                                           size_t segment_index,
+                                           int candidate_index) const = 0;
+ 
++  // その言葉を使った学習を、読みや文脈によらず全部消す。消した記憶があれば true
++  virtual bool ForgetWord(absl::string_view word) const { return false; }
++
+   // Reconstruct history segments from given preceding text.
+   [[nodiscard]]
+   virtual bool ReconstructHistory(Segments* segments,
 diff --git a/src/converter/immutable_converter.cc b/src/converter/immutable_converter.cc
 index a195b04..9a5580a 100644
 --- a/src/converter/immutable_converter.cc
@@ -362,10 +405,18 @@ index c6f3b34..6d1693a 100644
    candidate_word_proto->set_value(segment_candidate.value);
  
 diff --git a/src/prediction/BUILD.bazel b/src/prediction/BUILD.bazel
-index 9d1991e..d0281ef 100644
+index 9d1991e..72dfc32 100644
 --- a/src/prediction/BUILD.bazel
 +++ b/src/prediction/BUILD.bazel
-@@ -607,6 +607,7 @@ mozc_cc_library(
+@@ -148,6 +148,7 @@ mozc_cc_library(
+         "//config:character_form_manager",
+         "//converter:attribute",
+         "//converter:inner_segment",
++        "//converter:word_lm",
+         "//dictionary:dictionary_interface",
+         "//engine:modules",
+         "//protocol:commands_cc_proto",
+@@ -607,6 +608,7 @@ mozc_cc_library(
          "//base:japanese_util",
          "//base:number_util",
          "//base:util",
@@ -459,6 +510,60 @@ index 10117ad..5752754 100644
  class ResultFilter {
   public:
    ResultFilter(const ConversionRequest& request,
+diff --git a/src/prediction/user_history_predictor.cc b/src/prediction/user_history_predictor.cc
+index a0c8356..c1a8dd0 100644
+--- a/src/prediction/user_history_predictor.cc
++++ b/src/prediction/user_history_predictor.cc
+@@ -68,6 +68,7 @@
+ #include "composer/query.h"
+ #include "config/character_form_manager.h"
+ #include "converter/attribute.h"
++#include "converter/forget_word.h"
+ #include "converter/inner_segment.h"
+ #include "dictionary/dictionary_interface.h"
+ #include "engine/modules.h"
+@@ -533,6 +534,41 @@ bool UserHistoryPredictor::ClearHistoryEntry(absl::string_view key,
+ 
+   bool deleted = false;
+ 
++  // 読みが空なら、その言葉を使った記憶を、読みや文脈によらず全部、つながりごと消す
++  if (key.empty()) {
++    const std::string word = absl::AsciiStrToLower(value);
++    if (word.empty()) return false;
++    absl::flat_hash_set<uint64_t> gone;
++    storage_.ForEach([&](uint64_t fp, Entry& entry) {
++      const std::string text = absl::AsciiStrToLower(absl::StripPrefix(entry.value(), kPrefixZeroSpace));
++      if (!absl::StrContains(text, word)) return true;
++      bool used = AnyWord(text, [&](absl::string_view s) { return s == word; });
++      // 文節の区切りを覚えていれば、それにも合わせて探す
++      if (!used && entry.inner_segment_boundary_size() > 0) {
++        const converter::InnerSegments segments(entry.key(), entry.value(), entry.inner_segment_boundary());
++        std::vector<std::string> open;  // それぞれの文節から始めて、つないだもの
++        for (const auto& it : segments) {
++          open.emplace_back();
++          for (std::string& s : open) {
++            if (absl::AsciiStrToLower(absl::StrCat(s, it.GetContentValue())) == word) used = true;
++            absl::StrAppend(&s, it.GetValue());
++            if (absl::AsciiStrToLower(s) == word) used = true;
++          }
++        }
++      }
++      if (used) gone.insert(fp);
++      return true;
++    });
++    if (gone.empty()) return false;
++    storage_.ForEach([&](uint64_t fp, Entry& entry) {
++      auto* next = entry.mutable_next_entry_fps();
++      next->erase(std::remove_if(next->begin(), next->end(), [&](uint64_t f) { return gone.contains(f); }), next->end());
++      return true;
++    });
++    storage_.Erase(std::vector<uint64_t>(gone.begin(), gone.end()));
++    return true;
++  }
++
+   // The stored data uses the kPrefixZeroSpace for the prefix space, so
+   // we replace the prefix space with kPrefixZeroSpace.
+   std::string normalized_key, normalized_value;
 diff --git a/src/prediction/zero_query_decoder.cc b/src/prediction/zero_query_decoder.cc
 index 7599714..d5dd490 100644
 --- a/src/prediction/zero_query_decoder.cc
@@ -594,7 +699,7 @@ index 2a438e2..15ee767 100644
    bool AggregateWeekdayZeroQuery(const ConversionRequest& request,
                                   std::vector<Result>* results) const;
 diff --git a/src/rewriter/BUILD.bazel b/src/rewriter/BUILD.bazel
-index 13a2ed7..0fb3550 100644
+index 13a2ed7..cc1c668 100644
 --- a/src/rewriter/BUILD.bazel
 +++ b/src/rewriter/BUILD.bazel
 @@ -87,6 +87,7 @@ mozc_cc_library(
@@ -605,6 +710,18 @@ index 13a2ed7..0fb3550 100644
          "//dictionary:pos_matcher",
          "//request:conversion_request",
          "//storage:existence_filter",
+@@ -131,6 +132,11 @@ mozc_cc_library(
+         "//converter:attribute",
+         "//converter:inner_segment",
+         "//converter:segments",
++        "//converter:word_lm",
++        "//base:clock",
++        "//base:hash",
++        "@com_google_absl//absl/container:flat_hash_map",
++        "@com_google_absl//absl/time",
+         "//dictionary:pos_group",
+         "//dictionary:pos_matcher",
+         "//protocol:config_cc_proto",
 diff --git a/src/rewriter/collocation_rewriter.cc b/src/rewriter/collocation_rewriter.cc
 index 0f7c283..ff85826 100644
 --- a/src/rewriter/collocation_rewriter.cc
@@ -845,6 +962,176 @@ index 88f4488..3b4509d 100644
    bool RewriteCollocation(Segments* segments) const;
  
    const dictionary::PosMatcher pos_matcher_;
+diff --git a/src/rewriter/merger_rewriter.h b/src/rewriter/merger_rewriter.h
+index 7741307..37b2f2c 100644
+--- a/src/rewriter/merger_rewriter.h
++++ b/src/rewriter/merger_rewriter.h
+@@ -156,6 +156,12 @@ class MergerRewriter : public RewriterInterface {
+     return result;
+   }
+ 
++  void ForgetWord(absl::string_view word) override {
++    for (const std::unique_ptr<RewriterInterface>& rewriter : rewriters_) {
++      rewriter->ForgetWord(word);
++    }
++  }
++
+   // Syncs internal data to local file system.
+   bool Sync() override {
+     bool result = false;
+diff --git a/src/rewriter/rewriter_interface.h b/src/rewriter/rewriter_interface.h
+index b562c77..150c0c8 100644
+--- a/src/rewriter/rewriter_interface.h
++++ b/src/rewriter/rewriter_interface.h
+@@ -106,6 +106,9 @@ class RewriterInterface {
+     return false;
+   }
+ 
++  // その言葉を使った学習を、前後の言葉によらず全部消す
++  virtual void ForgetWord(absl::string_view word) {}
++
+   // Synchronizes internal data to local file system.  This method is called
+   // when the server received SYNC_DATA command from the client.  Currently,
+   // this event happens, e.g., when user moves to another text area.
+diff --git a/src/rewriter/user_segment_history_rewriter.cc b/src/rewriter/user_segment_history_rewriter.cc
+index 1b27715..c20edca 100644
+--- a/src/rewriter/user_segment_history_rewriter.cc
++++ b/src/rewriter/user_segment_history_rewriter.cc
+@@ -33,6 +33,7 @@
+ #include <cctype>
+ #include <cstddef>
+ #include <cstdint>
++#include <fstream>
+ #include <functional>
+ #include <memory>
+ #include <new>
+@@ -45,16 +46,21 @@
+ #include "absl/log/check.h"
+ #include "absl/log/log.h"
+ #include "absl/status/status.h"
++#include "absl/strings/ascii.h"
+ #include "absl/strings/str_join.h"
++#include "absl/time/time.h"
+ #include "absl/strings/string_view.h"
+ #include "absl/types/span.h"
+ #include "base/config_file_stream.h"
++#include "base/clock.h"
+ #include "base/file_util.h"
++#include "base/hash.h"
+ #include "base/strings/japanese.h"
+ #include "base/util.h"
+ #include "base/vlog.h"
+ #include "converter/attribute.h"
+ #include "converter/candidate.h"
++#include "converter/forget_word.h"
+ #include "converter/inner_segment.h"
+ #include "converter/segments.h"
+ #include "dictionary/pos_group.h"
+@@ -82,6 +88,7 @@ constexpr uint32_t kMaxCandidatesSize = 255;
+ constexpr size_t kMaxRerankSize = 5;
+ 
+ constexpr char kFileName[] = "user://segment.db";
++constexpr char kForgottenFileName[] = "user://forgotten.txt";
+ 
+ constexpr size_t kRevertCacheSize = 16;
+ 
+@@ -757,6 +764,12 @@ bool UserSegmentHistoryRewriter::Reload() {
+   if (storage_ == nullptr) {
+     storage_ = std::make_unique<LruStorage>();
+   }
++  forgotten_.clear();
++  {
++    std::ifstream in(ConfigFileStream::GetFileName(kForgottenFileName));
++    uint64_t fp; uint32_t time;
++    while (in >> fp >> time) forgotten_[fp] = time;
++  }
+   const std::string filename = ConfigFileStream::GetFileName(kFileName);
+   if (!storage_->OpenOrCreate(filename.c_str(), kValueSize, kLruSize,
+                               kSeedValue)) {
+@@ -933,6 +946,33 @@ void UserSegmentHistoryRewriter::Clear() {
+     MOZC_VLOG(1) << "Clearing user segment data";
+     storage_->Clear();
+   }
++  forgotten_.clear();
++  (void)FileUtil::UnlinkIfExists(ConfigFileStream::GetFileName(kForgottenFileName));
++}
++
++bool UserSegmentHistoryRewriter::IsForgotten(absl::string_view feature, uint32_t atime) const {
++  if (forgotten_.empty()) return false;
++  // 種類, 読み, 言葉（前後の言葉も）…
++  size_t at = feature.find('\t');
++  if (at != absl::string_view::npos) at = feature.find('\t', at + 1);
++  while (at != absl::string_view::npos) {
++    const size_t end = feature.find('\t', at + 1);
++    const absl::string_view value = feature.substr(at + 1, end == absl::string_view::npos ? end : end - at - 1);
++    if (AnyWord(value, [&](absl::string_view s) {
++          const auto it = forgotten_.find(CityFingerprint(s));
++          return it != forgotten_.end() && atime <= it->second;
++        })) return true;
++    at = end;
++  }
++  return false;
++}
++
++void UserSegmentHistoryRewriter::ForgetWord(absl::string_view word) {
++  if (word.empty()) return;
++  forgotten_[CityFingerprint(absl::AsciiStrToLower(NormalizeValue(word)))] =
++      static_cast<uint32_t>(absl::ToUnixSeconds(Clock::GetAbslTime()));
++  std::ofstream out(ConfigFileStream::GetFileName(kForgottenFileName), std::ios::trunc);
++  for (const auto& [fp, time] : forgotten_) out << fp << ' ' << time << '\n';
+ }
+ 
+ void UserSegmentHistoryRewriter::Revert(const Segments& segments) {
+@@ -1004,7 +1044,7 @@ UserSegmentHistoryRewriter::Score UserSegmentHistoryRewriter::Fetch(
+     uint32_t atime;
+     const FeatureValue* v = std::launder(
+         reinterpret_cast<const FeatureValue*>(storage_->Lookup(key, &atime)));
+-    if (v && v->IsValid()) {
++    if (v && v->IsValid() && !IsForgotten(key, atime)) {
+       return {weight, atime};
+     }
+   }
+@@ -1018,6 +1058,11 @@ void UserSegmentHistoryRewriter::Insert(
+     return;
+   }
+ 
++  // 消した言葉の古い記憶を、時刻だけ新しくして生き返らせない
++  if (uint32_t atime; !forgotten_.empty() && storage_->Lookup(key, &atime) != nullptr && IsForgotten(key, atime)) {
++    storage_->Delete(key);
++  }
++
+   MaybeInsertRevertEntry(key, revert_entries);
+ 
+   FeatureValue v;
+diff --git a/src/rewriter/user_segment_history_rewriter.h b/src/rewriter/user_segment_history_rewriter.h
+index 5731412..c4311c2 100644
+--- a/src/rewriter/user_segment_history_rewriter.h
++++ b/src/rewriter/user_segment_history_rewriter.h
+@@ -37,6 +37,7 @@
+ #include <string>
+ #include <vector>
+ 
++#include "absl/container/flat_hash_map.h"
+ #include "absl/strings/string_view.h"
+ #include "absl/types/span.h"
+ #include "converter/candidate.h"
+@@ -106,10 +107,16 @@ class UserSegmentHistoryRewriter : public RewriterInterface {
+   void Revert(const Segments& segments) override;
+   bool ClearHistoryEntry(const Segments& segments, size_t segment_index,
+                          int candidate_index) override;
++  void ForgetWord(absl::string_view word) override;
+ 
+  private:
+   friend class UserSegmentHistoryRewriterTestPeer;
+ 
++  // この記憶は元の言葉に戻せない番号で、前後の言葉ごとに別々にしまわれ、どれがその言葉のものか探せない。
++  // そこで「消した言葉」の番号と時刻を持ち、それより前に覚えた分は、引いたときに無いものとして扱う。
++  bool IsForgotten(absl::string_view feature, uint32_t atime) const;
++  absl::flat_hash_map<uint64_t, uint32_t> forgotten_;
++
+   struct Score {
+     constexpr void Update(const Score other) {
+       score = std::max(score, other.score);
 diff --git a/src/session/session.cc b/src/session/session.cc
 index 3951e22..92f22a1 100644
 --- a/src/session/session.cc

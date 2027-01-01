@@ -63,9 +63,22 @@ class Habits(private val file: File, private val now: () -> Long = System::curre
         return out.take(max)
     }
 
-    /** その言葉を含むものを全部消す。1字の言葉は、ちょうど同じものだけ */
+    /** その言葉を使ったものを、前の言葉・続きのどちらにあっても全部消す。英字は大文字小文字を区別せず、単語の切れ目で探す */
     fun remove(w: String): Boolean {
-        fun hit(s: String) = if (w.length > 1) w in s else s.trim() == w
+        val latin = w.isNotEmpty() && w.all { it.code < 0x250 }
+        // 1字の言葉は「生」で「先生」を消さないように、確定した区切りとして使ったものだけ
+        val parts = if (w.length == 1) (map.keys + map.values.flatMap { it.keys }).mapTo(HashSet()) { it.trim() } else emptySet()
+        fun hit(s: String): Boolean {
+            if (s.trim().equals(w, true)) return true
+            var i = s.indexOf(w, 0, true)
+            while (i >= 0) {
+                val a = s.substring(0, i); val b = s.substring(i + w.length)
+                if (if (latin) !(a.lastOrNull()?.isLetterOrDigit() == true && a.last().code < 0x250 && w[0].isLetterOrDigit()) && !(b.firstOrNull()?.isLetterOrDigit() == true && b[0].code < 0x250 && w.last().isLetterOrDigit())
+                    else w.length > 1 || (a.isBlank() || a.trim() in parts) && (b.isBlank() || b.trim() in parts)) return true
+                i = s.indexOf(w, i + 1, true)
+            }
+            return false
+        }
         val n = buf.size + map.values.sumOf { it.size }
         buf.removeAll(::hit); map.keys.removeAll(::hit)
         map.values.forEach { m -> m.keys.removeAll(::hit) }; map.values.removeAll { it.isEmpty() }
@@ -109,7 +122,7 @@ class CopyWords {
         }
         words = out.map { W(it.key, it.value) }
     }
-    fun remove(w: String): Boolean { val n = words.size; words = words.filter { it.text != w }; return n != words.size }
+    fun remove(w: String): Boolean { val n = words.size; words = words.filter { !it.text.contains(w, true) }; return n != words.size }
     /** 打ったかな・英字で始まるもの */
     fun match(typed: String, max: Int = 2): List<String> { val t = typed.lowercase(); return if (t.length < 2) emptyList() else words.filter { it.yomi.startsWith(t) }.map { it.text }.take(max) }
     companion object { private val TERM = Regex("[A-Za-z][A-Za-z0-9'&.-]*[A-Za-z0-9]|[0-9]{1,2}[:：][0-9]{2}|[0-9]{0,4}[一-鿿々ァ-ヺー・]+") }
