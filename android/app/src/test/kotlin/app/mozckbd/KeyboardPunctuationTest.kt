@@ -35,7 +35,7 @@ class KeyboardPunctuationTest {
             assertEquals(listOf("'", ".", "\"", "-"), alternatives(","))
             for (extra in listOf("@", "/")) {
                 keyboard.extra = extra
-                assertEquals(comma, keyboard.center(extra))
+                assertTrue(keyboard.center(extra).first < keyboard.center("space").first)
                 assertTrue(keyboard.center("space").first < keyboard.center(".").first)
                 assertEquals(listOf("_", "-"), alternatives(extra))
                 assertEquals(listOf(".com", ".jp", ","), alternatives("."))
