@@ -70,9 +70,6 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
     var canTranslate = false
     var stepBack: () -> Unit = {}
     private val backBtn = icon(R.drawable.ic_undo, "戻す", "stepBack") { stepBack() }
-    var showBack = false
-    /** 英語の配列には絵文字のキーが無いので、ここに出す */
-    var showEmoji = false
     /** 辞書か翻訳を開いている */
     var lookOn = false; set(v) { field = v; paint(); chipsShown() }
     private val icons = listOf(backBtn, clipBtn, quietBtn, handBtn, calcBtn, lookBtn, emojiBtn, trBtn)
@@ -149,7 +146,7 @@ class CandidateBar(c: Context, private val pick: (Int) -> Unit, private val hand
         val typing = now == "-"; if (!typing) side = now
         if (typing || secret) toolsOpen = false
         last = { show(list, now, secret, strong, corrected, candidateContext) }
-        for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else if (v === trBtn && !canTranslate || v === emojiBtn && !showEmoji || v === backBtn && !showBack) View.GONE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）
+        for (v in icons + gear) v.visibility = if (secret) View.INVISIBLE else if (v === trBtn && !canTranslate) View.GONE else View.VISIBLE  // パスワード欄では出さない（高さは変えない）。数と位置は、どの配列でも同じ
         handBtn.setImageResource(when (side) { "left" -> R.drawable.ic_left; "right" -> R.drawable.ic_right; else -> R.drawable.ic_both }); paint()
         extra.removeAllViews()
         fun put(t: String, c: Int, f: () -> Unit) = cell(t, 13f, f).apply { setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0); setTextColor(c) }.also { extra.addView(it, LayoutParams(-2, -1)) }

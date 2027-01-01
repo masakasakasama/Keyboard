@@ -384,8 +384,6 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emojiLevel = prefs.emojiLevel; en.emojiLevel = prefs.emojiLevel; comp.emoji = if (prefs.emojiLevel > 0 && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys && !searchingEmoji
-        bar?.showEmoji = k.layout == Layout.ENGLISH || k.layout == Layout.KANA
-        bar?.showBack = k.layout != Layout.KANA   // かな配列には「戻す」のキーがある
         bar?.correctionNotice = if (textUndo == null && !secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.editUndo = textUndo != null
         bar?.undoable = if (secret) null else textUndo?.label ?: (if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable)

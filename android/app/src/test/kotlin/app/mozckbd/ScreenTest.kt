@@ -427,6 +427,11 @@ class ScreenTest {
             s.onUpdateSelection(1, 1, 3, 3, 0, 3)
             tap("た"); assertEquals("あたかさ", text); assertEquals(2, s.field.selectionEnd)
         }
+        part("上のアイコンは、どの配列でも同じ") {
+            fun icons(): String { idle(); lay(); return all(root).filter { it is android.widget.ImageView && it.tag in setOf("stepBack", "clip", "quiet", "tools", "calc", "look", "emojiTop", "translate") && it.isShown0() }.joinToString { v -> val p = IntArray(2); v.getLocationInWindow(p); "${v.tag}@${p[0]}" } }
+            open(plain); if (kb.layout == Layout.ENGLISH) tap("abc"); val ja = icons(); println("アイコン: $ja"); shot("48_icons_ja"); assertTrue(ja, "stepBack" in ja && "emojiTop" in ja)
+            tap("abc"); assertEquals(Layout.ENGLISH, kb.layout); assertEquals("英語", ja, icons()); shot("48_icons_en"); tap("sym"); assertEquals("記号", ja, icons()); tap("abc"); if (kb.layout == Layout.ENGLISH) tap("abc"); assertEquals(Layout.KANA, kb.layout)
+        }
         part("かっこの間にカーソル") {
             fun pick(w: String) { idle(); all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().first { it.isShown0() && it.text.toString() == w && it.parent.javaClass.name.endsWith("Rows") }.performClick(); idle() }
             for (old in listOf(false, true)) { s.oldAnswers = old; open(plain); s.field.setText("これです"); s.field.setSelection(2); kana("かつ"); tap("゛"); kana("こ"); println("かっこ: $text"); if (!old) shot("47_pair"); pick("（）"); assertEquals("これ（）です", text); assertEquals(3, s.field.selectionEnd)
