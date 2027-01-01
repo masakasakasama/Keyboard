@@ -161,13 +161,13 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
         // ふつうの欄は , と ? を空白の左に並べる。URL・メールの欄は空白の両側
         val plain = extra.isEmpty()
         val punctuation = if (plain) {
-            side(",", listOf("'", ".", "\"", "-"), 2.5f, .8f) + side("?", listOf("!", ".", ":"), 3.3f, .8f)
+            side(",", listOf("'", ".", "\"", "-"), 2.5f, .75f) + side("?", listOf("!", ".", ":"), 3.25f, .75f)
         } else {
             side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ","), 6.65f)
         }
         return listOf(lang("あいう"), f("sym", "123", 1.25f, 3, 1.25f)) + punctuation +
             // ふつうの欄は , と ? を細くして、空白を広くする
-            if (plain) listOf(f("space", "space", 4.1f, 3, 3.9f), f("enter", "↵", 8f, 3, 2f))
+            if (plain) listOf(f("space", "space", 4f, 3, 3.75f), f("enter", "↵", 7.75f, 3, 2.25f))
             else listOf(f("space", "space", 3.6f, 3, 3.05f), f("enter", "↵", 7.75f, 3, 2.25f))
     }
     /** 空白の横の記号。長押しでほかの記号 */
