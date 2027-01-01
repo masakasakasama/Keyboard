@@ -106,5 +106,15 @@ jobs:
           echo "$V $(sha256sum pub/yubi-keyboard.apk | cut -d' ' -f1)" > pub/version.txt; cat pub/version.txt
           echo "$(grep -oP "versionCode = \K\d+" updater/build.gradle.kts) $(sha256sum pub/yubi-updater.apk | cut -d' ' -f1)" > pub/updater.txt; cat pub/updater.txt
           gh release view yubi >/dev/null 2>&1 || gh release create yubi --prerelease --latest=false --target "$GITHUB_SHA" --title "Fude" --notes "Fudeの配布欄。更新アプリがここを見ます。"
-          gh release upload yubi pub/yubi-updater.apk pub/yubi-keyboard.apk pub/changes.txt --clobber
-          gh release upload yubi pub/version.txt pub/updater.txt --clobber
+          # 上書き（--clobber）は先に消すので、送り終わるまで 404 になる。別の名前で送り終えてから、名前だけを差し替える
+          FILES="yubi-keyboard.apk version.txt yubi-updater.apk updater.txt changes.txt"
+          rm -rf next; mkdir next; for f in $FILES; do cp "pub/$f" "next/next-$f"; done
+          gh release upload yubi next/* --clobber
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/yubi" --jq '.assets[]|"\(.name) \(.id)"' > ids.txt
+          id() { awk -v n="$1" '$1==n{print $2}' ids.txt; }
+          for f in $FILES; do [ -n "$(id next-$f)" ] || { echo "next-$f が送れていない"; exit 1; }; done
+          for f in $FILES; do
+            old=$(id "$f"); new=$(id "next-$f"); a="repos/$GITHUB_REPOSITORY/releases/assets"
+            [ -z "$old" ] || gh api -X DELETE "$a/$old"
+            gh api -X PATCH "$a/$new" -f name="$f" >/dev/null || { sleep 2; gh api -X PATCH "$a/$new" -f name="$f" >/dev/null; }
+          done

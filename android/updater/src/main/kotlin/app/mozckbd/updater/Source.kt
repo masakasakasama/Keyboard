@@ -20,14 +20,19 @@ object Source {
     }
 
     private fun <T> open(name: String, from: Long = 0, use: (HttpURLConnection) -> T): T {
-        val c = URL(BASE + name).openConnection() as HttpURLConnection
-        c.connectTimeout = 15000; c.readTimeout = 30000; c.useCaches = false
-        if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
-        try {
-            check(c.responseCode == 200 || from > 0 && c.responseCode == 206) { "配布欄に届きません（${c.responseCode}）" }
-            check(c.url.protocol == "https") { "安全でない接続先です" }
-            return use(c)
-        } finally { c.disconnect() }
+        var missing = 0
+        while (true) {
+            val c = URL(BASE + name).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 30000; c.useCaches = false
+            if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
+            try {
+                // 新しい版への差し替えの最中は、少しの間 404 になる
+                if (c.responseCode == 404 && missing++ < 5) { Thread.sleep(3000); continue }
+                check(c.responseCode == 200 || from > 0 && c.responseCode == 206) { "配布欄に届きません（${c.responseCode}）" }
+                check(c.url.protocol == "https") { "安全でない接続先です" }
+                return use(c)
+            } finally { c.disconnect() }
+        }
     }
 
     fun latest(name: String = "version.txt") = open(name) { c -> parse(c.inputStream.bufferedReader().readText()) }
