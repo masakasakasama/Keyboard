@@ -1,6 +1,7 @@
 """予測と変換の回帰セットを実際のエンジンで測る。
 
 使い方: python3 predict_eval.py libkbdmozc.so assets [--dump]
+--dump は1件ずつの結果も書き出す。
 合格: chat/casual/work/name/mixed は1番目、prefix は上位3つ、next は上位5つ、
 context/homophone（前からある問題）は1番目。
 """
@@ -9,6 +10,9 @@ from collections import Counter
 from conversion_gate import parse_output, HERE
 
 TOP = {"prefix": 3, "next": 5}
+# 下回ったら失敗にする合格数（2027-01-01 に測った値）。良くなったら引き上げる
+MINIMUM = {"chat": 42, "casual": 47, "work": 46, "name": 31, "mixed": 30, "prefix": 44,
+           "next": 32, "casual117": 211, "context": 147, "homophone": 183}
 
 
 def load():
@@ -62,6 +66,9 @@ def main():
     for k in total:
         print(f"SCORE {k}: {passed[k]}/{total[k]}")
     print(f"SCORE all: {sum(passed.values())}/{sum(total.values())}")
+    low = [f"{k}: {passed[k]} < {n}" for k, n in MINIMUM.items() if passed[k] < n]
+    if low:
+        raise SystemExit("予測の回帰: " + ", ".join(low))
 
 
 if __name__ == "__main__":
