@@ -41,6 +41,10 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     private var secret = false
     private var lastEdit = 0L
     private var plainKeys = false        // 数字・URLなどの欄。記号は半角のまま
+    private val history = History()      // 「戻す」キー用
+    private var depth = 0
+    private var keyAt = 0L
+    private var keyDeletes = false
     private var english = false          // 記号から戻るときに使う
     private var fromEnglish = false      // 英語から日本語に切り替えたばかりで、まだ何も打っていない
     private var noLearn = false
@@ -136,12 +140,13 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         l.open(start, translate); bar?.lookOn = true; setField(lookInfo, false, kb?.layout == Layout.ENGLISH); render()
     }
     private fun lookClosed() { composed(); comp.reset(); en.reset(); bar?.lookOn = false; hostInfo()?.let { setField(it, false, kb?.layout == Layout.ENGLISH) }; render() }
-    private fun insert(s: String) { emojiSearch?.close(); look?.close(); calc?.close(); habits.learn(); pasting = true; comp.submit(); en.finish(); comp.reset(); commit(s); pasting = false; render() }
+    private fun insert(s: String) = tracked { insertNow(s) }
+    private fun insertNow(s: String) { emojiSearch?.close(); look?.close(); calc?.close(); habits.learn(); pasting = true; comp.submit(); en.finish(); comp.reset(); commit(s); pasting = false; render() }
 
     override fun onCreateInputView(): View {
         val k = KeyboardView(this, prefs, this); kb = k
         val h = resources.displayMetrics.density
-        val b = CandidateBar(this, { textUndo = null; candidateEpoch++; later.removeCallbacks(again); k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else { joinJapanese(); comp.pick(it) } }, { k.saveTouches(); k.discardFlicks(); en.discardFeedback(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
+        val b = CandidateBar(this, { tracked { textUndo = null; candidateEpoch++; later.removeCallbacks(again); k.countCandidate(); if (kb?.layout == Layout.ENGLISH) { en.pick(it); autoShift() } else { joinJapanese(); comp.pick(it) } } }, { k.saveTouches(); k.discardFlicks(); en.discardFeedback(); prefs.hand = it; k.place(); render() }, { bar?.grid?.visibility = if (it) View.VISIBLE else View.GONE },
             { panel?.let { if (it.visibility == View.VISIBLE) it.close() else { emojiSearch?.close(); emoji?.close(); clips.catchUp(); clips.scan(); it.open() } } }, { fresh()?.let(::paste) }, {
                 prefs.quiet = !prefs.quiet; applyQuiet(); render(); panel?.fill()
                 Toast.makeText(this, if (prefs.quiet) "シークレット：打った言葉・コピー・スクショを記録しません" else "シークレットを終了：また記録します", Toast.LENGTH_SHORT).show()
@@ -149,7 +154,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         b.onPresented = { _, context -> if (qualityGen != prefs.statsGen) { qualityBuffer.clear(); qualityGen = prefs.statsGen; shownEpoch = -1; pickedEpoch = -1 }; if (qualityAllowed() && (context as? Pair<*, *>)?.first == candidateEpoch && shownEpoch != candidateEpoch) { shownEpoch = candidateEpoch; quality(TypingQuality(shown = 1)) } }
         b.onPicked = { _, context -> if (qualityAllowed() && (context as? Pair<*, *>)?.first == candidateEpoch && shownEpoch == candidateEpoch && pickedEpoch != candidateEpoch) { pickedEpoch = candidateEpoch; quality(TypingQuality(picked = 1)) } }
         k.onMoving = { b.alpha = if (it) .35f else 1f }; b.chips = chips
-        val ep = EmojiPanel(this, prefs, { comp.submit(); en.finish(); comp.reset(); commit(it) }, { onAction("back") }, shown = { bar?.visibility = if (it) View.GONE else View.VISIBLE }, search = ::openEmojiSearch); emoji = ep
+        val ep = EmojiPanel(this, prefs, { tracked { comp.submit(); en.finish(); comp.reset(); commit(it) } }, { onAction("back") }, shown = { bar?.visibility = if (it) View.GONE else View.VISIBLE }, search = ::openEmojiSearch); emoji = ep
         val esp = EmojiSearchPanel(this, prefs, { value -> insert(value) }, ::lookClosed, { old, now, from, to -> selected(old, old, now, now, from, to) }); emojiSearch = esp
         val cp = ClipPanel(this, clips, ::paste, { prefs.quiet = false; applyQuiet(); clips.catchUp(); clips.scan(); render() }) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "copy").putExtra("shots", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -195,8 +200,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     // パスワードなどの自動入力。候補の行に出す
     override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle) = autofill.request(prefs.quiet)
     override fun onInlineSuggestionsResponse(r: android.view.inputmethod.InlineSuggestionsResponse) = autofill.show(r)
-    override fun onStartInput(info: EditorInfo?, restarting: Boolean) { super.onStartInput(info, restarting); textUndo = null; if (!restarting) autofill.clear() }
-    override fun onFinishInput() { textUndo = null; super.onFinishInput(); autofill.clear() }
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) { super.onStartInput(info, restarting); textUndo = null; history.reset(); if (!restarting) autofill.clear() }
+    override fun onFinishInput() { textUndo = null; history.reset(); super.onFinishInput(); autofill.clear() }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -251,6 +256,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 利用者がカーソルを動かしたら、打っている途中のものを区切る */
     override fun onUpdateSelection(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(os, oe, ns, ne, cs, ce)
+        if (depth == 0 && SystemClock.uptimeMillis() - keyAt < 500) remember()
         if (!looking) selected(os, oe, ns, ne, cs, ce)
     }
     private fun selected(os: Int, oe: Int, ns: Int, ne: Int, cs: Int, ce: Int) {
@@ -307,7 +313,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     private val later = Handler(Looper.getMainLooper())
-    private val settleSoon = Runnable { if (kb?.layout == Layout.ENGLISH && !forgetIfEmptied()) en.settle() }
+    private val settleSoon = Runnable { tracked { if (kb?.layout == Layout.ENGLISH && !forgetIfEmptied()) en.settle() } }
     private val peekSoon = Runnable { if (kb?.layout == Layout.ENGLISH) forgetIfEmptied(); if (!comp.active && !en.active) { emptied(); if (kb?.layout == Layout.ENGLISH && kb?.shift == 0 && caps()) kb?.shift = 1; readCopy(); peek() } }
     /** 送信などで欄が空になったら、そこまでを1つの文として覚える */
     private fun emptied() { val ic = currentInputConnection ?: return; if (ic.getSelectedText(0).isNullOrEmpty() && ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true) { habits.learn(); if (comp.cands.isNotEmpty() || comp.undoable != null) comp.reset() } }
@@ -351,7 +357,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 2分以内にコピーしたもの */
     private fun fresh() = clips.items.firstOrNull()?.takeIf { prefs.clips && it.id != pasted && System.currentTimeMillis() - it.time < 120_000 }
 
-    private fun paste(i: Clips.Item) {
+    private fun paste(i: Clips.Item) = tracked { pasteNow(i) }
+    private fun pasteNow(i: Clips.Item) {
         val ic = currentInputConnection ?: return
         textUndo = null; later.removeCallbacks(again)
         comp.submit(); en.finish(); comp.reset(); en.reset(); panel?.close(); pasted = i.id
@@ -373,7 +380,7 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
         val k = kb ?: return
         bar?.quietOn = prefs.quiet; k.tint = prefs.quiet; root?.setBackgroundColor(Palette(this, prefs.quiet).bg)
         comp.ahead = prefs.ahead; en.ahead = prefs.ahead; comp.emojiLevel = prefs.emojiLevel; en.emojiLevel = prefs.emojiLevel; comp.emoji = if (prefs.emojiLevel > 0 && !plainKeys && !looking) ::jaEmoji else null; comp.smart = prefs.enterKanji && !secret && !plainKeys && !searchingEmoji
-        bar?.showEmoji = k.layout == Layout.ENGLISH
+        bar?.showEmoji = k.layout == Layout.ENGLISH || k.layout == Layout.KANA
         bar?.correctionNotice = if (textUndo == null && !secret && k.layout == Layout.ENGLISH) en.correctionNotice else null
         bar?.editUndo = textUndo != null
         bar?.undoable = if (secret) null else textUndo?.label ?: (if (k.layout == Layout.ENGLISH) en.undoable else comp.undoable)
@@ -392,7 +399,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
     private fun label(e: Boolean = false) = if (e) when (action()) { EditorInfo.IME_ACTION_SEARCH -> "search"; EditorInfo.IME_ACTION_SEND -> "send"; EditorInfo.IME_ACTION_GO -> "go"; EditorInfo.IME_ACTION_NEXT -> "next"; EditorInfo.IME_ACTION_DONE -> "done"; else -> "return" } else when (action()) { EditorInfo.IME_ACTION_SEARCH -> "検索"; EditorInfo.IME_ACTION_SEND -> "送信"; EditorInfo.IME_ACTION_GO -> "移動"; EditorInfo.IME_ACTION_NEXT -> "次へ"; EditorInfo.IME_ACTION_DONE -> "完了"; else -> "改行" }
 
-    override fun onText(s: String, x: Float, y: Float) {
+    override fun onText(s: String, x: Float, y: Float) = tracked { typed(s, x, y) }
+    private fun typed(s: String, x: Float, y: Float) {
         textUndo = null; later.removeCallbacks(again); candidateEpoch++
         quality(TypingQuality(keys = 1))
         soon()
@@ -409,6 +417,49 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     }
 
     override fun onAction(a: String) {
+        if (a == "undo") { stepBack(); return }
+        tracked(a == "back") { pressed(a) }
+        // 改行キーで送った後は、前の文章には戻さない
+        if (a == "enter" && action() > EditorInfo.IME_ACTION_NONE) history.reset()
+    }
+    /** 打っている途中の文字を除いた本文。確かめられない欄では null */
+    private fun doc(): Doc? {
+        if (secret || plainKeys || looking) return null
+        val e = currentInputConnection?.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+        val text = e.text?.toString() ?: return null
+        val at = e.selectionStart
+        if (e.startOffset != 0 || text.length > 20_000 || at !in 0..text.length) return null
+        if (shown.isEmpty()) return Doc(text, at)
+        val from = at - shownAt
+        if (from < 0 || !text.startsWith(shown, from)) return null
+        return Doc(text.removeRange(from, from + shown.length), from)
+    }
+    /** キーの操作の前後で本文を覚える */
+    private fun tracked(deletes: Boolean = false, f: () -> Unit) {
+        val outer = depth == 0
+        if (outer) { keyAt = SystemClock.uptimeMillis(); keyDeletes = deletes; doc()?.let(history::sync) }
+        depth++
+        try { f() } finally { depth-- }
+        if (outer) remember()
+    }
+    private fun remember() { doc()?.let { history.record(it, keyDeletes, SystemClock.uptimeMillis()) } }
+    /** 「戻す」キー。打っている途中ならそれを消し、そうでなければ1つ前の本文に戻す */
+    private fun stepBack() {
+        val ic = currentInputConnection ?: return
+        textUndo = null; later.removeCallbacks(again); later.removeCallbacks(settleSoon); candidateEpoch++; keyAt = 0
+        if (shown.isNotEmpty()) {
+            expectedCaret = -1; lastEdit = SystemClock.uptimeMillis()
+            ic.setComposingText("", 1); ic.finishComposingText()
+            composed(); comp.reset(); en.reset(); render(); return
+        }
+        val cur = doc() ?: run { undoLast(); return }
+        val to = history.back(cur) ?: return
+        val (start, end, text) = replacement(cur.text, to.text)
+        habits.forget(); expectedCaret = to.cursor; lastEdit = SystemClock.uptimeMillis()
+        ic.beginBatchEdit(); ic.setSelection(start, end); ic.commitText(text, 1); ic.setSelection(to.cursor, to.cursor); ic.endBatchEdit()
+        composed(); comp.reset(); en.reset(); render()
+    }
+    private fun pressed(a: String) {
         if (searchingEmoji && a == "enter") { comp.submit(); en.finish(); emojiSearch?.pickFirst(); return }
         val hadUndo = textUndo != null
         textUndo = null; later.removeCallbacks(again); candidateEpoch++

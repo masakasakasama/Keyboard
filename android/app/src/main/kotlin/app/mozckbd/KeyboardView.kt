@@ -130,8 +130,8 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
     /** 設定や画面の向きが変わったら、数字の段を出し入れする */
     fun sync() { val on = stripOn(context, prefs); if (on != strip) { strip = on; flush(); keys = make(layout); requestLayout(); place() } }
     private fun build(l: Layout): List<Key> = when (l) {
-        // 左列 絵文字 ← 123（テンキー） ABC、右列 ⌫ → 空白 改行
-        Layout.KANA -> listOf(f("emoji", "😀", 0f, 0), f("slideL", "←", 0f, 1, repeat = true), f("pad", "123", 0f, 2), lang("ABC", 1f)) + listOf(
+        // 左列 戻す ← 123（テンキー） ABC（絵文字は上のアイコンの行）、右列 ⌫ → 空白 改行
+        Layout.KANA -> listOf(f("undo", "戻す", 0f, 0), f("slideL", "←", 0f, 1, repeat = true), f("pad", "123", 0f, 2), lang("ABC", 1f)) + listOf(
             k("あ", 1f, 0, "あいうえお"), k("か", 2f, 0, "かきくけこ"), k("さ", 3f, 0, "さしすせそ"),
             k("た", 1f, 1, "たちつてと"), k("な", 2f, 1, "なにぬねの"), k("は", 3f, 1, "はひふへほ"),
             k("ま", 1f, 2, "まみむめも"), k("や", 2f, 2, "や「ゆ」よ"), k("ら", 3f, 2, "らりるれろ"),

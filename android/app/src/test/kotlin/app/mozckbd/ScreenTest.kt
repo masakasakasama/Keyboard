@@ -86,7 +86,7 @@ class ScreenTest {
             open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); tap("さ"); slide(-17f); assertEquals("左へ1つ $old", 4, s.field.selectionEnd); slide(-17f); assertEquals(3, s.field.selectionEnd); tap("slideR"); assertEquals(4, s.field.selectionEnd)
             slide(-17f); assertEquals(3, s.field.selectionEnd); tap("た"); assertEquals("朝。あたかさ", text); assertEquals(4, s.field.selectionEnd); tap("back"); assertEquals("朝。あかさ", text); assertEquals(3, s.field.selectionEnd); tap("slideR"); tap("slideR"); assertEquals(5, s.field.selectionEnd); tap("enter"); assertEquals("朝。あかさ", text) }
         s.oldAnswers = false
-        open(plain); shot("1b_settings"); assertEquals("設定", all(root).first { it.tag == "settings" }.contentDescription); tap("emoji"); (all(root).first { it is EmojiPanel } as EmojiPanel).let { assertEquals(View.VISIBLE, it.visibility); it.close() }
+        open(plain); shot("1b_settings"); assertEquals("設定", all(root).first { it.tag == "settings" }.contentDescription); all(root).first { it.tag == "emojiTop" }.performClick(); idle(); (all(root).first { it is EmojiPanel } as EmojiPanel).let { assertEquals(View.VISIBLE, it.visibility); it.close() }
         // 打っている途中に戻って文字を入れる（◀キーと、文字の中のタップ）
         open(plain); s.field.setText("朝。"); s.field.setSelection(2); tap("あ"); tap("か"); slide(-17f); tap("さ"); assertEquals("朝。あさか", text); assertEquals(4, s.field.selectionEnd)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); s.field.setSelection(3); s.onUpdateSelection(4, 4, 3, 3, 2, 5); idle(); tap("た"); assertEquals("朝。あたさか", text); tap("enter"); assertEquals("朝。あたさか", text)
@@ -199,7 +199,7 @@ class ScreenTest {
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         tap("sym"); shot("6_symbol"); tap("'"); assertEquals("' の後は文字に戻る", Layout.ENGLISH, kb.layout); for (x in "dont") tap(x.toString()); tap("sym"); tap("?"); assertTrue("123 を押しても直る $text", text.endsWith("on't?")); shot("5f"); tap("abc"); for (x in "cant") tap(x.toString()); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500)); assertTrue("送信ボタンの前に直る $text", text.endsWith("an't")); tap("enter"); assertTrue("改行で直る", text.endsWith("an't\n")); tap("sym"); tap("1"); tap("space"); assertEquals(Layout.ENGLISH, kb.layout); tap("sym"); tap("1"); tap("["); assertTrue(text, text.endsWith("1[")); tap("more"); shot("6_symbol2"); tap("more"); tap("-")
         // 絵文字
-        tap("emoji"); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)
+        all(root).first { it.tag == "emojiTop" }.performClick(); idle(); val eg = all(root).first { it is EmojiPanel } as EmojiPanel; assertEquals(View.VISIBLE, eg.visibility); shot("17_emoji"); eg.grid.performItemClick(eg.grid.getChildAt(0), 0, 0); assertTrue(text.endsWith("😀")); eg.close(); assertEquals(listOf("😀"), Prefs(s).emojiRecent)
         // 横幅をせばめる
         Prefs(s).wide = 70; kb.place(); shot("18_narrow"); Prefs(s).wide = 100; kb.place()
         tap("abc"); tap("abc")
@@ -361,6 +361,14 @@ class ScreenTest {
         part("名前と略語の大文字") {
             Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); for (x in "psm") tap(x.toString()); idle(); shot("43_caps"); tap("space"); for (x in "whatsapp") tap(x.toString()); tap("space"); assertTrue(text, text.endsWith("PSM WhatsApp ")); Prefs(s).english = false
         }
+        part("戻すキーで何回でも戻る") {
+            open(plain); if (kb.layout == Layout.ENGLISH) tap("abc")
+            s.field.setText("今日は雨です"); s.field.setSelection(6); repeat(3) { tap("back") }; assertEquals("今日は", text)
+            tap("undo"); assertEquals("続けて消した分はまとめて戻す", "今日は雨です", text); assertEquals(6, s.field.selectionEnd)
+            open(plain); tap("あ"); tap("enter"); tap("か"); tap("enter"); assertEquals("あか", text)
+            tap("undo"); assertEquals("あ", text); tap("undo"); assertEquals("", text); tap("undo"); assertEquals("", text)
+            tap("さ"); tap("undo"); assertEquals("打っている途中のものは消す", "", text)
+        }
         part("数字も含めた予測") {
             fun seen() = all(all(root).first { it is CandidateBar }).filterIsInstance<android.widget.TextView>().filter { it.isShown0() && it.parent.javaClass.name.endsWith("Rows") }
             Prefs(s).english = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc"); s.field.setText("on the "); s.field.setSelection(7); tap("2"); idle(); shot("45_num"); assertTrue(seen().any { it.text.toString() == "2nd" })
@@ -434,7 +442,7 @@ class ScreenTest {
             open(plain); kana("あしたはともたちとえきまえのみせにいくからひるのめしはいらない"); lay(); shot("33_rows_long"); run { val v = cells().filter { it.right <= w }; println("長いとき " + v.map { it.text }); assertTrue("同じ見た目の候補を並べない", v.map { it.text.toString() }.distinct().size == v.size); assertTrue("空きを短い候補で埋める", v.size >= 4) }
             assertEquals("…よやくと…", CandidateBar.differing("俺のアカウントから予約とキャンセルやって", "俺のアカウントからよやくとキャンセルやって").replace("らよ", "よ")); assertEquals("短い違い", "明日は雨", CandidateBar.differing("明日は晴れ", "明日は雨"))
             open(plain); tap("abc"); for (x in "mor") tap(x.toString()); lay(); shot("33_rows_en"); assertEquals("英語でも高さは同じ", two, root.measuredHeight); assertEquals("英語も2段", 2, cells().map { it.top }.distinct().size); open(plain); tap("abc")
-            press("clip"); lay(); assertEquals("貼り付けの一覧でも同じ", two, root.measuredHeight); shot("33_rows_clip"); press("clip"); tap("emoji"); lay(); assertEquals("絵文字でも同じ", two, root.measuredHeight); shot("33_rows_emoji"); open(plain)
+            press("clip"); lay(); assertEquals("貼り付けの一覧でも同じ", two, root.measuredHeight); shot("33_rows_clip"); press("clip"); all(root).first { it.tag == "emojiTop" }.performClick(); idle(); lay(); assertEquals("絵文字でも同じ", two, root.measuredHeight); shot("33_rows_emoji"); open(plain)
         }
         // 欄の種類に合わせた配列、横向きの高さ、速い空白
         part("欄の種類") {
@@ -442,7 +450,7 @@ class ScreenTest {
             open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); for (k in listOf("a", "@", "b", ".", "c")) tap(k); assertEquals("a@b.c", text); shot("29_email")
             open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); tap("a"); tap("."); tap("b"); tap("/"); assertEquals("a.b/", text.lowercase()); shot("29_url")
             // 英語の空白の両側に , と ?。絵文字は上の行
-            open(plain); tap("abc"); tap("h"); tap("i"); tap(","); assertEquals("Hi,", text); tap("space"); for (c in "im") tap(c.toString()); tap("space"); for (c in "ok") tap(c.toString()); tap("?"); assertEquals("Hi, I'm OK?", text); hold(",", 0f, "30b"); assertTrue(text, text.endsWith("'")); tap("back"); assertEquals(Layout.ENGLISH, kb.layout); shot("30_english"); press("emojiTop"); assertEquals(View.VISIBLE, all(root).first { it is EmojiPanel }.visibility); (all(root).first { it is EmojiPanel } as EmojiPanel).close(); tap("abc"); assertFalse(all(root).first { it.tag == "emojiTop" }.isShown0())
+            open(plain); tap("abc"); tap("h"); tap("i"); tap(","); assertEquals("Hi,", text); tap("space"); for (c in "im") tap(c.toString()); tap("space"); for (c in "ok") tap(c.toString()); tap("?"); assertEquals("Hi, I'm OK?", text); hold(",", 0f, "30b"); assertTrue(text, text.endsWith("'")); tap("back"); assertEquals(Layout.ENGLISH, kb.layout); shot("30_english"); press("emojiTop"); assertEquals(View.VISIBLE, all(root).first { it is EmojiPanel }.visibility); (all(root).first { it is EmojiPanel } as EmojiPanel).close(); tap("abc"); assertTrue("かなでも絵文字は上の行", all(root).first { it.tag == "emojiTop" }.isShown0())
             // , ? ! の後は、次の字の前に空白が入る。? の後は大文字
             open(plain); tap("abc"); for (c in "hello") tap(c.toString()); tap(","); assertEquals("Hello,", text); tap("h"); assertEquals("Hello, h", text); tap("i"); tap("?"); assertEquals(1, kb.shift); shot("31_gap"); tap("a"); assertEquals("Hello, hi? A", text)
             open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); tap("a"); tap("sym"); tap("?"); if (kb.layout != Layout.ENGLISH) tap("abc"); tap("b"); assertEquals("a?b", text.lowercase()); Prefs(s).english = false
