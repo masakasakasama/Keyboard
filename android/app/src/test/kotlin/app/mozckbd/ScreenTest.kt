@@ -166,6 +166,12 @@ class ScreenTest {
         assertEquals("英単語の選択だけでは書き換えない", "Use whatsapp now", text)
         val selectedWordCandidate = checkNotNull(all(root).filterIsInstance<android.widget.TextView>().firstOrNull { it.isShown0() && it.text.toString() == "WhatsApp" }) { "確定済み英単語の候補がない" }
         selectedWordCandidate.performClick(); idle(); assertEquals("選択範囲のみ入れ替える", "Use WhatsApp now", text)
+        fun offered(all0: String, a: Int, b: Int): List<String> { s.field.setText(all0); s.field.setSelection(a, b); s.onUpdateSelection(all0.length, all0.length, a, b, -1, -1); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(800)); lay(); return all(root).filterIsInstance<android.widget.TextView>().filter { it.isShown0() }.map { it.text.toString() } }
+        open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        assertTrue("欄の全部を選んでも出す", "WhatsApp" in offered("whatsapp", 0, 8)); shot("49_reselect")
+        assertTrue("日本語とくっついた語", "WhatsApp" in offered("今日はwhatsappです", 3, 11))
+        Prefs(s).quiet = true; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
+        assertTrue("シークレット中も出す", "WhatsApp" in offered("Use whatsapp now", 4, 12)); Prefs(s).quiet = false; open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")
         checkNotNull(all(root).firstOrNull { it.tag == "undo" }) { "再選択の取消がない" }.performClick(); idle()
         assertEquals("再選択の取消", "Use whatsapp now", text)
         open(plain); if (kb.layout != Layout.ENGLISH) tap("abc")

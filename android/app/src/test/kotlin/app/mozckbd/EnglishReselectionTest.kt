@@ -64,8 +64,21 @@ class EnglishReselectionTest {
         composer.noFix = true
         assertFalse(composer.reselect(range.text))
         composer.noFix = false
-        composer.learn = false
+        composer.plain = true
         assertFalse(composer.reselect(range.text))
+    }
+
+    @Test fun offersCandidatesInQuietAndLightFieldsNextToJapaneseAndWithSpaces() {
+        val editor = SelectionEditor(range)
+        val composer = composer(editor)
+        composer.learn = false; composer.light = true
+        assertTrue(composer.reselect(range.text))
+        editor.range = range.copy(before = "今日は", after = "です")
+        assertTrue(composer.reselect(range.text))
+        editor.range = SelectedRange(3, 13, " whatsapp ", "Use", "now.")
+        assertTrue(composer.reselect(" whatsapp "))
+        composer.pick(composer.cands.indexOf("WhatsApp"))
+        assertEquals(listOf(" WhatsApp "), editor.replacements)
     }
 
     @Test fun promotesOnlyAConfidentExactSingleOmission() {

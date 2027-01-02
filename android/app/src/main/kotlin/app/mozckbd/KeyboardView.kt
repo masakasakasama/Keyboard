@@ -158,16 +158,16 @@ class KeyboardView(c: Context, private val prefs: Prefs, private val listener: L
             f("lang", if (jaLetters) "ABC" else "あいう", 0f, 3, 1.25f) + f("abc", if (jaLetters) "あいう" else "ABC", 1.25f, 3, 1.25f) + f("emoji", "😀", 2.5f, 3, if (jaLetters) 1.25f else 1.1f) + (if (padSwitch) listOf(f("pad", "電卓型", 3.75f, 3, 1.35f), f("space", "空白", 5.1f, 3, 2.65f)) else if (jaLetters) listOf(f("space", "空白", 3.75f, 3, 4f)) else listOf(f("space", "空白", 3.6f, 3, 4.15f))) + f("enter", "↵", 7.75f, 3, 2.25f)
     }
     private fun bottom(): List<Key> {
-        // ふつうの欄は , と ? を空白の左に並べる。URL・メールの欄は空白の両側
+        // , は空白の左、? は右。URL・メールの欄も空白の両側
         val plain = extra.isEmpty()
         val punctuation = if (plain) {
-            side(",", listOf("'", ".", "\"", "-"), 2.5f, .75f) + side("?", listOf("!", ".", ":"), 3.25f, .75f)
+            side(",", listOf("'", ".", "\"", "-"), 2.5f, .75f) + side("?", listOf("!", ".", ":"), 7f, .75f)
         } else {
             side(extra, listOf("_", "-"), 2.5f) + side(".", listOf(".com", ".jp", ","), 6.65f)
         }
         return listOf(lang("あいう"), f("sym", "123", 1.25f, 3, 1.25f)) + punctuation +
             // ふつうの欄は , と ? を細くして、空白を広くする
-            if (plain) listOf(f("space", "space", 4f, 3, 3.75f), f("enter", "↵", 7.75f, 3, 2.25f))
+            if (plain) listOf(f("space", "space", 3.25f, 3, 3.75f), f("enter", "↵", 7.75f, 3, 2.25f))
             else listOf(f("space", "space", 3.6f, 3, 3.05f), f("enter", "↵", 7.75f, 3, 2.25f))
     }
     /** 空白の横の記号。長押しでほかの記号 */

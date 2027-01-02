@@ -140,14 +140,18 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
     fun moved() { gap = false; if (waiting || cands.isNotEmpty() || fixed != null || autoSpace || recents.isNotEmpty()) reset() }
 
     /** 確定済みの1語を選んだとき、入力欄を書き換えずに候補を出す。 */
-    fun reselect(text: String): Boolean {
+    /** 選んだ語の候補を出す。自分で選ぶものなので、シークレット中や、勝手な直しを断る欄でも出す（覚えはしない） */
+    fun reselect(selected: String): Boolean {
         if (heldRange != null) reset()
-        if (active || plain || noFix || light || !learn || ahead == 0) return false
+        if (active || plain || noFix || ahead == 0) return false
         val range = ed.selectedRange()?.takeIf {
-            it.text == text && it.end.toLong() - it.start == text.length.toLong() &&
-                isWholeReselectedWord(it, de)
+            it.text == selected && it.end.toLong() - it.start == selected.length.toLong()
         } ?: return false
-        val prefix = range.before.takeLast(80)
+        // 前後の空白ごと選んでいても、中の語だけを見る
+        val text = selected.trim(' ').replace('’', '\''); val lead = selected.takeWhile { it == ' ' }
+        if (!isWholeReselectedWord(range.copy(text = text, before = range.before + lead,
+                after = selected.drop(lead.length + text.length) + range.after), de)) return false
+        val prefix = (range.before + lead).takeLast(80)
         val out = English.word(prefix, text, English.centers(text))
         val low = text.lowercase()
         val contractions = if (de) emptyList() else SHORT.filter {
@@ -502,8 +506,9 @@ class EnglishComposer(private val ed: Editor, private val prefs: Store, private 
         val w = cands.getOrNull(i) ?: return
         heldRange?.let { range ->
             reset()
-            if (!plain && !noFix && !light && learn && ed.selectedRange() == range &&
-                ed.replaceSelected(range, w)) onCommit()
+            val lead = range.text.takeWhile { it == ' ' }; val trail = range.text.takeLastWhile { it == ' ' }
+            if (!plain && !noFix && ed.selectedRange() == range &&
+                ed.replaceSelected(range, lead + w + trail)) onCommit()
             return
         }
         contextAccepted()
@@ -659,11 +664,13 @@ private fun selectedWord(text: String, german: Boolean): Boolean =
 
 private fun isWholeReselectedWord(range: SelectedRange, german: Boolean): Boolean {
     if (!selectedWord(range.text, german)) return false
-    fun joined(c: Char?) = c != null && (c.isLetterOrDigit() || c in "'’_-@/")
+    // 日本語の字とくっついていても（今日はmeetingです）、英字の語としては切れている
+    fun latin(c: Char?) = c != null && c < '\u0250' && c.isLetterOrDigit()
+    fun joined(c: Char?) = c != null && (latin(c) || c in "'’_-@/")
     val left = range.before; val right = range.after
     return !joined(left.lastOrNull()) && !joined(right.firstOrNull()) &&
-        !(left.endsWith('.') && left.getOrNull(left.length - 2)?.isLetterOrDigit() == true) &&
-        !(right.startsWith('.') && right.getOrNull(1)?.isLetterOrDigit() == true)
+        !(left.endsWith('.') && latin(left.getOrNull(left.length - 2))) &&
+        !(right.startsWith('.') && latin(right.getOrNull(1)))
 }
 
 private fun singleEnglishOmission(typed: String, candidate: String): Boolean =

@@ -734,7 +734,8 @@ open class KbdService : InputMethodService(), KeyboardView.Listener, Editor {
     /** 送信などで欄が空になっていたら、前の文字を書き戻さないように忘れる */
     private fun editorEmpty(): Boolean {
         val ic = currentInputConnection ?: return false
-        return ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true
+        // 全部を選んでいるときも前後は空になるので、選んだ字が無いことも確かめる
+        return ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true && ic.getSelectedText(0).isNullOrEmpty()
     }
     private fun resetEnglishAfterSend() {
         textUndo = null; candidateEpoch++; expectedCaret = -1; later.removeCallbacks(again)
